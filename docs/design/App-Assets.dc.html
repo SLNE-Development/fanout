@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Fanout Studio – Asset-Bibliothek</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./workbench.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#b8f03c}a:hover{color:#d4ff7a}
+.ac{overflow:hidden;display:flex;flex-direction:column}
+.ac .pv{height:118px;position:relative;display:grid;place-items:center;background:#1d242b;color:rgba(255,255,255,0.75)}
+.ac .ty{position:absolute;left:6px;top:6px;padding:1px 6px;border-radius:3px;background:rgba(0,0,0,0.65);color:#fff;font-size:10.5px;font-weight:600}
+.ac .bd{padding:9px 11px 11px;display:flex;flex-direction:column;gap:3px}
+.ac .nm{font-family:'IBM Plex Mono',monospace;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wave{width:84%;height:40px;stroke:#b8f03c;stroke-width:2.4;stroke-linecap:round;fill:none}
+.kv{display:grid;grid-template-columns:96px minmax(0,1fr);gap:7px 10px;font-size:12.5px}
+.kv .k{color:#98a4b0}
+</style>
+</helmet>
+<div class="wb app" style="font-family: 'IBM Plex Sans', sans-serif; color: #e6eaee; background: #0b0d10">
+<header class="top">
+<svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="10" fill="#b8f03c"/><g stroke="#131a03" stroke-width="5" stroke-linecap="round" fill="none"><path d="M19 32 44 17"/><path d="M19 32h25"/><path d="M19 32l25 15"/></g><circle cx="18" cy="32" r="7" fill="#131a03"/><circle cx="46" cy="17" r="4.5" fill="#131a03"/><circle cx="46" cy="32" r="4.5" fill="#131a03"/><circle cx="46" cy="47" r="4.5" fill="#131a03"/></svg>
+<span class="markname">Fanout Studio</span>
+<span class="hstack small" style="gap: 6px"><span class="dot" style="color: #4cc2b0"></span><span class="mono muted">hub.nordlicht.example</span></span>
+<div class="grow"><div class="search"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="q">Posts, Assets und Aktionen suchen…</span><span class="kbd">Ctrl+K</span></div></div>
+<span class="hstack small" style="gap: 6px; font-weight: 600"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true" style="color: #4cc2b0"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>Synchron</span>
+<button class="btn primary" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>Neuer Post</button>
+<span class="avatar">JW</span>
+</header>
+<div class="work">
+<nav class="act" aria-label="Bereiche">
+<button class="act-b" type="button" aria-label="Bibliothek"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
+<button class="act-b" type="button" aria-label="Kalender"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></button>
+<button class="act-b" type="button" aria-label="Analytics"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></button>
+<button class="act-b on" type="button" aria-label="Assets"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button>
+<span class="sp"></span>
+<button class="act-b" type="button" aria-label="Einstellungen"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></button>
+</nav>
+
+<aside class="side" aria-label="Asset-Ordner">
+<div class="panel-h"><span>Assets</span><button class="btn ghost" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6M9 13h6"/></svg>Ordner</button></div>
+<div style="padding: 0 10px 8px" class="stack">
+<div class="search" style="max-width: none"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="q">Name oder Tag…</span></div>
+<div class="chips" style="gap: 5px"><span class="chip on">Alle</span><span class="chip">Musik</span><span class="chip">Bilder</span><span class="chip">Clips</span><span class="chip">Grafiken</span><span class="chip">Fonts</span></div>
+</div>
+<div class="stack" style="gap: 1px; padding: 4px 6px">
+<div class="tree-r"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Team<span class="n">214</span></div>
+<div class="tree-r" style="padding-left: 22px"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Musik<span class="n">38</span></div>
+<div class="tree-r" style="padding-left: 52px">Lizenziert<span class="n">31</span></div>
+<div class="tree-r" style="padding-left: 52px">Jingles &amp; Sounds<span class="n">7</span></div>
+<div class="tree-r" style="padding-left: 22px"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg>Bilder<span class="n">96</span></div>
+<div class="tree-r" style="padding-left: 22px"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4"/></svg>Video-Clips &amp; B-Roll<span class="n">44</span></div>
+<div class="tree-r" style="padding-left: 22px"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 16h6"/></svg>Overlays &amp; Grafiken<span class="n">27</span></div>
+<div class="tree-r" style="padding-left: 22px"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 10 4h1l6 16M6.5 14h8"/></svg>Schriften<span class="n">9</span></div>
+<div class="tree-r on" style="padding-left: 22px"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Kampagne: Winter-Drop<span class="n">8</span></div>
+<div class="tree-r"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 4-6 8-6s7.2 2 8 6"/></svg>Meine Uploads<span class="n">17</span></div>
+</div>
+<div style="flex: 1"></div>
+<div class="stack" style="gap: 6px; padding: 12px; border-top: 1px solid #2b333c"><div class="hstack small"><span>Speicher Assets</span><span class="mono muted" style="margin-left: auto">12,8 / 50 GB</span></div><div class="progress"><span style="width: 26%"></span></div><span class="tiny muted">Quota pro Team, gesetzt im Hub</span></div>
+</aside>
+
+<main class="main stack" style="gap: 14px; padding: 20px 22px">
+<div class="hstack small muted" style="gap: 6px"><span>Team</span><span>/</span><span style="color: #e6eaee">Kampagne: Winter-Drop</span></div>
+<div class="hstack" style="justify-content: space-between">
+<div class="hstack"><h1 class="h1">Kampagne: Winter-Drop</h1><span class="muted">8 Assets · 1,9 GB</span></div>
+<div class="hstack"><div class="seg"><span class="on" aria-label="Rasteransicht"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span><span aria-label="Listenansicht"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span></div><button class="btn" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6M9 13h6"/></svg>Neuer Ordner</button><button class="btn primary" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>Hochladen</button></div>
+</div>
+
+<div class="card" style="border-style: dashed; border-color: #3b4651; background: transparent; padding: 12px 14px; display: flex; align-items: center; gap: 14px">
+<svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true" style="color: #b8f03c"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+<div class="stack" style="gap: 2px; flex: 1; min-width: 0"><span class="small" style="font-weight: 600">Dateien oder Ordner hierher ziehen</span><span class="tiny muted">Ordnerstruktur bleibt erhalten · Musik, Bilder, Clips, Grafiken, Fonts</span></div>
+<div class="stack" style="gap: 4px; width: 260px"><div class="hstack tiny"><span class="mono">broll_schnee_4k.mov</span><span class="mono muted" style="margin-left: auto">38 %</span></div><div class="progress"><span style="width: 38%"></span></div></div>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+<div class="card ac" style="border-color: #b8f03c"><div class="pv" style="background: #1a2214"><span class="ty">Musik</span><svg class="wave" viewBox="0 0 96 24" aria-hidden="true"><path d="M2 9v6M6 7v10M10 5v14M14 8v8M18 4v16M22 6v12M26 3v18M30 7v10M34 9v6M38 6v12M42 4v16M46 2v20M50 5v14M54 8v8M58 6v12M62 3v18M66 7v10M70 9v6M74 5v14M78 4v16M82 8v8M86 6v12M90 7v10M94 9v6"/></svg><span class="dur">2:14</span></div><div class="bd"><span class="nm">winter-theme_loop.wav</span><span class="tiny muted">Lizenziert · 41 MB</span></div></div>
+<div class="card ac"><div class="pv" style="background: #1a2214"><span class="ty">Musik</span><svg class="wave" viewBox="0 0 96 24" aria-hidden="true" style="stroke: #98a4b0"><path d="M2 9v6M6 6v12M10 4v16M14 6v12M18 9v6M22 7v10M26 5v14M30 9v6"/></svg><span class="dur">0:06</span></div><div class="bd"><span class="nm">jingle_nordlicht.mp3</span><span class="tiny muted">Eigenproduktion · 0,2 MB</span></div></div>
+<div class="card ac"><div class="pv" style="background: #3a3226"><span class="ty">Bild</span><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg></div><div class="bd"><span class="nm">lookbook_01.jpg</span><span class="tiny muted">4000 × 6000 · 9,4 MB</span></div></div>
+<div class="card ac"><div class="pv" style="background: #e6eaee; color: #131a03"><span class="ty">Grafik</span><span class="brand" style="font-size: 20px">NORDLICHT</span></div><div class="bd"><span class="nm">logo_nordlicht.svg</span><span class="tiny muted">Vektor · 12 KB</span></div></div>
+<div class="card ac"><div class="pv" style="background: #232c36"><span class="ty">Clip</span><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg><span class="dur">0:12 · 4K</span></div><div class="bd"><span class="nm">broll_stoffe.mp4</span><span class="tiny muted">3840 × 2160 · 612 MB</span></div></div>
+<div class="card ac"><div class="pv" style="background: #2e2536"><span class="ty">Clip</span><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg><span class="dur">0:09 · 9:16</span></div><div class="bd"><span class="nm">broll_naehen_vertikal.mp4</span><span class="tiny muted">1080 × 1920 · 88 MB</span></div></div>
+<div class="card ac"><div class="pv" style="background-color: #1d242b; background-image: linear-gradient(45deg, #262e36 25%, transparent 25%, transparent 75%, #262e36 75%), linear-gradient(45deg, #262e36 25%, transparent 25%, transparent 75%, #262e36 75%); background-size: 16px 16px; background-position: 0 0, 8px 8px"><span class="ty">Overlay</span><span style="padding: 6px 12px; background: #b8f03c; color: #131a03; font-weight: 600; font-size: 12px; border-radius: 3px">Lena · Design</span></div><div class="bd"><span class="nm">lower-third_name.png</span><span class="tiny muted">1920 × 1080 · transparent</span></div></div>
+<div class="card ac"><div class="pv" style="background: #171b20"><span class="ty">Font</span><span style="font-size: 40px; font-weight: 600">Aa</span></div><div class="bd"><span class="nm">NordlichtSans-Bold.otf</span><span class="tiny muted">Hausschrift · nur intern</span></div></div>
+</div>
+</main>
+
+<aside class="dock" aria-label="Asset-Details">
+<div class="panel-h" style="border-bottom: 1px solid #2b333c"><span class="h2">Details</span><button class="btn ghost icon" type="button" aria-label="Details schließen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+<div class="stack" style="padding: 14px; gap: 14px">
+<div class="card" style="background: #1a2214; padding: 14px; display: flex; flex-direction: column; gap: 10px">
+<svg class="wave" viewBox="0 0 96 24" aria-hidden="true" style="width: 100%"><path d="M2 9v6M6 7v10M10 5v14M14 8v8M18 4v16M22 6v12M26 3v18M30 7v10M34 9v6M38 6v12M42 4v16M46 2v20M50 5v14M54 8v8M58 6v12M62 3v18M66 7v10M70 9v6M74 5v14M78 4v16M82 8v8M86 6v12M90 7v10M94 9v6"/></svg>
+<div class="hstack"><button class="btn icon" type="button" aria-label="Abspielen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg></button><span class="mono small muted">0:00 / 2:14</span></div>
+</div>
+<div class="stack" style="gap: 2px"><span class="mono" style="font-weight: 500">winter-theme_loop.wav</span><span class="tiny muted">hochgeladen von Mira Schulz · 19.11.2026</span></div>
+<div class="kv"><span class="k">Typ</span><span>Musik · WAV · 48 kHz</span><span class="k">Dauer</span><span class="mono">2:14</span><span class="k">Größe</span><span class="mono">41 MB</span><span class="k">Ordner</span><span>Kampagne: Winter-Drop</span></div>
+<div class="field"><span class="label">Lizenz</span>
+<div class="input"><span>Musik-Abo · Lizenz-Nr. MS-2291</span></div>
+<div class="hstack small" style="gap: 12px"><span class="plat"><span class="pd yt"></span>erlaubt</span><span class="plat"><span class="pd tt"></span>erlaubt</span><span class="plat"><span class="pd ig"></span>erlaubt</span><span class="muted" style="margin-left: auto">bis 31.12.2027</span></div></div>
+<div class="field"><span class="label">Tags</span><div class="chips"><span class="chip">winter</span><span class="chip">ruhig</span><span class="chip">loop</span><span class="chip">90 bpm</span></div></div>
+<div class="row" style="padding: 10px 0 0; border-top: 1px solid #2b333c"><span class="small">Verwendet in</span><div class="end"><a href="#" class="small">Winter-Drop Teaser</a><span class="tiny muted">+1</span></div></div>
+<div class="note"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg><span>Musik wird vor dem Upload ins Video geschnitten. Plattform-Sounds (TikTok/Instagram-Bibliothek) lassen sich per API nicht anhängen.</span></div>
+<div class="hstack"><button class="btn primary" type="button">In Post verwenden</button><button class="btn" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>Laden</button><button class="btn ghost icon" type="button" aria-label="Weitere Aktionen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></div>
+</div>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

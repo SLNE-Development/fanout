@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Fanout Hub – System, Jobs und Audit-Log</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./workbench.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#b8f03c}a:hover{color:#d4ff7a}
+.au{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;padding:9px 14px;border-top:1px solid #2b333c;font-size:12.5px}
+</style>
+</helmet>
+<div class="wb app" style="font-family: 'IBM Plex Sans', sans-serif; color: #e6eaee; background: #0b0d10">
+<header class="top">
+<svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="10" fill="#171b20"/><rect x="1" y="1" width="62" height="62" rx="9" fill="none" stroke="#b8f03c" stroke-width="3"/><g stroke="#b8f03c" stroke-width="5" stroke-linecap="round" fill="none"><path d="M19 32 44 17"/><path d="M19 32h25"/><path d="M19 32l25 15"/></g><circle cx="18" cy="32" r="7" fill="#b8f03c"/><circle cx="46" cy="17" r="4.5" fill="#b8f03c"/><circle cx="46" cy="32" r="4.5" fill="#b8f03c"/><circle cx="46" cy="47" r="4.5" fill="#b8f03c"/></svg>
+<span class="markname">Fanout Hub</span><span class="badge b-mut">Admin</span>
+<span class="sep"></span><span class="mono muted">hub.nordlicht.example</span>
+<div class="grow"></div>
+<span class="hstack small" style="gap: 6px"><span class="dot" style="color: #4cc2b0"></span>Alle Dienste laufen</span>
+<span class="sep"></span>
+<span class="avatar">LH</span>
+</header>
+<div class="work">
+<nav class="side" style="width: 220px" aria-label="Hub-Navigation">
+<div class="sec-l">Verwaltung</div>
+<div class="nav" style="padding: 0 8px">
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.7 3 2.5 3.5 5.2"/></svg>Benutzer<span class="n">8</span></a>
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Gruppen<span class="n">4</span></a>
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/></svg>Rollen &amp; Rechte<span class="n">5</span></a>
+</div>
+<div class="sec-l">Plattformen</div>
+<div class="nav" style="padding: 0 8px">
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>Kanäle<span class="n">3</span></a>
+</div>
+<div class="sec-l">Betrieb</div>
+<div class="nav" style="padding: 0 8px">
+<a href="#" class="nav-i on"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>System &amp; Jobs</a>
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/></svg>Audit-Log</a>
+</div>
+<div style="flex: 1"></div>
+<div style="padding: 10px 8px; border-top: 1px solid #2b333c"><a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>Abmelden</a></div>
+</nav>
+
+<main class="main stack" style="gap: 16px">
+<div class="hstack" style="justify-content: space-between">
+<h1 class="h1">System &amp; Jobs</h1>
+<span class="mono muted">Hub v0.1.0 · PostgreSQL 18.1 · SeaweedFS 3.x · läuft seit 12 Tagen</span>
+</div>
+
+<div class="grid4">
+<div class="card kpi"><span class="muted small">Geplante Jobs</span><span class="v">12</span><span class="d muted">nächster: heute 18:00</span></div>
+<div class="card kpi"><span class="muted small">Fehlgeschlagen (24 h)</span><span class="v" style="color: #f0736a">1</span><span class="d muted">Instagram · Token</span></div>
+<div class="card kpi"><span class="muted small">SeaweedFS</span><span class="v">38,4 GB</span><div class="progress"><span style="width: 19%"></span></div><span class="d muted">von 200 GB · 31 Videos</span></div>
+<div class="card kpi"><span class="muted small">PostgreSQL</span><span class="v">214 MB</span><span class="d muted">Backup heute 03:00 ✓</span></div>
+</div>
+
+<div style="display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 16px">
+<div class="stack" style="gap: 16px">
+<div class="card" style="overflow: hidden">
+<div class="card-h"><span class="t">Job-Warteschlange</span><div class="end"><div class="seg"><span class="on">Alle</span><span>Wartend</span><span>Läuft</span><span>Fehler</span></div></div></div>
+<table class="tbl" style="border-top: 1px solid #2b333c">
+<thead><tr><th>Job</th><th>Post</th><th>Kanal</th><th>Fällig</th><th>Status</th><th class="r">Versuche</th></tr></thead>
+<tbody>
+<tr><td class="mono">publish</td><td>Winter-Drop Teaser</td><td><span class="plat"><span class="pd tt"></span>TikTok</span></td><td class="mono">27.11. 18:00</td><td><span class="badge b-acc">Wartet</span></td><td class="r mono">0</td></tr>
+<tr><td class="mono">publish</td><td>Winter-Drop Teaser</td><td><span class="plat"><span class="pd ig"></span>Instagram</span></td><td class="mono">27.11. 18:00</td><td><span class="badge b-acc">Wartet</span></td><td class="r mono">0</td></tr>
+<tr><td class="mono">upload</td><td>Winter-Drop Teaser</td><td><span class="plat"><span class="pd yt"></span>YouTube</span></td><td class="mono">27.11. 14:02</td><td><span class="badge b-ok">Fertig · publishAt 18:00</span></td><td class="r mono">1</td></tr>
+<tr><td class="mono">publish</td><td>Behind the Scenes #7</td><td><span class="plat"><span class="pd ig"></span>Instagram</span></td><td class="mono">27.11. 12:00</td><td><span class="badge b-bad">Fehler · Token</span></td><td class="r mono">3</td></tr>
+<tr><td class="mono">metrics.sync</td><td class="muted">alle Posts</td><td class="muted">alle</td><td class="mono">27.11. 18:00</td><td><span class="badge b-acc">Wartet</span></td><td class="r mono">0</td></tr>
+<tr><td class="mono">token.refresh</td><td class="muted">—</td><td><span class="plat"><span class="pd tt"></span>TikTok</span></td><td class="mono">27.11. 22:10</td><td><span class="badge b-acc">Wartet</span></td><td class="r mono">0</td></tr>
+<tr><td class="mono">cleanup.media</td><td class="muted">8 Dateien &gt; 30 Tage</td><td class="muted">—</td><td class="mono">28.11. 03:30</td><td><span class="badge b-acc">Wartet</span></td><td class="r mono">0</td></tr>
+</tbody>
+</table>
+</div>
+<div class="card">
+<div class="card-h"><span class="t">Container</span><span class="muted small">Speicher gegen Limit</span></div>
+<div class="card-b" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px">
+<div class="stack" style="gap: 6px"><div class="hstack small"><span>hub</span><span class="mono muted" style="margin-left: auto">41 / 256 MB</span></div><div class="progress"><span style="width: 16%"></span></div></div>
+<div class="stack" style="gap: 6px"><div class="hstack small"><span>postgres</span><span class="mono muted" style="margin-left: auto">188 / 512 MB</span></div><div class="progress"><span style="width: 37%"></span></div></div>
+<div class="stack" style="gap: 6px"><div class="hstack small"><span>seaweedfs</span><span class="mono muted" style="margin-left: auto">231 / 512 MB</span></div><div class="progress"><span style="width: 45%"></span></div></div>
+<div class="stack" style="gap: 6px"><div class="hstack small"><span>caddy</span><span class="mono muted" style="margin-left: auto">22 / 64 MB</span></div><div class="progress"><span style="width: 34%"></span></div></div>
+</div>
+</div>
+</div>
+
+<div class="card">
+<div class="card-h"><span class="t">Audit-Log</span><div class="end"><button class="btn link" type="button">Alle anzeigen</button></div></div>
+<div class="au"><span class="mono muted">14:02</span><span><b>Jonas Weber</b> hat „Winter-Drop Teaser“ für 18:00 geplant <span class="plat muted">· <span class="pd yt"></span><span class="pd tt"></span><span class="pd ig"></span></span></span></div>
+<div class="au"><span class="mono muted">13:55</span><span><b>Lena Hoffmann</b> hat „Winter-Drop Teaser“ freigegeben</span></div>
+<div class="au"><span class="mono muted">12:04</span><span><b>System</b>: Instagram-Post „Behind the Scenes #7“ nach 3 Versuchen fehlgeschlagen</span></div>
+<div class="au"><span class="mono muted">11:20</span><span><b>Lena Hoffmann</b> hat Paul Krüger eingeladen (Praktikanten)</span></div>
+<div class="au"><span class="mono muted">10:48</span><span><b>Lena Hoffmann</b> hat der Gruppe „Agentur Extern“ die Rolle Editor nur für TikTok gegeben</span></div>
+<div class="au"><span class="mono muted">09:31</span><span><b>Mira Schulz</b> hat „Tutorial: Setup in 60 s“ zur Freigabe eingereicht</span></div>
+<div class="au"><span class="mono muted">gestern</span><span><b>Sophie Wagner</b> hat Analytics als CSV exportiert</span></div>
+<div class="au"><span class="mono muted">gestern</span><span><b>Jonas Weber</b> hat TikTok-Kanal neu verbunden</span></div>
+</div>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

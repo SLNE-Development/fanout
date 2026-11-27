@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "fanout-hub",
+      "credentials": [{ "accessKey": "fanout-dev", "secretKey": "fanout-dev-secret" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Fanout Hub – Gruppen</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./workbench.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#b8f03c}a:hover{color:#d4ff7a}
+</style>
+</helmet>
+<div class="wb app" style="font-family: 'IBM Plex Sans', sans-serif; color: #e6eaee; background: #0b0d10">
+<header class="top">
+<svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="10" fill="#171b20"/><rect x="1" y="1" width="62" height="62" rx="9" fill="none" stroke="#b8f03c" stroke-width="3"/><g stroke="#b8f03c" stroke-width="5" stroke-linecap="round" fill="none"><path d="M19 32 44 17"/><path d="M19 32h25"/><path d="M19 32l25 15"/></g><circle cx="18" cy="32" r="7" fill="#b8f03c"/><circle cx="46" cy="17" r="4.5" fill="#b8f03c"/><circle cx="46" cy="32" r="4.5" fill="#b8f03c"/><circle cx="46" cy="47" r="4.5" fill="#b8f03c"/></svg>
+<span class="markname">Fanout Hub</span><span class="badge b-mut">Admin</span>
+<span class="sep"></span><span class="mono muted">hub.nordlicht.example</span>
+<div class="grow"></div>
+<span class="hstack small" style="gap: 6px"><span class="dot" style="color: #4cc2b0"></span>Alle Dienste laufen</span>
+<span class="sep"></span>
+<span class="avatar">LH</span>
+</header>
+<div class="work">
+<nav class="side" style="width: 220px" aria-label="Hub-Navigation">
+<div class="sec-l">Verwaltung</div>
+<div class="nav" style="padding: 0 8px">
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.7 3 2.5 3.5 5.2"/></svg>Benutzer<span class="n">8</span></a>
+<a href="#" class="nav-i on"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Gruppen<span class="n">4</span></a>
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/></svg>Rollen &amp; Rechte<span class="n">5</span></a>
+</div>
+<div class="sec-l">Plattformen</div>
+<div class="nav" style="padding: 0 8px">
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>Kanäle<span class="n">3</span></a>
+</div>
+<div class="sec-l">Betrieb</div>
+<div class="nav" style="padding: 0 8px">
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>System &amp; Jobs</a>
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/></svg>Audit-Log</a>
+</div>
+<div style="flex: 1"></div>
+<div style="padding: 10px 8px; border-top: 1px solid #2b333c"><a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>Abmelden</a></div>
+</nav>
+
+<section class="side" style="width: 290px" aria-label="Gruppenliste">
+<div class="panel-h"><span>Gruppen</span><button class="btn ghost" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Neu</button></div>
+<div style="padding: 0 10px 8px"><div class="search" style="max-width: none"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="q">Gruppen suchen…</span></div></div>
+<div class="stack" style="gap: 2px; padding: 0 8px">
+<div class="tree-r on" style="height: auto; padding: 8px 10px; flex-direction: column; align-items: flex-start; gap: 2px"><span style="font-weight: 600">Social Team</span><span class="muted small">3 Mitglieder · Publisher, Analyst</span></div>
+<div class="tree-r" style="height: auto; padding: 8px 10px; flex-direction: column; align-items: flex-start; gap: 2px"><span style="font-weight: 600">Editoren</span><span class="muted small">2 Mitglieder · Editor</span></div>
+<div class="tree-r" style="height: auto; padding: 8px 10px; flex-direction: column; align-items: flex-start; gap: 2px"><span style="font-weight: 600">Praktikanten</span><span class="muted small">1 Mitglied · Editor, Freigabe nötig</span></div>
+<div class="tree-r" style="height: auto; padding: 8px 10px; flex-direction: column; align-items: flex-start; gap: 2px"><span style="font-weight: 600">Agentur Extern</span><span class="muted small">1 Mitglied · Editor, nur TikTok</span></div>
+</div>
+</section>
+
+<main class="main stack" style="gap: 16px">
+<div class="hstack" style="justify-content: space-between; align-items: flex-start">
+<div class="stack" style="gap: 4px"><h1 class="h1">Social Team</h1><span class="muted">Kernteam, plant und veröffentlicht auf allen Kanälen.</span></div>
+<div class="hstack"><button class="btn" type="button">Umbenennen</button><button class="btn ghost icon" type="button" aria-label="Weitere Aktionen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></div>
+</div>
+
+<div class="card">
+<div class="card-h"><span class="t">Rollen</span><span class="muted small">2 Zuweisungen</span><div class="end"><button class="btn link" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Rolle zuweisen</button></div></div>
+<div class="row"><span class="badge b-acc">Publisher</span><span class="muted small">Planen, freigeben und veröffentlichen</span><div class="end"><span class="small">Gilt für</span><span class="chip">Alle Kanäle</span><button class="btn ghost icon" type="button" aria-label="Zuweisung Publisher entfernen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div></div>
+<div class="row"><span class="badge b-mut">Analyst</span><span class="muted small">Analytics ansehen und exportieren</span><div class="end"><span class="small">Gilt für</span><span class="chip">Alle Kanäle</span><button class="btn ghost icon" type="button" aria-label="Zuweisung Analyst entfernen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div></div>
+</div>
+
+<div class="card" style="overflow: hidden">
+<div class="card-h"><span class="t">Mitglieder</span><span class="muted small">3</span><div class="end"><button class="btn link" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Mitglied hinzufügen</button></div></div>
+<table class="tbl" style="border-top: 1px solid #2b333c">
+<thead><tr><th>Name</th><th>Weitere Gruppen</th><th>Direkte Rollen</th><th><span style="position: absolute; left: -9999px">Entfernen</span></th></tr></thead>
+<tbody>
+<tr><td><div class="hstack"><span class="avatar">LH</span>Lena Hoffmann</div></td><td class="muted">—</td><td><span class="badge b-bad">Admin</span></td><td class="r"><button class="btn ghost small" type="button">Entfernen</button></td></tr>
+<tr><td><div class="hstack"><span class="avatar">JW</span>Jonas Weber</div></td><td class="muted">—</td><td class="muted">—</td><td class="r"><button class="btn ghost small" type="button">Entfernen</button></td></tr>
+<tr><td><div class="hstack"><span class="avatar">SW</span>Sophie Wagner</div></td><td class="muted">—</td><td class="muted">—</td><td class="r"><button class="btn ghost small" type="button">Entfernen</button></td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="card">
+<div class="card-h"><span class="t">Wirksamer Zugriff</span><span class="muted small">berechnet aus allen Rollen dieser Gruppe</span></div>
+<div class="card-b" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+<div class="stack" style="gap: 8px; padding: 12px; border: 1px solid #2b333c; border-radius: 5px"><span class="plat" style="font-weight: 600"><span class="pd yt"></span>Nordlicht Studio</span><span class="small muted">Posten · Planen · Freigeben · Analytics</span></div>
+<div class="stack" style="gap: 8px; padding: 12px; border: 1px solid #2b333c; border-radius: 5px"><span class="plat" style="font-weight: 600"><span class="pd tt"></span>@nordlicht.studio</span><span class="small muted">Posten · Planen · Freigeben · Analytics</span></div>
+<div class="stack" style="gap: 8px; padding: 12px; border: 1px solid #2b333c; border-radius: 5px"><span class="plat" style="font-weight: 600"><span class="pd ig"></span>@nordlicht.studio</span><span class="small muted">Posten · Planen · Freigeben · Analytics</span></div>
+</div>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "name": "fanout",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:admin": "pnpm --filter @fanout/admin dev",
+    "dev:studio": "pnpm --filter @fanout/studio tauri dev",
+    "build:admin": "pnpm --filter @fanout/admin build",
+    "build:studio": "pnpm --filter @fanout/studio tauri build",
+    "typecheck": "pnpm -r typecheck"
+  }
+}

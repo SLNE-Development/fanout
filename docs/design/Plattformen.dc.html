@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Plattform-Fähigkeiten der APIs</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./workbench.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#b8f03c}a:hover{color:#d4ff7a}
+.mx td{vertical-align:top;padding:12px 14px;line-height:1.5}
+.mx td:first-child{font-weight:600;width:210px}
+.mx .badge{margin-bottom:6px}
+</style>
+</helmet>
+<div class="wb" style="width: 1440px; height: 1360px; padding: 64px; display: flex; flex-direction: column; gap: 26px; font-family: 'IBM Plex Sans', sans-serif; color: #e6eaee; background: #0b0d10">
+<div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 40px">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<span class="mono muted">04 · PLATTFORMEN</span>
+<h1 style="font-size: 40px; font-weight: 600; letter-spacing: -0.01em">Was die APIs können – und was der Hub ergänzt</h1>
+<p class="muted" style="font-size: 15px; max-width: 900px">Daraus folgen die Felder in den Plattform-Accordions des Composers. Wo eine Plattform nativ nicht planen kann, übernimmt der Scheduler im Hub.</p>
+</div>
+<div class="note" style="max-width: 400px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: #e8b04a"><path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18h.01"/></svg><span><b>Vor dem Bau gegen die aktuelle Doku prüfen.</b> Limits und Felder ändern sich laufend; Audits bei TikTok und Meta dauern Wochen – früh beantragen.</span></div>
+</div>
+
+<div class="card" style="overflow: hidden">
+<table class="tbl mx">
+<thead><tr><th>Funktion</th><th><span class="plat"><span class="pd yt"></span>YouTube</span></th><th><span class="plat"><span class="pd tt"></span>TikTok</span></th><th><span class="plat"><span class="pd ig"></span>Instagram</span></th></tr></thead>
+<tbody>
+<tr><td>Upload-Weg</td><td>Resumable Upload über <span class="mono">videos.insert</span></td><td><span class="mono">FILE_UPLOAD</span> in Chunks oder <span class="mono">PULL_FROM_URL</span> (verifizierte Domain)</td><td>Media-Container mit öffentlicher <span class="mono">video_url</span> oder Resumable Upload, dann <span class="mono">media_publish</span></td></tr>
+<tr><td>Geplant veröffentlichen</td><td><span class="badge b-ok">Nativ</span><br>privat hochladen + <span class="mono">status.publishAt</span></td><td><span class="badge b-acc">Über Hub</span><br>Scheduler postet zur Zielzeit</td><td><span class="badge b-acc">Über Hub</span><br>Scheduler postet zur Zielzeit</td></tr>
+<tr><td>Später freischalten / Sichtbarkeit ändern</td><td><span class="badge b-ok">Ja</span><br><span class="mono">videos.update</span>: privat ↔ nicht gelistet ↔ öffentlich</td><td><span class="badge b-bad">Nein</span><br>nach dem Posten nicht über die API änderbar</td><td><span class="badge b-warn">Teilweise</span><br>nur Kommentare an/aus</td></tr>
+<tr><td>Löschen über API</td><td><span class="badge b-ok">Ja</span></td><td><span class="badge b-bad">Nein</span></td><td><span class="badge b-bad">Nein</span></td></tr>
+<tr><td>Text</td><td>Titel bis 100, Beschreibung bis 5.000 Zeichen, Tags</td><td>Caption bis 2.200 Zeichen inkl. Hashtags</td><td>Caption bis 2.200 Zeichen, max. 30 Hashtags</td></tr>
+<tr><td>Sichtbarkeit</td><td>Privat · Nicht gelistet · Öffentlich</td><td>Öffentlich · Freunde · Follower · Nur ich – Optionen kommen pro Konto aus <span class="mono">creator_info</span></td><td>Folgt dem Konto (öffentlich)</td></tr>
+<tr><td>Thumbnail / Cover</td><td>Eigenes Bild (<span class="mono">thumbnails.set</span>, verifizierter Kanal)</td><td>Cover-Frame per <span class="mono">video_cover_timestamp_ms</span></td><td>Eigenes Bild (<span class="mono">cover_url</span>) oder Frame (<span class="mono">thumb_offset</span>)</td></tr>
+<tr><td>Interaktion</td><td>Einbetten erlauben, Statistiken öffentlich, Abonnenten benachrichtigen</td><td>Kommentare, Duett, Stitch einzeln abschaltbar</td><td>Kommentare an/aus</td></tr>
+<tr><td>Plattform-Extras</td><td>Kategorie, Playlist, Sprache, Lizenz, „Für Kinder“, Untertitel (<span class="mono">captions.insert</span>), Aufnahmedatum</td><td>Markeninhalt: eigene Marke / Branded Content</td><td>Reel oder Story, „Auch im Feed teilen“, Collaborators, Personen markieren, Ort, Audio-Name, Testreel (nur Nicht-Follower)</td></tr>
+<tr><td>Kennzeichnung</td><td>Veränderte/synthetische Inhalte, bezahlte Produktplatzierung</td><td>KI-generiert (<span class="mono">is_aigc</span>), Markeninhalt-Schalter</td><td>—</td></tr>
+<tr><td>Analytics</td><td><span class="badge b-ok">Ausführlich</span><br>Analytics API: Aufrufe, Wiedergabezeit, Ø Wiedergabedauer, Zuschauerbindung, Traffic-Quellen, Abos</td><td><span class="badge b-warn">Basis</span><br>Aufrufe, Likes, Kommentare, Shares als Gesamtwerte – Verlauf entsteht aus Hub-Snapshots</td><td><span class="badge b-ok">Gut</span><br>Insights: Views, Reichweite, Likes, Kommentare, Shares, Saves, Ø Wiedergabedauer</td></tr>
+<tr><td>Limits</td><td>10.000 Quota-Units/Tag (Standard); ein Upload verbraucht viel davon</td><td>Posts pro Creator und Tag begrenzt</td><td>Tageslimit für API-Posts, abfragbar über <span class="mono">content_publishing_limit</span></td></tr>
+<tr><td>Voraussetzung</td><td>Google-Cloud-Projekt + OAuth-Verifizierung; ohne Audit bleiben API-Uploads privat</td><td>Developer-App + Audit; ohne Audit nur „Nur ich“</td><td>Business- oder Creator-Konto, Meta-App mit App Review für Content Publishing</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1360}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

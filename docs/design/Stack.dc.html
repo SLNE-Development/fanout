@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Kompletter Stack und Vorschläge</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./workbench.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#b8f03c}a:hover{color:#d4ff7a}
+.li{display:grid;grid-template-columns:132px minmax(0,1fr);gap:12px;padding:9px 14px;border-top:1px solid #2b333c;font-size:12.5px}
+.li .k{color:#98a4b0}
+</style>
+</helmet>
+<div class="wb" style="width: 1440px; height: 1360px; padding: 64px; display: flex; flex-direction: column; gap: 28px; font-family: 'IBM Plex Sans', sans-serif; color: #e6eaee; background: #0b0d10">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<span class="mono muted">03 · STACK</span>
+<h1 style="font-size: 40px; font-weight: 600; letter-spacing: -0.01em">Kompletter Stack</h1>
+<p class="muted" style="font-size: 15px; max-width: 980px">Rust auf beiden Seiten (Hub-Server und Tauri-Kern), TypeScript + shadcn/Tailwind in beiden Oberflächen. Ein Monorepo wie bei NexoBuilder, eine geteilte UI-Bibliothek. Kein Redis, kein Message-Broker: Postgres ist Datenbank <i>und</i> Job-Queue.</p>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px">
+<div class="card">
+<div class="card-h"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: #b8f03c"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/></svg><span class="t">Fanout Hub</span><span class="end muted small">Server</span></div>
+<div class="li"><span class="k">Sprache</span><span>Rust (stable), Tokio – eine Binary, ~30 MB RAM im Leerlauf</span></div>
+<div class="li"><span class="k">HTTP</span><span>Axum + tower-http (Tracing, CORS, Kompression, Rate-Limit)</span></div>
+<div class="li"><span class="k">Datenbank</span><span>SQLx (compile-time geprüft) + sqlx-migrate; PG18 <span class="mono">uuidv7()</span> als Primärschlüssel</span></div>
+<div class="li"><span class="k">Zeitplan / Jobs</span><span><span class="mono">jobs</span>-Tabelle + Worker mit <span class="mono">FOR UPDATE SKIP LOCKED</span>; Retries mit Backoff</span></div>
+<div class="li"><span class="k">Dateien</span><span>S3-API zu SeaweedFS (<span class="mono">aws-sdk-s3</span>): presigned Multipart-PUT, presigned GET</span></div>
+<div class="li"><span class="k">Auth</span><span>argon2id-Passwörter, opake Session-Tokens in PG, RBAC als Axum-Extractor</span></div>
+<div class="li"><span class="k">Plattform-OAuth</span><span><span class="mono">oauth2</span>-Crate; Tokens AES-256-GCM-verschlüsselt in PG, Schlüssel aus ENV; Auto-Refresh</span></div>
+<div class="li"><span class="k">API-Vertrag</span><span>utoipa → OpenAPI → generierter TS-Client für Studio &amp; Admin</span></div>
+<div class="li"><span class="k">Admin-UI</span><span>Vite + React + shadcn, per <span class="mono">rust-embed</span> in die Binary eingebettet</span></div>
+<div class="li"><span class="k">Logs</span><span><span class="mono">tracing</span> (JSON) + Audit-Log-Tabelle</span></div>
+</div>
+
+<div class="card">
+<div class="card-h"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: #b8f03c"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span class="t">Fanout Studio</span><span class="end muted small">Desktop</span></div>
+<div class="li"><span class="k">Shell</span><span>Tauri 2 (Windows, macOS, Linux), Auto-Update über <span class="mono">tauri-plugin-updater</span></span></div>
+<div class="li"><span class="k">Frontend</span><span>React 19 + Vite + TypeScript</span></div>
+<div class="li"><span class="k">UI</span><span>Tailwind CSS v4 + shadcn/ui (Base UI) – Workbench-Tokens aus ResourcepackBuilder</span></div>
+<div class="li"><span class="k">Daten</span><span>TanStack Query (Hub-API) + Zustand (UI-State) + TanStack Router</span></div>
+<div class="li"><span class="k">Formulare</span><span>react-hook-form + zod; Plattform-Limits als Schemas</span></div>
+<div class="li"><span class="k">Charts</span><span>shadcn Chart (Recharts)</span></div>
+<div class="li"><span class="k">i18n</span><span><span class="mono">use-intl</span> mit DE/EN-Messages (gleiches Muster wie next-intl in RPB)</span></div>
+<div class="li"><span class="k">Upload</span><span>Rust-Seite streamt die Datei in Teilen an presigned URLs (reqwest), Fortschritt als Tauri-Events, fortsetzbar</span></div>
+<div class="li"><span class="k">Video</span><span>Metadaten &amp; Cover-Frames im WebView (<span class="mono">&lt;video&gt;</span> + Canvas), kein ffmpeg nötig</span></div>
+<div class="li"><span class="k">Geheimnisse</span><span>Session-Token im OS-Schlüsselbund (<span class="mono">keyring</span>-Crate)</span></div>
+</div>
+
+<div class="card">
+<div class="card-h"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: #b8f03c"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span class="t">Infrastruktur</span><span class="end muted small">Server</span></div>
+<div class="li"><span class="k">Orchestrierung</span><span>Docker Compose: hub, postgres, seaweedfs, caddy</span></div>
+<div class="li"><span class="k">PostgreSQL 18</span><span><span class="mono">postgres:18-alpine</span>, 512 MB / 1 CPU; shared_buffers 128 MB, max_connections 20</span></div>
+<div class="li"><span class="k">SeaweedFS</span><span><span class="mono">weed server -s3</span> (Master + Volume + Filer + S3 in einem Container), 512 MB / 0,5 CPU</span></div>
+<div class="li"><span class="k">Hub</span><span>256 MB / 0,5 CPU</span></div>
+<div class="li"><span class="k">Caddy</span><span>TLS (Let’s Encrypt) &amp; Reverse Proxy, 64 MB; <span class="mono">hub.</span> und <span class="mono">files.</span> Subdomain</span></div>
+<div class="li"><span class="k">Gesamt</span><span><b>≈ 1,3 GB RAM</b> – läuft auf einem 2-GB-VPS</span></div>
+<div class="li"><span class="k">Speicher</span><span>Videos nach Veröffentlichung + 30 Tage automatisch löschen (Lifecycle-Job)</span></div>
+<div class="li"><span class="k">Backups</span><span>nächtlicher <span class="mono">pg_dump</span> + SeaweedFS-Volume-Snapshot</span></div>
+<div class="li"><span class="k">CI</span><span>GitHub Actions: Tauri-Builds je OS, Hub-Image nach GHCR</span></div>
+</div>
+</div>
+
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr); gap: 20px">
+<div class="card">
+<div class="card-h"><span class="t">Monorepo</span><span class="end muted small">pnpm + Cargo-Workspace</span></div>
+<div class="card-b"><div class="code">apps/
+  studio/        <span class="c"># Tauri 2 + React</span>
+  admin/         <span class="c"># Hub-Admin (Vite)</span>
+hub/             <span class="c"># Rust: Axum, SQLx</span>
+  migrations/
+  src/platforms/ <span class="c"># youtube, tiktok, instagram</span>
+packages/
+  ui/            <span class="c"># shadcn + Tokens</span>
+  api/           <span class="c"># generierter Client</span>
+deploy/
+  compose.yml
+  Caddyfile</div></div>
+</div>
+
+<div class="card">
+<div class="card-h"><span class="t">Hub-ENV</span><span class="end muted small">alle Plattform-Zugänge</span></div>
+<div class="card-b"><div class="code">DATABASE_URL=postgres://…
+S3_ENDPOINT=http://seaweedfs:8333
+S3_ACCESS_KEY= / S3_SECRET_KEY=
+PUBLIC_FILES_URL=https://files.…
+TOKEN_ENC_KEY=<span class="c"># 32 Byte, base64</span>
+<span class="k">YOUTUBE_CLIENT_ID</span>=
+<span class="k">YOUTUBE_CLIENT_SECRET</span>=
+<span class="k">TIKTOK_CLIENT_KEY</span>=
+<span class="k">TIKTOK_CLIENT_SECRET</span>=
+<span class="k">META_APP_ID</span>=
+<span class="k">META_APP_SECRET</span>=
+OAUTH_REDIRECT_BASE=https://hub.…</div></div>
+</div>
+
+<div class="card">
+<div class="card-h"><span class="t">compose.yml</span><span class="end muted small">Ressourcen-Limits</span></div>
+<div class="card-b"><div class="code"><span class="k">postgres</span>:
+  image: postgres:18-alpine
+  command: [postgres, -c, shared_buffers=128MB,
+            -c, max_connections=20]
+  deploy: { resources: { limits:
+    { memory: <span class="s">512M</span>, cpus: <span class="s">"1.0"</span> } } }
+<span class="k">seaweedfs</span>:
+  image: chrislusf/seaweedfs
+  command: server -s3 -dir=/data
+  deploy: { resources: { limits:
+    { memory: <span class="s">512M</span>, cpus: <span class="s">"0.5"</span> } } }
+<span class="k">hub</span>:
+  deploy: { resources: { limits:
+    { memory: <span class="s">256M</span>, cpus: <span class="s">"0.5"</span> } } }</div></div>
+</div>
+</div>
+
+<div class="card">
+<div class="card-h"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: #b8f03c"><path d="m5 12 5 5 9-10"/></svg><span class="t">Was wir zusätzlich brauchen – Vorschläge</span></div>
+<div class="card-b" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 24px">
+<div class="stack" style="gap: 4px"><span class="label">Kanal-bezogene Rechte</span><span class="help">Rollen gelten global oder nur für bestimmte Kanäle – z. B. Agentur darf nur auf TikTok posten.</span></div>
+<div class="stack" style="gap: 4px"><span class="label">Freigabe-Workflow</span><span class="help">Entwurf → Zur Freigabe → Freigegeben → Geplant. Recht <span class="mono">post.approve</span> für Publisher.</span></div>
+<div class="stack" style="gap: 4px"><span class="label">Vorlagen &amp; Hashtag-Sets</span><span class="help">Beschreibungs-Vorlagen mit Variablen ({kampagne}, {link}) und wiederverwendbare Hashtag-Gruppen.</span></div>
+<div class="stack" style="gap: 4px"><span class="label">Vorab-Checks</span><span class="help">Seitenverhältnis, Dauer, Dateigröße, Zeichenlimits, Hashtag-Anzahl je Plattform – bevor hochgeladen wird.</span></div>
+<div class="stack" style="gap: 4px"><span class="label">Quota- &amp; Limit-Anzeige</span><span class="help">YouTube-Units pro Tag, Instagram-Posts pro 24 h, TikTok-Posts pro Tag – sichtbar im Hub und beim Planen.</span></div>
+<div class="stack" style="gap: 4px"><span class="label">Retries &amp; Benachrichtigung</span><span class="help">Fehlgeschlagene Uploads automatisch wiederholen, danach Desktop-Benachrichtigung an den Ersteller.</span></div>
+<div class="stack" style="gap: 4px"><span class="label">Audit-Log</span><span class="help">Wer hat was wann geplant, veröffentlicht, gelöscht oder Rechte geändert.</span></div>
+<div class="stack" style="gap: 4px"><span class="label">Metrik-Snapshots</span><span class="help">Hub holt alle 6 h Zahlen und speichert sie – so entstehen Verläufe auch dort, wo die API nur Gesamtwerte liefert.</span></div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1360}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

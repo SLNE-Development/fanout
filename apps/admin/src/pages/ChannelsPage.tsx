@@ -1,0 +1,356 @@
+import { Badge } from '@fanout/ui/components/badge';
+import { Button } from '@fanout/ui/components/button';
+import { EmptyState, PLATFORM_LABEL, PlatformDot } from '@fanout/ui/components/misc';
+import { cn } from '@fanout/ui/cn';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, ChevronDown, Copy, Link2 } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
+import { api, type Channel, type Group, keys, type Platform, type PlatformApp, PLATFORMS } from '../api';
+import { PERM, useCan } from '../auth';
+import { Page } from '../components/AppShell';
+import { Chip, ConfirmDialog, ErrorState, LoadingState, Notice, PageHeader, Spinner } from '../components/common';
+import { Menu, MenuItem } from '../components/menu';
+import { useToast } from '../components/toast';
+import { formatDate, formatDateTime, formatDistance } from '../format';
+import { setSearchParam, useLocation } from '../router';
+
+const ENV_VARS: Record<Platform, [string, string]> = {
+  youtube: ['YOUTUBE_CLIENT_ID', 'YOUTUBE_CLIENT_SECRET'],
+  tiktok: ['TIKTOK_CLIENT_KEY', 'TIKTOK_CLIENT_SECRET'],
+  instagram: ['INSTAGRAM_APP_ID', 'INSTAGRAM_APP_SECRET'],
+};
+
+const STATUS: Record<Channel['status'], { label: string; tone: 'success' | 'warning' | 'danger' }> = {
+  connected: { label: 'Verbunden', tone: 'success' },
+  expiring: { label: 'Läuft bald ab', tone: 'warning' },
+  expired: { label: 'Abgelaufen', tone: 'danger' },
+};
+
+function platformOrder(p: Platform) {
+  return PLATFORMS.indexOf(p);
+}
+
+/** Starts the OAuth flow for a platform and hands the browser over to the platform's consent page. */
+function useConnect() {
+  const toast = useToast();
+  return useMutation({
+    mutationFn: (platform: Platform) => api.startOAuth(platform),
+    onSuccess: ({ url }) => {
+      window.location.href = url;
+    },
+    onError: (e) => toast.error(e),
+  });
+}
+
+export function ChannelsPage() {
+  const can = useCan();
+  const canManage = can(PERM.channelManage);
+  const platforms = useQuery({ queryKey: keys.platforms, queryFn: api.platforms });
+  const channels = useQuery({ queryKey: keys.channels, queryFn: api.channels });
+  const groups = useQuery({ queryKey: keys.groups, queryFn: api.groups, enabled: can(PERM.userManage) });
+  const connect = useConnect();
+  const { search } = useLocation();
+
+  const connected = search.get('connected');
+  const oauthError = search.get('error');
+
+  function dismissNotice() {
+    setSearchParam('connected', null);
+    setSearchParam('error', null);
+  }
+
+  const apps = [...(platforms.data ?? [])].sort((a, b) => platformOrder(a.platform) - platformOrder(b.platform));
+  const sortedChannels = [...(channels.data ?? [])].sort(
+    (a, b) => platformOrder(a.platform) - platformOrder(b.platform) || a.display_name.localeCompare(b.display_name, 'de'),
+  );
+
+  return (
+    <Page>
+      <PageHeader
+        title="Kanäle & API-Zugänge"
+        description="Ein Kanal ist ein verbundenes Konto. Die App-Zugänge kommen aus der ENV des Hubs, die Konto-Tokens liegen verschlüsselt in der Datenbank."
+        actions={
+          canManage && (
+            <Menu
+              triggerClassName="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-sm bg-primary px-2.5 text-[12.5px] font-semibold text-primary-foreground hover:brightness-110 disabled:opacity-50"
+              trigger={
+                <>
+                  {connect.isPending ? <Spinner /> : <Link2 aria-hidden="true" className="size-4" />}
+                  Kanal verbinden
+                  <ChevronDown aria-hidden="true" className="size-3.5" />
+                </>
+              }
+            >
+              {PLATFORMS.map((p) => {
+                const app = platforms.data?.find((a) => a.platform === p);
+                const configured = app?.configured ?? false;
+                return (
+                  <MenuItem key={p} disabled={!configured || connect.isPending} onClick={() => connect.mutate(p)}>
+                    <PlatformDot platform={p} />
+                    {!configured && <span className="ml-auto text-xs text-muted">nicht eingerichtet</span>}
+                  </MenuItem>
+                );
+              })}
+            </Menu>
+          )
+        }
+      />
+
+      {connected && (PLATFORMS as string[]).includes(connected) && (
+        <Notice tone="success" role="status" onDismiss={dismissNotice}>
+          <b className="font-semibold">{PLATFORM_LABEL[connected as Platform]}</b>-Konto wurde verbunden.
+        </Notice>
+      )}
+      {oauthError && (
+        <Notice tone="danger" role="alert" onDismiss={dismissNotice}>
+          <b className="font-semibold">Verbinden fehlgeschlagen:</b> {oauthError}
+        </Notice>
+      )}
+
+      <section className="rounded-md border border-line bg-surface" aria-labelledby="platform-apps">
+        <div className="flex flex-wrap items-center gap-2.5 px-3.5 py-3">
+          <h2 id="platform-apps" className="text-[15px] font-semibold">
+            Plattform-Apps
+          </h2>
+          <span className="text-xs text-muted">nur lesbar – geändert wird in der ENV, dann Neustart</span>
+        </div>
+        {platforms.isPending ? (
+          <LoadingState className="border-t border-line py-6" />
+        ) : platforms.isError ? (
+          <ErrorState className="border-t border-line" error={platforms.error} onRetry={() => void platforms.refetch()} />
+        ) : (
+          apps.map((app) => <PlatformAppRow key={app.platform} app={app} />)
+        )}
+      </section>
+
+      {channels.isPending ? (
+        <LoadingState label="Kanäle werden geladen…" />
+      ) : channels.isError ? (
+        <div className="rounded-md border border-line bg-surface">
+          <ErrorState error={channels.error} onRetry={() => void channels.refetch()} />
+        </div>
+      ) : sortedChannels.length === 0 ? (
+        <div className="rounded-md border border-line bg-surface">
+          <EmptyState
+            icon={<Link2 />}
+            title="Noch keine Kanäle verbunden"
+            description={
+              canManage
+                ? 'Verbinde ein YouTube-, TikTok- oder Instagram-Konto. Die Plattform fragt dich dabei nach der Freigabe.'
+                : 'Zum Verbinden fehlt dir das Recht channel.manage.'
+            }
+          />
+        </div>
+      ) : (
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
+          {sortedChannels.map((c) => (
+            <ChannelCard key={c.id} channel={c} groups={groups.data} canManage={canManage} connect={connect} />
+          ))}
+        </div>
+      )}
+    </Page>
+  );
+}
+
+function CopyButton({ value, label }: { value: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="size-6"
+      aria-label={copied ? 'Kopiert' : label}
+      title={label}
+      onClick={() => {
+        void navigator.clipboard.writeText(value).then(() => {
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1500);
+        });
+      }}
+    >
+      {copied ? <Check className="size-3.5! text-success" /> : <Copy className="size-3.5!" />}
+    </Button>
+  );
+}
+
+function PlatformAppRow({ app }: { app: PlatformApp }) {
+  const [idVar, secretVar] = ENV_VARS[app.platform];
+  return (
+    <div className="flex flex-col gap-1.5 border-t border-line px-3.5 py-2.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-3">
+        <PlatformDot platform={app.platform} className="w-[120px] font-semibold" />
+        <span className="w-[300px] max-w-full font-mono text-xs text-muted">
+          {idVar} · {secretVar}
+        </span>
+        {app.configured ? <Badge tone="success">Konfiguriert</Badge> : <Badge tone="warning">Zugangsdaten fehlen in der ENV</Badge>}
+        <div className="ml-auto flex min-w-0 items-center gap-1">
+          <span className="truncate font-mono text-xs text-muted" title={app.redirect_uri}>
+            Redirect: {app.redirect_uri}
+          </span>
+          <CopyButton value={app.redirect_uri} label={`Redirect-URI für ${PLATFORM_LABEL[app.platform]} kopieren`} />
+        </div>
+      </div>
+      {!app.configured && (
+        <p className="pl-[132px] text-xs text-muted max-md:pl-0">
+          Setze <span className="font-mono text-text">{idVar}</span> und <span className="font-mono text-text">{secretVar}</span> in der ENV des Hubs,
+          trage die Redirect-URI in der Entwicklerkonsole von {PLATFORM_LABEL[app.platform]} ein und starte den Hub neu.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function KeyValue({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-muted">{label}</dt>
+      <dd className="m-0 min-w-0">{children}</dd>
+    </>
+  );
+}
+
+function tokenText(channel: Channel): { text: string; className?: string } {
+  if (!channel.token_expires_at) return { text: 'ohne Ablaufdatum' };
+  const ms = new Date(channel.token_expires_at).getTime() - Date.now();
+  if (channel.status === 'expired' || ms <= 0) return { text: `abgelaufen am ${formatDateTime(channel.token_expires_at)}`, className: 'text-danger' };
+  if (channel.status === 'expiring') return { text: `läuft in ${formatDistance(ms)} ab`, className: 'text-warning' };
+  return { text: `gültig bis ${formatDateTime(channel.token_expires_at)}` };
+}
+
+/** Groups that have at least one role assignment covering this channel. */
+function groupsWithAccess(channel: Channel, groups: Group[]): Group[] {
+  return groups.filter((g) => g.assignments.some((a) => !a.channel || a.channel.id === channel.id));
+}
+
+function ChannelCard({
+  channel,
+  groups,
+  canManage,
+  connect,
+}: {
+  channel: Channel;
+  groups: Group[] | undefined;
+  canManage: boolean;
+  connect: ReturnType<typeof useConnect>;
+}) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [confirming, setConfirming] = useState(false);
+  const status = STATUS[channel.status];
+  const token = tokenText(channel);
+  const needsRenewal = channel.status !== 'connected';
+  const access = groups ? groupsWithAccess(channel, groups) : null;
+
+  const disconnect = useMutation({
+    mutationFn: () => api.deleteChannel(channel.id),
+    onSuccess: async () => {
+      setConfirming(false);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: keys.channels }),
+        queryClient.invalidateQueries({ queryKey: keys.groups }),
+        queryClient.invalidateQueries({ queryKey: keys.users }),
+      ]);
+      toast.success(`${channel.display_name} wurde getrennt.`);
+    },
+  });
+
+  return (
+    <section
+      aria-label={`${PLATFORM_LABEL[channel.platform]}: ${channel.display_name}`}
+      className={cn(
+        'flex flex-col rounded-md border bg-surface',
+        channel.status === 'expiring' ? 'border-warning' : channel.status === 'expired' ? 'border-danger' : 'border-line',
+      )}
+    >
+      <div className="flex min-w-0 items-center gap-2.5 px-3.5 py-3">
+        <PlatformDot platform={channel.platform} label={false} />
+        <h2 className="truncate text-[15px] font-semibold" title={channel.display_name}>
+          {channel.display_name}
+        </h2>
+        <Badge tone={status.tone} className="ml-auto">
+          {status.label}
+        </Badge>
+      </div>
+      <div className="flex flex-1 flex-col gap-3.5 border-t border-line p-3.5">
+        <dl className="m-0 grid grid-cols-[110px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[12.5px]">
+          <KeyValue label="Plattform">{PLATFORM_LABEL[channel.platform]}</KeyValue>
+          <KeyValue label="Konto">
+            <span className="block truncate font-mono text-xs" title={channel.external_id}>
+              {channel.external_id}
+            </span>
+          </KeyValue>
+          <KeyValue label="Token">
+            <span className={token.className}>{token.text}</span>
+          </KeyValue>
+          <KeyValue label="Verbunden von">
+            {channel.connected_by ? channel.connected_by.name : 'unbekannt'}, {formatDate(channel.connected_at)}
+          </KeyValue>
+        </dl>
+
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[12.5px] font-semibold">Berechtigungen</span>
+          {channel.scopes.length ? (
+            <div className="flex flex-wrap gap-1.5">
+              {channel.scopes.map((s) => (
+                <Chip key={s} className="font-mono text-[11px]">
+                  {s}
+                </Chip>
+              ))}
+            </div>
+          ) : (
+            <span className="text-xs text-muted">keine Scopes gemeldet</span>
+          )}
+        </div>
+
+        {access && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[12.5px] font-semibold">Zugriff</span>
+            {access.length ? (
+              <div className="flex flex-wrap gap-1.5">
+                {access.map((g) => (
+                  <Chip key={g.id}>{g.name}</Chip>
+                ))}
+              </div>
+            ) : (
+              <span className="text-xs text-muted">Keine Gruppe hat Rechte auf diesen Kanal.</span>
+            )}
+          </div>
+        )}
+
+        {canManage && (
+          <div className="mt-auto flex items-center gap-2 pt-1">
+            <Button
+              variant={needsRenewal ? 'primary' : 'default'}
+              disabled={connect.isPending}
+              onClick={() => connect.mutate(channel.platform)}
+            >
+              {connect.isPending && connect.variables === channel.platform && <Spinner />}
+              {needsRenewal ? 'Jetzt erneuern' : 'Neu verbinden'}
+            </Button>
+            <Button variant="danger" onClick={() => setConfirming(true)}>
+              Trennen
+            </Button>
+          </div>
+        )}
+      </div>
+
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={(next) => {
+          setConfirming(next);
+          if (!next) disconnect.reset();
+        }}
+        title="Kanal trennen?"
+        confirmLabel="Kanal trennen"
+        pending={disconnect.isPending}
+        error={disconnect.error}
+        onConfirm={() => disconnect.mutate()}
+      >
+        <p>
+          <b className="font-semibold">{channel.display_name}</b> ({PLATFORM_LABEL[channel.platform]}) wird vom Hub getrennt. Die gespeicherten Tokens
+          werden entfernt; zum Veröffentlichen muss das Konto danach neu verbunden werden.
+        </p>
+      </ConfirmDialog>
+    </section>
+  );
+}

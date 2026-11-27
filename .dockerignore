@@ -1,0 +1,19 @@
+# Only what hub/Dockerfile needs ends up in the build context.
+.git
+.gitignore
+**/node_modules
+**/dist
+**/.vite
+target
+**/target
+*.log
+**/.env
+**/.env.*
+deploy
+docs
+apps/studio/src
+apps/studio/src-tauri
+apps/studio/dist
+**/.DS_Store
+**/.idea
+**/.vscode

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Fanout Studio – Analytics</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./workbench.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#b8f03c}a:hover{color:#d4ff7a}
+.ax{font-family:'IBM Plex Mono',monospace;font-size:11px;fill:#98a4b0}
+</style>
+</helmet>
+<div class="wb app" style="font-family: 'IBM Plex Sans', sans-serif; color: #e6eaee; background: #0b0d10">
+<header class="top">
+<svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="10" fill="#b8f03c"/><g stroke="#131a03" stroke-width="5" stroke-linecap="round" fill="none"><path d="M19 32 44 17"/><path d="M19 32h25"/><path d="M19 32l25 15"/></g><circle cx="18" cy="32" r="7" fill="#131a03"/><circle cx="46" cy="17" r="4.5" fill="#131a03"/><circle cx="46" cy="32" r="4.5" fill="#131a03"/><circle cx="46" cy="47" r="4.5" fill="#131a03"/></svg>
+<span class="markname">Fanout Studio</span>
+<span class="hstack small" style="gap: 6px"><span class="dot" style="color: #4cc2b0"></span><span class="mono muted">hub.nordlicht.example</span></span>
+<div class="grow"><div class="search"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="q">Posts, Seiten und Aktionen suchen…</span><span class="kbd">Ctrl+K</span></div></div>
+<span class="hstack small" style="gap: 6px; font-weight: 600"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true" style="color: #4cc2b0"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>Synchron</span>
+<button class="btn primary" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>Neuer Post</button>
+<span class="avatar">JW</span>
+</header>
+<div class="work">
+<nav class="act" aria-label="Bereiche">
+<button class="act-b" type="button" aria-label="Bibliothek"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
+<button class="act-b" type="button" aria-label="Kalender"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></button>
+<button class="act-b on" type="button" aria-label="Analytics"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></button>
+<button class="act-b" type="button" aria-label="Assets"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button>
+<span class="sp"></span>
+<button class="act-b" type="button" aria-label="Einstellungen"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></button>
+</nav>
+<aside class="side" style="width: 230px" aria-label="Filter">
+<div class="panel-h"><span>Filter</span></div>
+<div class="sec-l" style="padding-top: 4px">Zeitraum</div>
+<div class="nav" style="padding: 0 8px"><a href="#" class="nav-i">Letzte 7 Tage</a><a href="#" class="nav-i on">Letzte 28 Tage</a><a href="#" class="nav-i">Letzte 90 Tage</a><a href="#" class="nav-i">Eigener Zeitraum…</a></div>
+<div class="sec-l">Kanäle</div>
+<div class="stack" style="gap: 8px; padding: 0 12px">
+<label class="hstack small"><span class="check on"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span><span class="plat"><span class="pd yt"></span>YouTube</span></label>
+<label class="hstack small"><span class="check on"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span><span class="plat"><span class="pd tt"></span>TikTok</span></label>
+<label class="hstack small"><span class="check on"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span><span class="plat"><span class="pd ig"></span>Instagram</span></label>
+</div>
+<div class="sec-l">Kampagne</div>
+<div style="padding: 0 10px"><div class="select"><span class="small">Alle Kampagnen</span><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></div>
+<div style="flex: 1"></div>
+<div class="note" style="margin: 10px; font-size: 11.5px"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.5L3 10M3 4v6h6M4 13a8 8 0 0 0 14.9 3.5L21 14M21 20v-6h-6"/></svg><span>Hub holt alle 6 h neue Zahlen. Zuletzt: <b>heute 12:00</b></span></div>
+</aside>
+
+<main class="main stack" style="gap: 16px; padding: 20px 24px">
+<div class="hstack" style="justify-content: space-between">
+<div class="hstack"><h1 class="h1">Analytics</h1><span class="badge b-mut">Beispieldaten</span><span class="muted">31.10.–27.11.2026</span></div>
+<button class="btn" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>CSV exportieren</button>
+</div>
+<div class="grid4">
+<div class="card kpi"><span class="muted small">Aufrufe</span><span class="v">1,22 Mio.</span><span class="d up">▲ 18 % ggü. Vorperiode</span></div>
+<div class="card kpi"><span class="muted small">Wiedergabezeit</span><span class="v">8.420 h</span><span class="d muted">YouTube + Instagram</span></div>
+<div class="card kpi"><span class="muted small">Interaktionen</span><span class="v">96,3 Tsd.</span><span class="d up">▲ 9 % · Likes, Kommentare, Shares, Saves</span></div>
+<div class="card kpi"><span class="muted small">Neue Follower</span><span class="v">+3.180</span><span class="d down">▼ 4 % ggü. Vorperiode</span></div>
+</div>
+
+<div class="card">
+<div class="card-h"><span class="t">Aufrufe pro Tag</span><div class="end hstack small" style="gap: 16px"><span class="plat"><span class="pd tt"></span>TikTok <span class="mono muted">646 Tsd.</span></span><span class="plat"><span class="pd yt"></span>YouTube <span class="mono muted">308 Tsd.</span></span><span class="plat"><span class="pd ig"></span>Instagram <span class="mono muted">262 Tsd.</span></span></div></div>
+<div class="card-b" style="padding: 10px 14px 6px">
+<svg viewBox="0 0 1070 228" width="100%" role="img" aria-label="Gestapelte Balken: Aufrufe pro Tag nach Plattform, 31. Oktober bis 27. November, Spitzen jeweils freitags" style="display: block">
+<g stroke="#2b333c" stroke-width="1"><path d="M52 200H1062"/><path d="M52 150H1062" stroke-dasharray="2 4"/><path d="M52 100H1062" stroke-dasharray="2 4"/><path d="M52 50H1062" stroke-dasharray="2 4"/></g>
+<g class="ax" text-anchor="end"><text x="44" y="204">0</text><text x="44" y="154">20 Tsd.</text><text x="44" y="104">40 Tsd.</text><text x="44" y="54">60 Tsd.</text></g>
+<rect x="56" y="160" width="24" height="39" fill="#2fe3dc"/><rect x="56" y="138" width="24" height="21" fill="#ff5a4f"/><rect x="56" y="120" width="24" height="17" fill="#e472d8"/><rect x="92" y="165" width="24" height="34" fill="#2fe3dc"/><rect x="92" y="145" width="24" height="19" fill="#ff5a4f"/><rect x="92" y="129" width="24" height="15" fill="#e472d8"/><rect x="128" y="148" width="24" height="51" fill="#2fe3dc"/><rect x="128" y="123" width="24" height="24" fill="#ff5a4f"/><rect x="128" y="103" width="24" height="19" fill="#e472d8"/><rect x="164" y="140" width="24" height="59" fill="#2fe3dc"/><rect x="164" y="112" width="24" height="27" fill="#ff5a4f"/><rect x="164" y="88" width="24" height="23" fill="#e472d8"/><rect x="200" y="156" width="24" height="43" fill="#2fe3dc"/><rect x="200" y="132" width="24" height="23" fill="#ff5a4f"/><rect x="200" y="113" width="24" height="18" fill="#e472d8"/><rect x="236" y="162" width="24" height="37" fill="#2fe3dc"/><rect x="236" y="141" width="24" height="20" fill="#ff5a4f"/><rect x="236" y="124" width="24" height="16" fill="#e472d8"/><rect x="272" y="130" width="24" height="69" fill="#2fe3dc"/><rect x="272" y="100" width="24" height="29" fill="#ff5a4f"/><rect x="272" y="74" width="24" height="25" fill="#e472d8"/><rect x="308" y="152" width="24" height="47" fill="#2fe3dc"/><rect x="308" y="128" width="24" height="23" fill="#ff5a4f"/><rect x="308" y="108" width="24" height="19" fill="#e472d8"/><rect x="344" y="158" width="24" height="41" fill="#2fe3dc"/><rect x="344" y="136" width="24" height="21" fill="#ff5a4f"/><rect x="344" y="118" width="24" height="17" fill="#e472d8"/><rect x="380" y="145" width="24" height="54" fill="#2fe3dc"/><rect x="380" y="118" width="24" height="26" fill="#ff5a4f"/><rect x="380" y="96" width="24" height="21" fill="#e472d8"/><rect x="416" y="134" width="24" height="65" fill="#2fe3dc"/><rect x="416" y="103" width="24" height="30" fill="#ff5a4f"/><rect x="416" y="76" width="24" height="26" fill="#e472d8"/><rect x="452" y="150" width="24" height="49" fill="#2fe3dc"/><rect x="452" y="125" width="24" height="24" fill="#ff5a4f"/><rect x="452" y="104" width="24" height="20" fill="#e472d8"/><rect x="488" y="154" width="24" height="45" fill="#2fe3dc"/><rect x="488" y="131" width="24" height="22" fill="#ff5a4f"/><rect x="488" y="112" width="24" height="18" fill="#e472d8"/><rect x="524" y="120" width="24" height="79" fill="#2fe3dc"/><rect x="524" y="86" width="24" height="33" fill="#ff5a4f"/><rect x="524" y="56" width="24" height="29" fill="#e472d8"/><rect x="560" y="148" width="24" height="51" fill="#2fe3dc"/><rect x="560" y="122" width="24" height="25" fill="#ff5a4f"/><rect x="560" y="100" width="24" height="21" fill="#e472d8"/><rect x="596" y="153" width="24" height="46" fill="#2fe3dc"/><rect x="596" y="129" width="24" height="23" fill="#ff5a4f"/><rect x="596" y="109" width="24" height="19" fill="#e472d8"/><rect x="632" y="142" width="24" height="57" fill="#2fe3dc"/><rect x="632" y="114" width="24" height="27" fill="#ff5a4f"/><rect x="632" y="90" width="24" height="23" fill="#e472d8"/><rect x="668" y="128" width="24" height="71" fill="#2fe3dc"/><rect x="668" y="95" width="24" height="32" fill="#ff5a4f"/><rect x="668" y="66" width="24" height="28" fill="#e472d8"/><rect x="704" y="145" width="24" height="54" fill="#2fe3dc"/><rect x="704" y="118" width="24" height="26" fill="#ff5a4f"/><rect x="704" y="95" width="24" height="22" fill="#e472d8"/><rect x="740" y="151" width="24" height="48" fill="#2fe3dc"/><rect x="740" y="126" width="24" height="24" fill="#ff5a4f"/><rect x="740" y="105" width="24" height="20" fill="#e472d8"/><rect x="776" y="112" width="24" height="87" fill="#2fe3dc"/><rect x="776" y="76" width="24" height="35" fill="#ff5a4f"/><rect x="776" y="44" width="24" height="31" fill="#e472d8"/><rect x="812" y="140" width="24" height="59" fill="#2fe3dc"/><rect x="812" y="112" width="24" height="27" fill="#ff5a4f"/><rect x="812" y="88" width="24" height="23" fill="#e472d8"/><rect x="848" y="148" width="24" height="51" fill="#2fe3dc"/><rect x="848" y="122" width="24" height="25" fill="#ff5a4f"/><rect x="848" y="100" width="24" height="21" fill="#e472d8"/><rect x="884" y="136" width="24" height="63" fill="#2fe3dc"/><rect x="884" y="106" width="24" height="29" fill="#ff5a4f"/><rect x="884" y="80" width="24" height="25" fill="#e472d8"/><rect x="920" y="122" width="24" height="77" fill="#2fe3dc"/><rect x="920" y="87" width="24" height="34" fill="#ff5a4f"/><rect x="920" y="56" width="24" height="30" fill="#e472d8"/><rect x="956" y="139" width="24" height="60" fill="#2fe3dc"/><rect x="956" y="110" width="24" height="28" fill="#ff5a4f"/><rect x="956" y="85" width="24" height="24" fill="#e472d8"/><rect x="992" y="142" width="24" height="57" fill="#2fe3dc"/><rect x="992" y="114" width="24" height="27" fill="#ff5a4f"/><rect x="992" y="90" width="24" height="23" fill="#e472d8"/><rect x="1028" y="104" width="24" height="95" fill="#2fe3dc"/><rect x="1028" y="64" width="24" height="39" fill="#ff5a4f"/><rect x="1028" y="28" width="24" height="35" fill="#e472d8"/>
+<g class="ax" text-anchor="middle"><text x="68" y="220">31.10.</text><text x="320" y="220">07.11.</text><text x="572" y="220">14.11.</text><text x="824" y="220">21.11.</text><text x="1040" y="220">27.11.</text></g>
+</svg>
+</div>
+</div>
+
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 16px">
+<div class="card" style="overflow: hidden">
+<div class="card-h"><span class="t">Nach Kanal</span></div>
+<table class="tbl" style="border-top: 1px solid #2b333c">
+<thead><tr><th>Kanal</th><th class="r">Aufrufe</th><th class="r">Interaktion</th><th class="r">Follower</th></tr></thead>
+<tbody>
+<tr><td><span class="plat"><span class="pd tt"></span>TikTok</span></td><td class="r mono">646 Tsd.</td><td class="r mono">7,8 %</td><td class="r mono up">+1.940</td></tr>
+<tr><td><span class="plat"><span class="pd yt"></span>YouTube</span></td><td class="r mono">308 Tsd.</td><td class="r mono">5,1 %</td><td class="r mono up">+620</td></tr>
+<tr><td><span class="plat"><span class="pd ig"></span>Instagram</span></td><td class="r mono">262 Tsd.</td><td class="r mono">9,4 %</td><td class="r mono up">+620</td></tr>
+</tbody>
+</table>
+</div>
+<div class="card" style="overflow: hidden">
+<div class="card-h"><span class="t">Top-Videos</span><div class="end"><button class="btn link" type="button">Alle</button></div></div>
+<table class="tbl" style="border-top: 1px solid #2b333c">
+<thead><tr><th>Video</th><th>Kanäle</th><th class="r">Aufrufe</th><th class="r">Ø Wiedergabe</th></tr></thead>
+<tbody>
+<tr><td><div class="hstack"><div class="thumb" style="width: 22px; height: 34px; background: #1f3134"></div><a href="#" style="color: #e6eaee">Behind the Scenes #6</a></div></td><td><span class="hstack" style="gap: 4px"><span class="pd yt"></span><span class="pd tt"></span><span class="pd ig"></span></span></td><td class="r mono">72,1 Tsd.</td><td class="r mono">0:31</td></tr>
+<tr><td><div class="hstack"><div class="thumb" style="width: 22px; height: 34px; background: #2a2d24"></div><a href="#" style="color: #e6eaee">Wochenrückblick KW 47</a></div></td><td><span class="hstack" style="gap: 4px"><span class="pd yt"></span><span class="pd ig"></span></span></td><td class="r mono">18,4 Tsd.</td><td class="r mono">0:48</td></tr>
+<tr><td><div class="hstack"><div class="thumb" style="width: 22px; height: 34px; background: #2e2536"></div><a href="#" style="color: #e6eaee">Q&amp;A mit dem Team</a></div></td><td><span class="hstack" style="gap: 4px"><span class="pd yt"></span></span></td><td class="r mono">18,2 Tsd.</td><td class="r mono">6:12</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

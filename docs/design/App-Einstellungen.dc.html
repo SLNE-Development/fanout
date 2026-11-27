@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Fanout Studio – Einstellungen</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./workbench.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#b8f03c}a:hover{color:#d4ff7a}
+.sw{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:5px;border:1px solid #2b333c}
+.sw.on{border-color:#b8f03c;background:rgba(184,240,60,0.08)}
+.sw .p{display:flex;gap:4px}
+.sw .p span{width:18px;height:18px;border-radius:4px}
+.kv{display:grid;grid-template-columns:140px minmax(0,1fr);gap:8px 12px;font-size:12.5px}
+.kv .k{color:#98a4b0}
+</style>
+</helmet>
+<div class="wb app" style="font-family: 'IBM Plex Sans', sans-serif; color: #e6eaee; background: #0b0d10">
+<header class="top">
+<svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="10" fill="#b8f03c"/><g stroke="#131a03" stroke-width="5" stroke-linecap="round" fill="none"><path d="M19 32 44 17"/><path d="M19 32h25"/><path d="M19 32l25 15"/></g><circle cx="18" cy="32" r="7" fill="#131a03"/><circle cx="46" cy="17" r="4.5" fill="#131a03"/><circle cx="46" cy="32" r="4.5" fill="#131a03"/><circle cx="46" cy="47" r="4.5" fill="#131a03"/></svg>
+<span class="markname">Fanout Studio</span>
+<span class="hstack small" style="gap: 6px"><span class="dot" style="color: #4cc2b0"></span><span class="mono muted">hub.nordlicht.example</span></span>
+<div class="grow"><div class="search"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="q">Posts, Seiten und Aktionen suchen…</span><span class="kbd">Ctrl+K</span></div></div>
+<span class="hstack small" style="gap: 6px; font-weight: 600"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true" style="color: #4cc2b0"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>Synchron</span>
+<button class="btn primary" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>Neuer Post</button>
+<span class="avatar">JW</span>
+</header>
+<div class="work">
+<nav class="act" aria-label="Bereiche">
+<button class="act-b" type="button" aria-label="Bibliothek"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
+<button class="act-b" type="button" aria-label="Kalender"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></button>
+<button class="act-b" type="button" aria-label="Analytics"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></button>
+<button class="act-b" type="button" aria-label="Assets"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button>
+<span class="sp"></span>
+<button class="act-b on" type="button" aria-label="Einstellungen"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></button>
+</nav>
+<aside class="side" style="width: 220px" aria-label="Einstellungsbereiche">
+<div class="panel-h"><span>Einstellungen</span></div>
+<div class="nav" style="padding: 0 8px">
+<a href="#" class="nav-i on">Konto &amp; Hub</a>
+<a href="#" class="nav-i">Darstellung</a>
+<a href="#" class="nav-i">Text-Vorlagen<span class="n">4</span></a>
+<a href="#" class="nav-i">Hashtag-Sets<span class="n">3</span></a>
+<a href="#" class="nav-i">Standardwerte</a>
+<a href="#" class="nav-i">Benachrichtigungen</a>
+<a href="#" class="nav-i">Uploads</a>
+<a href="#" class="nav-i">Über Fanout</a>
+</div>
+</aside>
+
+<main class="main" style="padding: 22px 28px">
+<div class="stack" style="gap: 16px; max-width: 860px">
+<h1 class="h1">Konto &amp; Hub</h1>
+<section class="card">
+<div class="card-h"><span class="t">Verbindung</span><div class="end"><span class="badge b-ok">Verbunden</span></div></div>
+<div class="card-b stack" style="gap: 14px">
+<div class="kv"><span class="k">Hub</span><span class="mono">https://hub.nordlicht.example · v0.1.0</span><span class="k">Angemeldet als</span><span>Jonas Weber · jonas@nordlicht.example</span><span class="k">Gruppen &amp; Rollen</span><span><span class="chip">Social Team</span> <span class="badge b-acc">Publisher</span> <span class="badge b-mut">Analyst</span></span><span class="k">Kanäle</span><span class="hstack" style="gap: 12px"><span class="plat"><span class="pd yt"></span>Nordlicht Studio</span><span class="plat"><span class="pd tt"></span>@nordlicht.studio</span><span class="plat"><span class="pd ig"></span>@nordlicht.studio</span></span><span class="k">Token</span><span>im Windows-Anmeldeinformations-Speicher</span></div>
+<div class="hstack"><button class="btn" type="button">Passwort ändern</button><button class="btn" type="button">Anderen Hub verbinden</button><button class="btn ghost danger" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>Abmelden</button></div>
+</div>
+</section>
+
+<section class="card">
+<div class="card-h"><span class="t">Darstellung</span></div>
+<div class="card-b stack" style="gap: 16px">
+<div class="hstack" style="gap: 24px"><div class="field"><span class="label">Modus</span><div class="seg"><span>Hell</span><span class="on">Dunkel</span><span>System</span></div></div><div class="field"><span class="label">Sprache</span><div class="seg"><span class="on">Deutsch</span><span>English</span></div></div></div>
+<div class="field"><span class="label">Farbthema</span>
+<div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px">
+<div class="sw on"><div class="p"><span style="background: #171b20; border: 1px solid #2b333c"></span><span style="background: #b8f03c"></span></div><span class="small" style="font-weight: 600">Voltage</span></div>
+<div class="sw"><div class="p"><span style="background: #1e2329"></span><span style="background: #58a6dc"></span></div><span class="small">Deepslate</span></div>
+<div class="sw"><div class="p"><span style="background: #231f2b"></span><span style="background: #b48ef2"></span></div><span class="small">Amethyst</span></div>
+<div class="sw"><div class="p"><span style="background: #23201e"></span><span style="background: #dc8c55"></span></div><span class="small">Copper</span></div>
+<div class="sw"><div class="p"><span style="background: #1b2524"></span><span style="background: #4cc2b0"></span></div><span class="small">Prismarine</span></div>
+<div class="sw"><div class="p"><span style="background: #241d1f"></span><span style="background: #e75c70"></span></div><span class="small">Crimson</span></div>
+</div></div>
+</div>
+</section>
+
+<section class="card">
+<div class="card-h"><span class="t">Standardwerte für neue Posts</span></div>
+<div class="card-b grid2">
+<div class="field"><span class="label">Uhrzeit</span><div class="input"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>18:00</div></div>
+<div class="field"><span class="label">Zeitzone</span><div class="select"><span class="mono">Europe/Berlin</span><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></div>
+<div class="field"><span class="label">Kanäle</span><div class="chips"><span class="chip on"><span class="pd yt"></span>YouTube</span><span class="chip on"><span class="pd tt"></span>TikTok</span><span class="chip on"><span class="pd ig"></span>Instagram</span></div></div>
+<div class="field"><span class="label">Text-Vorlage</span><div class="select"><span>Kampagnen-Launch</span><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></div>
+</div>
+</section>
+
+<section class="card">
+<div class="card-h"><span class="t">Benachrichtigungen</span></div>
+<div class="row"><span class="switch on"></span><span>Post veröffentlicht</span></div>
+<div class="row"><span class="switch on"></span><span>Upload oder Veröffentlichung fehlgeschlagen</span></div>
+<div class="row"><span class="switch on"></span><span>Post wartet auf meine Freigabe</span></div>
+<div class="row"><span class="switch"></span><span>Tägliche Zusammenfassung der Zahlen</span></div>
+</section>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Fanout Hub – Anmeldung</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./workbench.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#b8f03c}a:hover{color:#d4ff7a}
+</style>
+</helmet>
+<div class="wb" style="width: 100%; min-height: 900px; display: grid; place-items: center; padding: 40px 20px; font-family: 'IBM Plex Sans', sans-serif; color: #e6eaee; background: #0b0d10">
+<div style="width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 14px">
+<svg width="56" height="56" viewBox="0 0 64 64" role="img" aria-label="Fanout Hub"><rect width="64" height="64" rx="10" fill="#171b20"/><rect x="1" y="1" width="62" height="62" rx="9" fill="none" stroke="#b8f03c" stroke-width="2"/><g stroke="#b8f03c" stroke-width="5" stroke-linecap="round" fill="none"><path d="M19 32 44 17"/><path d="M19 32h25"/><path d="M19 32l25 15"/></g><circle cx="18" cy="32" r="7" fill="#b8f03c"/><circle cx="46" cy="17" r="4.5" fill="#b8f03c"/><circle cx="46" cy="32" r="4.5" fill="#b8f03c"/><circle cx="46" cy="47" r="4.5" fill="#b8f03c"/></svg>
+<div class="brand" style="font-size: 26px">Fanout Hub</div>
+<span class="muted">Administration</span>
+</div>
+<form class="card" style="padding: 22px; display: flex; flex-direction: column; gap: 16px">
+<label class="field"><span class="label">E-Mail</span><input class="input" type="email" value="admin@nordlicht.example"></label>
+<label class="field"><span class="field-h"><span class="label">Passwort</span><a href="#" class="small" style="margin-left: auto">Vergessen?</a></span><input class="input" type="password" value="geheimespasswort"></label>
+<button class="btn primary lg" type="button" style="justify-content: center">Anmelden</button>
+</form>
+<div class="note"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Nur Konten mit dem Recht <span class="mono" style="color: #e6eaee">admin.access</span>. Alle anderen melden sich in <b>Fanout Studio</b> an.</span></div>
+<p class="mono muted" style="text-align: center">hub.nordlicht.example · v0.1.0</p>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

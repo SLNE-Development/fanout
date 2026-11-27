@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Fanout Hub – Kanäle und API-Zugänge</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./workbench.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#b8f03c}a:hover{color:#d4ff7a}
+.kv{display:grid;grid-template-columns:120px minmax(0,1fr);gap:6px 12px;font-size:12.5px}
+.kv .k{color:#98a4b0}
+</style>
+</helmet>
+<div class="wb app" style="font-family: 'IBM Plex Sans', sans-serif; color: #e6eaee; background: #0b0d10">
+<header class="top">
+<svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="10" fill="#171b20"/><rect x="1" y="1" width="62" height="62" rx="9" fill="none" stroke="#b8f03c" stroke-width="3"/><g stroke="#b8f03c" stroke-width="5" stroke-linecap="round" fill="none"><path d="M19 32 44 17"/><path d="M19 32h25"/><path d="M19 32l25 15"/></g><circle cx="18" cy="32" r="7" fill="#b8f03c"/><circle cx="46" cy="17" r="4.5" fill="#b8f03c"/><circle cx="46" cy="32" r="4.5" fill="#b8f03c"/><circle cx="46" cy="47" r="4.5" fill="#b8f03c"/></svg>
+<span class="markname">Fanout Hub</span><span class="badge b-mut">Admin</span>
+<span class="sep"></span><span class="mono muted">hub.nordlicht.example</span>
+<div class="grow"></div>
+<span class="hstack small" style="gap: 6px"><span class="dot" style="color: #4cc2b0"></span>Alle Dienste laufen</span>
+<span class="sep"></span>
+<span class="avatar">LH</span>
+</header>
+<div class="work">
+<nav class="side" style="width: 220px" aria-label="Hub-Navigation">
+<div class="sec-l">Verwaltung</div>
+<div class="nav" style="padding: 0 8px">
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.7 3 2.5 3.5 5.2"/></svg>Benutzer<span class="n">8</span></a>
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Gruppen<span class="n">4</span></a>
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/></svg>Rollen &amp; Rechte<span class="n">5</span></a>
+</div>
+<div class="sec-l">Plattformen</div>
+<div class="nav" style="padding: 0 8px">
+<a href="#" class="nav-i on"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>Kanäle<span class="n">3</span></a>
+</div>
+<div class="sec-l">Betrieb</div>
+<div class="nav" style="padding: 0 8px">
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>System &amp; Jobs</a>
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/></svg>Audit-Log</a>
+</div>
+<div style="flex: 1"></div>
+<div style="padding: 10px 8px; border-top: 1px solid #2b333c"><a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>Abmelden</a></div>
+</nav>
+
+<main class="main stack" style="gap: 16px">
+<div class="hstack" style="justify-content: space-between; align-items: flex-start">
+<div class="stack" style="gap: 4px"><h1 class="h1">Kanäle &amp; API-Zugänge</h1><span class="muted">Ein Kanal ist ein verbundenes Konto. Die App-Zugänge kommen aus der ENV des Hubs, die Konto-Tokens liegen verschlüsselt in Postgres.</span></div>
+<button class="btn primary" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Kanal verbinden<svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+</div>
+
+<div class="card">
+<div class="card-h"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: #98a4b0"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/></svg><span class="t">Plattform-Apps</span><span class="muted small">nur lesbar – geändert wird in der ENV, dann Neustart</span></div>
+<div class="row"><span class="plat" style="width: 140px; font-weight: 600"><span class="pd yt"></span>YouTube</span><span class="mono muted" style="width: 300px">YOUTUBE_CLIENT_ID · …apps.googleusercontent.com</span><span class="badge b-ok">OAuth verifiziert</span><div class="end"><span class="mono muted small">Redirect: /oauth/youtube/callback</span></div></div>
+<div class="row"><span class="plat" style="width: 140px; font-weight: 600"><span class="pd tt"></span>TikTok</span><span class="mono muted" style="width: 300px">TIKTOK_CLIENT_KEY · aw8k…3x1</span><span class="badge b-warn">Audit ausstehend – nur „Nur ich“</span><div class="end"><span class="mono muted small">Redirect: /oauth/tiktok/callback</span></div></div>
+<div class="row"><span class="plat" style="width: 140px; font-weight: 600"><span class="pd ig"></span>Instagram</span><span class="mono muted" style="width: 300px">META_APP_ID · 1048…772</span><span class="badge b-ok">App Review genehmigt</span><div class="end"><span class="mono muted small">Redirect: /oauth/instagram/callback</span></div></div>
+</div>
+
+<div class="grid3" style="gap: 16px">
+<div class="card">
+<div class="card-h"><span class="pd yt"></span><span class="t">Nordlicht Studio</span><div class="end"><span class="badge b-ok">Verbunden</span></div></div>
+<div class="card-b stack" style="gap: 14px">
+<div class="kv"><span class="k">Konto</span><span class="mono">UC4f…9QbA</span><span class="k">Token</span><span>gültig · erneuert sich automatisch</span><span class="k">Verbunden von</span><span>Lena Hoffmann, 03.11.2026</span></div>
+<div class="stack" style="gap: 6px"><div class="hstack small"><span>Quota heute</span><span class="mono muted" style="margin-left: auto">3.200 / 10.000 Units</span></div><div class="progress"><span style="width: 32%"></span></div></div>
+<div class="field"><span class="label">Berechtigungen</span><div class="chips"><span class="chip mono" style="font-size: 11px">youtube.upload</span><span class="chip mono" style="font-size: 11px">youtube</span><span class="chip mono" style="font-size: 11px">yt-analytics.readonly</span></div></div>
+<div class="field"><span class="label">Zugriff</span><div class="chips"><span class="chip">Social Team</span><span class="chip">Editoren</span><span class="chip">Praktikanten</span></div></div>
+<div class="hstack"><button class="btn" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.5L3 10M3 4v6h6M4 13a8 8 0 0 0 14.9 3.5L21 14M21 20v-6h-6"/></svg>Neu verbinden</button><button class="btn ghost danger" type="button">Trennen</button></div>
+</div>
+</div>
+
+<div class="card">
+<div class="card-h"><span class="pd tt"></span><span class="t">@nordlicht.studio</span><div class="end"><span class="badge b-ok">Verbunden</span></div></div>
+<div class="card-b stack" style="gap: 14px">
+<div class="kv"><span class="k">Konto</span><span class="mono">open_id 7f3e…c21</span><span class="k">Token</span><span>läuft in 18 h ab · Refresh 300 Tage</span><span class="k">Verbunden von</span><span>Jonas Weber, 12.11.2026</span></div>
+<div class="stack" style="gap: 6px"><div class="hstack small"><span>Posts heute</span><span class="mono muted" style="margin-left: auto">2 gepostet</span></div><div class="progress"><span style="width: 14%"></span></div></div>
+<div class="field"><span class="label">Berechtigungen</span><div class="chips"><span class="chip mono" style="font-size: 11px">video.publish</span><span class="chip mono" style="font-size: 11px">video.upload</span><span class="chip mono" style="font-size: 11px">video.list</span><span class="chip mono" style="font-size: 11px">user.info.basic</span></div></div>
+<div class="field"><span class="label">Zugriff</span><div class="chips"><span class="chip">Social Team</span><span class="chip">Editoren</span><span class="chip">Agentur Extern</span></div></div>
+<div class="hstack"><button class="btn" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.5L3 10M3 4v6h6M4 13a8 8 0 0 0 14.9 3.5L21 14M21 20v-6h-6"/></svg>Neu verbinden</button><button class="btn ghost danger" type="button">Trennen</button></div>
+</div>
+</div>
+
+<div class="card" style="border-color: #e8b04a">
+<div class="card-h"><span class="pd ig"></span><span class="t">@nordlicht.studio</span><div class="end"><span class="badge b-warn">Läuft bald ab</span></div></div>
+<div class="card-b stack" style="gap: 14px">
+<div class="kv"><span class="k">Konto</span><span class="mono">IG Business · 1784…0091</span><span class="k">Token</span><span style="color: #e8b04a">läuft in 4 Tagen ab</span><span class="k">Verbunden von</span><span>Lena Hoffmann, 01.10.2026</span></div>
+<div class="stack" style="gap: 6px"><div class="hstack small"><span>API-Posts 24 h</span><span class="mono muted" style="margin-left: auto">3 / 50 laut API</span></div><div class="progress"><span style="width: 6%"></span></div></div>
+<div class="field"><span class="label">Berechtigungen</span><div class="chips"><span class="chip mono" style="font-size: 11px">content_publish</span><span class="chip mono" style="font-size: 11px">basic</span><span class="chip mono" style="font-size: 11px">manage_insights</span></div></div>
+<div class="field"><span class="label">Zugriff</span><div class="chips"><span class="chip">Social Team</span><span class="chip">Editoren</span></div></div>
+<div class="hstack"><button class="btn primary" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.5L3 10M3 4v6h6M4 13a8 8 0 0 0 14.9 3.5L21 14M21 20v-6h-6"/></svg>Jetzt erneuern</button><button class="btn ghost danger" type="button">Trennen</button></div>
+</div>
+</div>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

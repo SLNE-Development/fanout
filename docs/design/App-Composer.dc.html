@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Fanout Studio – Post bearbeiten</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./workbench.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#b8f03c}a:hover{color:#d4ff7a}
+.sw{display:flex;align-items:center;gap:10px;font-size:13px}
+.sw .key{margin-left:auto}
+.frame{width:52px;height:92px;border-radius:3px;border:1px solid #2b333c;background:#24331f;flex:none}
+.frame.on{border:2px solid #b8f03c}
+.ck-row{display:flex;gap:9px;align-items:flex-start;padding:9px 14px;border-top:1px solid #2b333c;font-size:12.5px}
+</style>
+</helmet>
+<div class="wb app" style="min-height: 2400px; font-family: 'IBM Plex Sans', sans-serif; color: #e6eaee; background: #0b0d10">
+<header class="top">
+<svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="10" fill="#b8f03c"/><g stroke="#131a03" stroke-width="5" stroke-linecap="round" fill="none"><path d="M19 32 44 17"/><path d="M19 32h25"/><path d="M19 32l25 15"/></g><circle cx="18" cy="32" r="7" fill="#131a03"/><circle cx="46" cy="17" r="4.5" fill="#131a03"/><circle cx="46" cy="32" r="4.5" fill="#131a03"/><circle cx="46" cy="47" r="4.5" fill="#131a03"/></svg>
+<span class="markname">Fanout Studio</span>
+<span class="hstack small" style="gap: 6px"><span class="dot" style="color: #4cc2b0"></span><span class="mono muted">hub.nordlicht.example</span></span>
+<span class="sep"></span>
+<button class="btn ghost icon" type="button" aria-label="Rückgängig"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-2"/></svg></button>
+<span class="small muted">Gespeichert</span>
+<div class="grow"><div class="search"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="q">Posts, Seiten und Aktionen suchen…</span><span class="kbd">Ctrl+K</span></div></div>
+<span class="hstack small" style="gap: 6px; font-weight: 600; color: #e8b04a"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18h.01"/></svg>1 Hinweis</span>
+<button class="btn primary" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>Plan aktualisieren</button>
+<span class="avatar">JW</span>
+</header>
+<div class="work">
+<nav class="act" aria-label="Bereiche">
+<button class="act-b on" type="button" aria-label="Bibliothek"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
+<button class="act-b" type="button" aria-label="Kalender"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></button>
+<button class="act-b" type="button" aria-label="Analytics"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></button>
+<button class="act-b" type="button" aria-label="Assets"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button>
+<span class="sp"></span>
+<button class="act-b" type="button" aria-label="Einstellungen"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></button>
+</nav>
+
+<main class="main" style="padding: 22px 26px 60px; display: flex; flex-direction: column; gap: 20px">
+<div class="hstack" style="justify-content: space-between; align-items: flex-start">
+<div class="hstack" style="gap: 14px; align-items: flex-start">
+<div class="thumb" style="width: 44px; height: 44px; background: #24331f"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg></div>
+<div class="stack" style="gap: 4px">
+<div class="hstack"><h1 style="font-size: 20px; font-weight: 600; color: #b8f03c">Winter-Drop Teaser</h1><span class="badge b-acc"><span class="dot"></span>Geplant · heute 18:00</span></div>
+<div class="hstack small muted" style="gap: 8px; flex-wrap: wrap"><span class="mono" style="color: #e6eaee">post_01JDX4K9</span><span>·</span><span>Winter-Drop 2026</span><span>·</span><span>0:42 · 9:16</span><span>·</span><span class="plat"><span class="pd yt"></span><span class="pd tt"></span><span class="pd ig"></span>3 Kanäle</span><span>·</span><span>freigegeben von Lena Hoffmann</span></div>
+</div>
+</div>
+<div class="hstack"><button class="btn" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>Duplizieren</button><button class="btn ghost icon" type="button" aria-label="Weitere Aktionen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></div>
+</div>
+
+<div style="display: flex; gap: 24px; align-items: flex-start">
+<nav class="nav" style="width: 170px; flex: none" aria-label="Abschnitte">
+<a href="#" class="nav-i">Video</a>
+<a href="#" class="nav-i">Texte</a>
+<a href="#" class="nav-i">Kanäle<span class="n">3</span></a>
+<a href="#" class="nav-i on">Plattformen</a>
+<a href="#" class="nav-i sub"><span class="pd yt"></span>YouTube<span class="n">11</span></a>
+<a href="#" class="nav-i sub"><span class="pd tt"></span>TikTok<span class="n">6</span></a>
+<a href="#" class="nav-i sub"><span class="pd ig"></span>Instagram<span class="n">7</span></a>
+<a href="#" class="nav-i">Zeitplan</a>
+<a href="#" class="nav-i">Verlauf</a>
+</nav>
+
+<div class="stack" style="flex: 1; min-width: 0; gap: 16px">
+
+<section class="card">
+<div class="card-h"><span class="t">Video</span><span class="muted small">winter-drop-teaser.mp4</span><div class="end"><button class="btn link" type="button">Video ersetzen</button></div></div>
+<div class="card-b" style="display: flex; gap: 20px">
+<div class="thumb" style="width: 132px; height: 234px; flex: none; background: #24331f"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg><span class="dur">0:42</span></div>
+<div class="stack" style="flex: 1; min-width: 0; gap: 16px">
+<div class="grid4" style="gap: 10px">
+<div class="stack" style="gap: 2px"><span class="muted small">Auflösung</span><span class="mono">1080 × 1920</span></div>
+<div class="stack" style="gap: 2px"><span class="muted small">Dauer</span><span class="mono">0:42</span></div>
+<div class="stack" style="gap: 2px"><span class="muted small">Größe</span><span class="mono">48 MB</span></div>
+<div class="stack" style="gap: 2px"><span class="muted small">Codec</span><span class="mono">H.264 · AAC · 30 fps</span></div>
+</div>
+<div class="field"><div class="field-h"><span class="label">Cover</span><span class="key">YouTube: thumbnails.set · TikTok: video_cover_timestamp_ms · Instagram: thumb_offset</span></div>
+<div class="hstack" style="gap: 6px"><span class="frame"></span><span class="frame on"></span><span class="frame" style="background: #1f2b1b"></span><span class="frame" style="background: #2a3a24"></span><span class="frame" style="background: #1c2619"></span><span class="frame" style="background: #2f4029"></span><button class="btn" type="button" style="height: 92px; flex-direction: column; justify-content: center; width: 88px; white-space: normal; text-align: center"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg><span class="tiny">Eigenes Bild</span></button></div>
+<span class="help">Frame bei 0:03,2 gewählt – gilt für alle Kanäle, eigenes Bild nur bei YouTube und Instagram.</span></div>
+</div>
+</div>
+</section>
+
+<section class="card">
+<div class="card-h"><span class="t">Texte</span><div class="end"><div class="select" style="width: 210px"><span class="small">Vorlage: Kampagnen-Launch</span><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></div></div>
+<div class="card-b stack" style="gap: 16px">
+<label class="field"><span class="field-h"><span class="label">Titel</span><span class="key">nur YouTube · snippet.title</span><span class="mono muted small" style="margin-left: auto">38 / 100</span></span><input class="input" type="text" value="Winter-Drop 2026 – der erste Blick 🔥"></label>
+<label class="field"><span class="field-h"><span class="label">Beschreibung / Caption</span><span class="key">snippet.description · post_info.title · caption</span></span>
+<div class="textarea">Der Winter-Drop ist fast da. 42 Sekunden hinter die Kulissen: Stoffe, Farben, erste Muster.
+
+Ab Freitag, 18 Uhr, im Shop. Link im Profil.
+
+#winterdrop #nordlicht #behindthescenes #slowfashion</div>
+<span class="hstack small" style="gap: 16px"><span class="plat"><span class="pd yt"></span><span class="mono">212 / 5.000</span></span><span class="plat"><span class="pd tt"></span><span class="mono">212 / 2.200</span></span><span class="plat"><span class="pd ig"></span><span class="mono">212 / 2.200 · 4 / 30 Hashtags</span></span></span></label>
+<div class="field"><span class="label">Hashtag-Sets</span><div class="chips"><span class="chip on">Winter-Drop</span><span class="chip">Behind the Scenes</span><span class="chip">Tutorials</span><span class="chip"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Set anlegen</span></div></div>
+<div class="sw"><span class="switch"></span><span>Text pro Plattform anpassen</span><span class="help">aus: alle Kanäle bekommen denselben Text</span></div>
+</div>
+</section>
+
+<section class="card">
+<div class="card-h"><span class="t">Kanäle</span><span class="muted small">3 von 3 aktiv</span></div>
+<div class="row"><span class="switch on"></span><span class="plat" style="font-weight: 600"><span class="pd yt"></span>YouTube</span><span class="muted">Nordlicht Studio</span><div class="end"><span class="badge b-mut">Short · ≤ 3 min · 9:16</span></div></div>
+<div class="row"><span class="switch on"></span><span class="plat" style="font-weight: 600"><span class="pd tt"></span>TikTok</span><span class="muted">@nordlicht.studio</span><div class="end"><span class="badge b-warn">Audit ausstehend</span></div></div>
+<div class="row"><span class="switch on"></span><span class="plat" style="font-weight: 600"><span class="pd ig"></span>Instagram</span><span class="muted">@nordlicht.studio</span><div class="end"><span class="badge b-mut">Reel</span></div></div>
+</section>
+
+<section class="card">
+<div class="card-h"><span class="t">Plattform-Einstellungen</span><span class="muted small">nur was die jeweilige API kann</span></div>
+
+<div class="acc-h"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span class="plat" style="font-weight: 600; font-size: 13px"><span class="pd yt"></span>YouTube</span><div class="end"><span class="key">videos.insert</span><button class="btn ghost icon" type="button" aria-label="YouTube-Optionen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></div></div>
+<div class="acc-b">
+<div class="grid2">
+<div class="field"><span class="field-h"><span class="label">Sichtbarkeit nach Freischaltung</span><span class="key">status.privacyStatus</span></span><div class="select"><span>Öffentlich</span><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></div>
+<div class="field"><span class="field-h"><span class="label">Kategorie</span><span class="key">snippet.categoryId</span></span><div class="select"><span>Menschen &amp; Blogs</span><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></div>
+<div class="field"><span class="field-h"><span class="label">Playlist</span><span class="key">playlistItems</span></span><div class="select"><span>Winter-Drop 2026</span><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></div>
+<div class="field"><span class="field-h"><span class="label">Videosprache</span><span class="key">snippet.defaultLanguage</span></span><div class="select"><span>Deutsch</span><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></div>
+</div>
+<div class="field"><span class="field-h"><span class="label">Tags</span><span class="key">snippet.tags</span><span class="mono muted small" style="margin-left: auto">64 / 500</span></span><div class="input" style="height: auto; min-height: 34px; padding: 4px 6px; flex-wrap: wrap; gap: 5px"><span class="chip">winter drop</span><span class="chip">nordlicht</span><span class="chip">slow fashion</span><span class="chip">behind the scenes</span><span class="muted small" style="padding-left: 4px">Tag hinzufügen…</span></div></div>
+<div class="field"><span class="field-h"><span class="label">Zielgruppe</span><span class="key">status.selfDeclaredMadeForKids</span></span>
+<div class="hstack" style="gap: 20px"><label class="hstack small"><span class="radio"></span>Ja, speziell für Kinder</label><label class="hstack small"><span class="radio on"></span>Nein, nicht speziell für Kinder</label></div></div>
+<div class="grid2" style="gap: 10px 24px">
+<div class="sw"><span class="switch on"></span>Abonnenten benachrichtigen<span class="key">notifySubscribers</span></div>
+<div class="sw"><span class="switch on"></span>Einbetten erlauben<span class="key">status.embeddable</span></div>
+<div class="sw"><span class="switch on"></span>Likes öffentlich zeigen<span class="key">publicStatsViewable</span></div>
+<div class="sw"><span class="switch"></span>Bezahlte Produktplatzierung<span class="key">paidProductPlacement</span></div>
+<div class="sw"><span class="switch"></span>Veränderte / synthetische Inhalte<span class="key">containsSyntheticMedia</span></div>
+<div class="sw"><span class="switch"></span>Creative Commons statt Standardlizenz<span class="key">status.license</span></div>
+</div>
+<div class="field"><span class="field-h"><span class="label">Untertitel</span><span class="key">captions.insert</span></span><div class="hstack"><span class="chip"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 12h4M13 12h4M7 15h10"/></svg>de.vtt · Deutsch</span><button class="btn ghost" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Sprache hinzufügen</button></div></div>
+</div>
+
+<div class="acc-h"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span class="plat" style="font-weight: 600; font-size: 13px"><span class="pd tt"></span>TikTok</span><div class="end"><span class="key">post/publish/video/init</span><button class="btn ghost icon" type="button" aria-label="TikTok-Optionen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></div></div>
+<div class="acc-b">
+<div class="note" style="border-color: #e8b04a"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="color: #e8b04a"><path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18h.01"/></svg><span><b>App-Audit bei TikTok ausstehend.</b> Bis zur Freigabe gehen Posts als „Nur ich“ raus. Danach kann der Hub sie nicht mehr öffentlich schalten.</span></div>
+<div class="grid2">
+<div class="field"><span class="field-h"><span class="label">Wer darf es sehen?</span><span class="key">privacy_level</span></span><div class="select"><span>Öffentlich</span><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div><span class="help">Optionen kommen live aus creator_info des Kontos.</span></div>
+<div class="field"><span class="field-h"><span class="label">Cover-Zeitpunkt</span><span class="key">video_cover_timestamp_ms</span></span><div class="input"><span class="mono">3200</span><span class="end">ms · aus Cover</span></div></div>
+</div>
+<div class="grid3" style="gap: 10px 24px">
+<div class="sw"><span class="switch on"></span>Kommentare<span class="key">disable_comment</span></div>
+<div class="sw"><span class="switch on"></span>Duett<span class="key">disable_duet</span></div>
+<div class="sw"><span class="switch"></span>Stitch<span class="key">disable_stitch</span></div>
+</div>
+<div class="field"><span class="label">Kennzeichnung</span>
+<div class="grid3" style="gap: 10px 24px">
+<div class="sw"><span class="switch on"></span>Eigene Marke<span class="key">brand_organic_toggle</span></div>
+<div class="sw"><span class="switch"></span>Branded Content<span class="key">brand_content_toggle</span></div>
+<div class="sw"><span class="switch"></span>KI-generiert<span class="key">is_aigc</span></div>
+</div></div>
+</div>
+
+<div class="acc-h"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span class="plat" style="font-weight: 600; font-size: 13px"><span class="pd ig"></span>Instagram</span><div class="end"><span class="key">media · media_publish</span><button class="btn ghost icon" type="button" aria-label="Instagram-Optionen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></div></div>
+<div class="acc-b">
+<div class="grid2">
+<div class="field"><span class="field-h"><span class="label">Format</span><span class="key">media_type</span></span><div class="seg" style="align-self: flex-start"><span class="on">Reel</span><span>Story</span></div></div>
+<div class="field"><span class="field-h"><span class="label">Ort</span><span class="key">location_id</span></span><div class="input"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.5-7-12a7 7 0 0 1 14 0c0 5.5-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>Hamburg, Germany</div></div>
+<div class="field"><span class="field-h"><span class="label">Collaborators</span><span class="key">collaborators · max. 3</span></span><div class="input" style="padding: 0 6px; gap: 5px"><span class="chip">@studio.partner</span><span class="muted small">hinzufügen…</span></div></div>
+<div class="field"><span class="field-h"><span class="label">Personen markieren</span><span class="key">user_tags</span></span><div class="input ph">@benutzername</div></div>
+<div class="field"><span class="field-h"><span class="label">Audio-Name</span><span class="key">audio_name</span></span><div class="input">Originalton – nordlicht.studio</div></div>
+</div>
+<div class="grid2" style="gap: 10px 24px">
+<div class="sw"><span class="switch on"></span>Auch im Feed teilen<span class="key">share_to_feed</span></div>
+<div class="sw"><span class="switch"></span>Testreel – erst Nicht-Followern zeigen<span class="key">trial_params</span></div>
+</div>
+</div>
+</section>
+
+<section class="card">
+<div class="card-h"><span class="t">Zeitplan</span><div class="end"><div class="seg"><span>Sofort</span><span class="on">Gemeinsamer Zeitpunkt</span><span>Pro Kanal</span></div></div></div>
+<div class="card-b stack" style="gap: 16px">
+<div class="grid3">
+<label class="field"><span class="label">Datum</span><div class="input"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>Fr, 27.11.2026</div></label>
+<label class="field"><span class="label">Uhrzeit</span><div class="input"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>18:00</div></label>
+<label class="field"><span class="label">Zeitzone</span><div class="select"><span class="mono">Europe/Berlin</span><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></label>
+</div>
+<div style="border: 1px solid #2b333c; border-radius: 5px; overflow: hidden">
+<div class="row" style="border-top: 0"><span class="plat" style="width: 110px; font-weight: 600"><span class="pd yt"></span>YouTube</span><span class="small">Hochgeladen 14:02 als privat · YouTube schaltet um <b>18:00</b> frei</span><div class="end"><span class="key">status.publishAt</span><span class="badge b-ok">Bereit</span></div></div>
+<div class="row"><span class="plat" style="width: 110px; font-weight: 600"><span class="pd tt"></span>TikTok</span><span class="small">Hub lädt hoch und postet um <b>18:00</b></span><div class="end"><span class="key">Hub-Scheduler</span><span class="badge b-acc">Wartet</span></div></div>
+<div class="row"><span class="plat" style="width: 110px; font-weight: 600"><span class="pd ig"></span>Instagram</span><span class="small">Container ab 17:45 vorbereiten, veröffentlichen um <b>18:00</b></span><div class="end"><span class="key">Hub-Scheduler</span><span class="badge b-acc">Wartet</span></div></div>
+</div>
+<div class="field"><span class="label">Nach der Veröffentlichung</span>
+<div class="sw"><span class="switch"></span>YouTube später auf „Nicht gelistet“ umstellen<span class="help" style="margin-left: 8px">z. B. nach Ende der Kampagne – nur YouTube erlaubt das</span></div></div>
+</div>
+</section>
+</div>
+</div>
+</main>
+
+<aside class="dock" aria-label="Vorschau und Checks">
+<div class="panel-h" style="border-bottom: 1px solid #2b333c"><div class="tabs"><span class="tab on">Vorschau</span><span class="tab">Checks <span class="badge b-warn" style="height: 17px; padding: 0 6px">1</span></span></div><button class="btn ghost icon" type="button" aria-label="Dock schließen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+<div class="stack" style="padding: 14px; gap: 14px; align-items: center">
+<div class="seg"><span><span class="pd yt"></span>YouTube</span><span class="on"><span class="pd tt"></span>TikTok</span><span><span class="pd ig"></span>Instagram</span></div>
+<div style="width: 240px; height: 426px; border-radius: 18px; border: 1px solid #3b4651; background: #24331f; position: relative; overflow: hidden">
+<div style="position: absolute; right: 10px; bottom: 96px; display: flex; flex-direction: column; gap: 14px; align-items: center">
+<span style="width: 30px; height: 30px; border-radius: 50%; background: rgba(255,255,255,0.18)"></span><span style="width: 26px; height: 26px; border-radius: 50%; background: rgba(255,255,255,0.18)"></span><span style="width: 26px; height: 26px; border-radius: 50%; background: rgba(255,255,255,0.18)"></span><span style="width: 26px; height: 26px; border-radius: 50%; background: rgba(255,255,255,0.18)"></span>
+</div>
+<div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 52px 14px 12px; background: rgba(0,0,0,0.55); font-size: 11.5px; line-height: 1.45; color: #fff">
+<b>@nordlicht.studio</b><br>Der Winter-Drop ist fast da. 42 Sekunden hinter die Kulissen: Stoffe, Farben, erste Muster. … <b>mehr</b><br><span style="opacity: 0.85">♪ Originalton – nordlicht.studio</span>
+</div>
+</div>
+<p class="help" style="text-align: center">Schematische Vorschau – Position von Text und Buttons wie in der TikTok-App.</p>
+</div>
+<div class="sec-l" style="border-top: 1px solid #2b333c">Checks</div>
+<div class="ck-row" style="border-top: 0"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true" style="color: #4cc2b0"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span>Seitenverhältnis 9:16 passt für alle drei</span></div>
+<div class="ck-row"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true" style="color: #4cc2b0"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span>Dauer 0:42 – YouTube Short, Reel, TikTok ok</span></div>
+<div class="ck-row"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true" style="color: #4cc2b0"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span>Text und Hashtags innerhalb der Limits</span></div>
+<div class="ck-row"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true" style="color: #e8b04a"><path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18h.01"/></svg><span>TikTok-Audit ausstehend: Post bleibt „Nur ich“</span></div>
+<div class="ck-row"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true" style="color: #4cc2b0"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span>YouTube-Quota reicht (3.200 / 10.000)</span></div>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2400}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

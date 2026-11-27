@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Fanout Studio – Mit Hub verbinden</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./workbench.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#b8f03c}a:hover{color:#d4ff7a}
+</style>
+</helmet>
+<div class="wb app" style="font-family: 'IBM Plex Sans', sans-serif; color: #e6eaee; background: #0b0d10">
+<header class="top">
+<svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="10" fill="#b8f03c"/><g stroke="#131a03" stroke-width="5" stroke-linecap="round" fill="none"><path d="M19 32 44 17"/><path d="M19 32h25"/><path d="M19 32l25 15"/></g><circle cx="18" cy="32" r="7" fill="#131a03"/><circle cx="46" cy="17" r="4.5" fill="#131a03"/><circle cx="46" cy="32" r="4.5" fill="#131a03"/><circle cx="46" cy="47" r="4.5" fill="#131a03"/></svg>
+<span class="markname">Fanout Studio</span>
+<div class="grow"></div>
+<button class="btn ghost icon" type="button" aria-label="Einstellungen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></button>
+</header>
+<div style="display: grid; place-items: center; padding: 40px 20px">
+<div style="width: 100%; max-width: 760px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px">
+<div class="stack" style="gap: 18px; justify-content: center">
+<svg width="72" height="72" viewBox="0 0 64 64" role="img" aria-label="Fanout"><rect width="64" height="64" rx="10" fill="#b8f03c"/><g stroke="#131a03" stroke-width="5" stroke-linecap="round" fill="none"><path d="M19 32 44 17"/><path d="M19 32h25"/><path d="M19 32l25 15"/></g><circle cx="18" cy="32" r="7" fill="#131a03"/><circle cx="46" cy="17" r="4.5" fill="#131a03"/><circle cx="46" cy="32" r="4.5" fill="#131a03"/><circle cx="46" cy="47" r="4.5" fill="#131a03"/></svg>
+<h1 class="brand" style="font-size: 34px">Fanout Studio</h1>
+<p class="muted" style="font-size: 14px">Ein Video hochladen, Texte setzen, einmal planen – YouTube, TikTok und Instagram übernimmt dein Hub.</p>
+<div class="stack" style="gap: 8px">
+<span class="sec-l" style="padding: 8px 0 0">Zuletzt verbunden</span>
+<div class="tree-r" style="height: 40px; padding: 0 10px; border: 1px solid #2b333c"><span class="dot" style="color: #4cc2b0"></span><span class="mono">hub.nordlicht.example</span><span class="n">jonas@…</span></div>
+<div class="tree-r" style="height: 40px; padding: 0 10px; border: 1px solid #2b333c"><span class="dot" style="color: #98a4b0"></span><span class="mono">localhost:8080</span><span class="n">Entwicklung</span></div>
+</div>
+</div>
+<form class="card" style="padding: 22px; display: flex; flex-direction: column; gap: 16px">
+<span class="h2">Mit Hub verbinden</span>
+<label class="field"><span class="label">Hub-Adresse</span><input class="input mono" type="url" value="https://hub.nordlicht.example"></label>
+<div class="hstack small" style="gap: 6px; color: #4cc2b0"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>Fanout Hub v0.1.0 gefunden</div>
+<label class="field"><span class="label">E-Mail</span><input class="input" type="email" value="jonas@nordlicht.example"></label>
+<label class="field"><span class="label">Passwort</span><input class="input" type="password" value="geheimespasswort"></label>
+<label class="hstack small"><span class="check on"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span>Angemeldet bleiben (Token im Schlüsselbund)</label>
+<button class="btn primary lg" type="button" style="justify-content: center">Anmelden</button>
+</form>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Fanout Studio – Video-Analytics</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./workbench.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#b8f03c}a:hover{color:#d4ff7a}
+.ax{font-family:'IBM Plex Mono',monospace;font-size:11px;fill:#98a4b0}
+.ml{font-family:'IBM Plex Sans',sans-serif;font-size:12px;font-weight:600}
+.m2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.m2 .v{font-size:18px;font-weight:600}
+.bar{height:6px;border-radius:999px;background:#2b333c;overflow:hidden}
+.bar span{display:block;height:100%;background:#ff5a4f}
+</style>
+</helmet>
+<div class="wb app" style="font-family: 'IBM Plex Sans', sans-serif; color: #e6eaee; background: #0b0d10">
+<header class="top">
+<svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="10" fill="#b8f03c"/><g stroke="#131a03" stroke-width="5" stroke-linecap="round" fill="none"><path d="M19 32 44 17"/><path d="M19 32h25"/><path d="M19 32l25 15"/></g><circle cx="18" cy="32" r="7" fill="#131a03"/><circle cx="46" cy="17" r="4.5" fill="#131a03"/><circle cx="46" cy="32" r="4.5" fill="#131a03"/><circle cx="46" cy="47" r="4.5" fill="#131a03"/></svg>
+<span class="markname">Fanout Studio</span>
+<span class="hstack small" style="gap: 6px"><span class="dot" style="color: #4cc2b0"></span><span class="mono muted">hub.nordlicht.example</span></span>
+<div class="grow"><div class="search"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="q">Posts, Seiten und Aktionen suchen…</span><span class="kbd">Ctrl+K</span></div></div>
+<span class="hstack small" style="gap: 6px; font-weight: 600"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true" style="color: #4cc2b0"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>Synchron</span>
+<button class="btn primary" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>Neuer Post</button>
+<span class="avatar">JW</span>
+</header>
+<div class="work">
+<nav class="act" aria-label="Bereiche">
+<button class="act-b" type="button" aria-label="Bibliothek"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
+<button class="act-b" type="button" aria-label="Kalender"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></button>
+<button class="act-b on" type="button" aria-label="Analytics"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></button>
+<button class="act-b" type="button" aria-label="Assets"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button>
+<span class="sp"></span>
+<button class="act-b" type="button" aria-label="Einstellungen"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></button>
+</nav>
+
+<main class="main stack" style="gap: 16px; padding: 20px 26px">
+<div class="hstack" style="justify-content: space-between; align-items: flex-start">
+<div class="hstack" style="gap: 14px; align-items: flex-start">
+<a href="#" class="btn ghost icon" aria-label="Zurück zu Analytics"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></a>
+<div class="thumb" style="width: 44px; height: 44px; background: #1f3134"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg></div>
+<div class="stack" style="gap: 4px">
+<div class="hstack"><h1 class="h1">Behind the Scenes #6</h1><span class="badge b-ok"><span class="dot"></span>Live seit 4 Tagen</span><span class="badge b-mut">Beispieldaten</span></div>
+<div class="hstack small muted" style="gap: 8px"><span class="mono" style="color: #e6eaee">post_01JD9QX2</span><span>·</span><span>veröffentlicht 23.11.2026, 12:00</span><span>·</span><span>0:51 · 9:16</span></div>
+</div>
+</div>
+<div class="hstack"><div class="tabs"><span class="tab on">Gesamt</span><span class="tab"><span class="pd yt"></span>YouTube</span><span class="tab"><span class="pd tt"></span>TikTok</span><span class="tab"><span class="pd ig"></span>Instagram</span></div><button class="btn" type="button">Post öffnen</button></div>
+</div>
+
+<div class="grid4">
+<div class="card kpi"><span class="muted small">Aufrufe</span><span class="v">72,1 Tsd.</span><span class="d muted">TT 41 · IG 22 · YT 9,1 Tsd.</span></div>
+<div class="card kpi"><span class="muted small">Likes</span><span class="v">5.840</span><span class="d muted">TT 3.900 · IG 1.530 · YT 410</span></div>
+<div class="card kpi"><span class="muted small">Kommentare</span><span class="v">312</span><span class="d muted">TT 180 · IG 80 · YT 52</span></div>
+<div class="card kpi"><span class="muted small">Shares</span><span class="v">1.020</span><span class="d muted">TT 760 · IG 240 · YT 20</span></div>
+</div>
+
+<div class="card">
+<div class="card-h"><span class="t">Aufrufe seit Veröffentlichung</span><span class="muted small">kumuliert · Snapshots alle 6 h</span></div>
+<div class="card-b" style="padding: 10px 14px 6px">
+<svg viewBox="0 0 1120 226" width="100%" role="img" aria-label="Kumulierte Aufrufe über 4 Tage: TikTok erreicht 41 Tausend, Instagram 22 Tausend, YouTube 9,1 Tausend" style="display: block">
+<g stroke="#2b333c" stroke-width="1"><path d="M52 200H990"/><path d="M52 160H990" stroke-dasharray="2 4"/><path d="M52 120H990" stroke-dasharray="2 4"/><path d="M52 80H990" stroke-dasharray="2 4"/><path d="M52 40H990" stroke-dasharray="2 4"/></g>
+<g class="ax" text-anchor="end"><text x="44" y="204">0</text><text x="44" y="164">10 Tsd.</text><text x="44" y="124">20 Tsd.</text><text x="44" y="84">30 Tsd.</text><text x="44" y="44">40 Tsd.</text></g>
+<g fill="none" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+<path d="M56,200 L114,176 L172,144 L230,120 L288,104 L346,92 L404,82 L462,74 L520,68 L578,62 L636,56 L694,52 L752,48 L810,44 L868,41 L926,38 L984,36" stroke="#2fe3dc"/>
+<path d="M56,200 L114,184 L172,168 L230,156 L288,148 L346,142 L404,137 L462,132 L520,129 L578,126 L636,123 L694,120 L752,118 L810,116 L868,114 L926,113 L984,112" stroke="#e472d8"/>
+<path d="M56,200 L114,195 L172,190 L230,185 L288,182 L346,179 L404,176 L462,174 L520,172 L578,171 L636,169 L694,168 L752,167 L810,166 L868,165 L926,164 L984,164" stroke="#ff5a4f"/>
+</g>
+<circle cx="984" cy="36" r="3.5" fill="#2fe3dc"/><circle cx="984" cy="112" r="3.5" fill="#e472d8"/><circle cx="984" cy="164" r="3.5" fill="#ff5a4f"/>
+<text class="ml" x="994" y="40" fill="#2fe3dc">TikTok 41 Tsd.</text>
+<text class="ml" x="994" y="116" fill="#e472d8">Instagram 22 Tsd.</text>
+<text class="ml" x="994" y="168" fill="#ff5a4f">YouTube 9,1 Tsd.</text>
+<g class="ax" text-anchor="middle"><text x="56" y="220">23.11. 12:00</text><text x="288" y="220">24.11.</text><text x="520" y="220">25.11.</text><text x="752" y="220">26.11.</text><text x="984" y="220">27.11.</text></g>
+</svg>
+</div>
+</div>
+
+<div class="grid3" style="gap: 16px">
+<div class="card">
+<div class="card-h"><span class="pd yt"></span><span class="t">YouTube</span><span class="end badge b-ok">Analytics API</span></div>
+<div class="card-b stack" style="gap: 14px">
+<div class="field"><span class="label">Zuschauerbindung</span>
+<svg viewBox="0 0 300 70" width="100%" role="img" aria-label="Zuschauerbindung fällt von 100 auf 44 Prozent über die Videolänge" style="display: block"><path d="M0,4 L20,16 L40,24 L60,30 L80,34 L100,38 L120,41 L140,44 L160,46 L180,48 L200,50 L220,52 L240,54 L260,56 L280,58 L300,60" fill="none" stroke="#ff5a4f" stroke-width="2"/><path d="M0 64H300" stroke="#2b333c"/></svg>
+<span class="hstack tiny muted" style="justify-content: space-between"><span>0:00 · 100 %</span><span>0:51 · 44 %</span></span></div>
+<div class="m2"><div><span class="muted small">Ø Wiedergabe</span><div class="v">0:29 <span class="small muted">57 %</span></div></div><div><span class="muted small">Neue Abos</span><div class="v">+84</div></div></div>
+<div class="stack" style="gap: 7px"><span class="label">Traffic-Quellen</span>
+<div class="hstack small"><span style="width: 90px">Shorts-Feed</span><div class="bar" style="flex: 1"><span style="width: 78%"></span></div><span class="mono muted" style="width: 36px; text-align: right">78 %</span></div>
+<div class="hstack small"><span style="width: 90px">Suche</span><div class="bar" style="flex: 1"><span style="width: 9%"></span></div><span class="mono muted" style="width: 36px; text-align: right">9 %</span></div>
+<div class="hstack small"><span style="width: 90px">Kanalseite</span><div class="bar" style="flex: 1"><span style="width: 7%"></span></div><span class="mono muted" style="width: 36px; text-align: right">7 %</span></div>
+<div class="hstack small"><span style="width: 90px">Extern</span><div class="bar" style="flex: 1"><span style="width: 6%"></span></div><span class="mono muted" style="width: 36px; text-align: right">6 %</span></div>
+</div>
+</div>
+</div>
+
+<div class="card">
+<div class="card-h"><span class="pd tt"></span><span class="t">TikTok</span><span class="end badge b-warn">nur Summen</span></div>
+<div class="card-b stack" style="gap: 14px">
+<div class="m2"><div><span class="muted small">Aufrufe</span><div class="v">41.000</div></div><div><span class="muted small">Likes</span><div class="v">3.900</div></div><div><span class="muted small">Kommentare</span><div class="v">180</div></div><div><span class="muted small">Shares</span><div class="v">760</div></div></div>
+<div class="note"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg><span>Die TikTok-API liefert nur Gesamtzähler. Den Verlauf oben baut der Hub aus seinen 6-h-Snapshots. Wiedergabedauer und Herkunft gibt es über die API nicht.</span></div>
+</div>
+</div>
+
+<div class="card">
+<div class="card-h"><span class="pd ig"></span><span class="t">Instagram</span><span class="end badge b-ok">Insights</span></div>
+<div class="card-b stack" style="gap: 14px">
+<div class="m2"><div><span class="muted small">Views</span><div class="v">22.000</div></div><div><span class="muted small">Erreichte Konten</span><div class="v">18.600</div></div><div><span class="muted small">Gespeichert</span><div class="v">640</div></div><div><span class="muted small">Shares</span><div class="v">240</div></div><div><span class="muted small">Ø Wiedergabe</span><div class="v">0:24</div></div><div><span class="muted small">Likes</span><div class="v">1.530</div></div></div>
+</div>
+</div>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

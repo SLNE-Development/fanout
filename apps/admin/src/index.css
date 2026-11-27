@@ -1,0 +1,11 @@
+@import 'tailwindcss';
+@import '@fanout/ui/styles.css';
+@import '@fanout/ui/fonts.css';
+
+@source '../../../packages/ui/src';
+
+html,
+body,
+#root {
+  height: 100%;
+}

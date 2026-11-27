@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Fanout Hub – Rollen und Berechtigungen</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./workbench.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#b8f03c}a:hover{color:#d4ff7a}
+.mx{display:grid;grid-template-columns:minmax(0,1fr) repeat(5,112px);align-items:center;padding:5px 14px;border-top:1px solid #2b333c;font-size:12.5px}
+.mx > span{display:flex;justify-content:center}
+.mx input{width:16px;height:16px;margin:0;accent-color:#b8f03c}
+.mx-h{display:grid;grid-template-columns:minmax(0,1fr) repeat(5,112px);align-items:end;padding:12px 14px 10px;font-size:12px}
+.mx-h > span{display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center}
+.grp{padding:12px 14px 6px;border-top:1px solid #2b333c;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#98a4b0}
+</style>
+</helmet>
+<div class="wb app" style="min-height: 1120px; font-family: 'IBM Plex Sans', sans-serif; color: #e6eaee; background: #0b0d10">
+<header class="top">
+<svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="10" fill="#171b20"/><rect x="1" y="1" width="62" height="62" rx="9" fill="none" stroke="#b8f03c" stroke-width="3"/><g stroke="#b8f03c" stroke-width="5" stroke-linecap="round" fill="none"><path d="M19 32 44 17"/><path d="M19 32h25"/><path d="M19 32l25 15"/></g><circle cx="18" cy="32" r="7" fill="#b8f03c"/><circle cx="46" cy="17" r="4.5" fill="#b8f03c"/><circle cx="46" cy="32" r="4.5" fill="#b8f03c"/><circle cx="46" cy="47" r="4.5" fill="#b8f03c"/></svg>
+<span class="markname">Fanout Hub</span><span class="badge b-mut">Admin</span>
+<span class="sep"></span><span class="mono muted">hub.nordlicht.example</span>
+<div class="grow"></div>
+<span class="hstack small" style="gap: 6px"><span class="dot" style="color: #4cc2b0"></span>Alle Dienste laufen</span>
+<span class="sep"></span>
+<span class="avatar">LH</span>
+</header>
+<div class="work">
+<nav class="side" style="width: 220px" aria-label="Hub-Navigation">
+<div class="sec-l">Verwaltung</div>
+<div class="nav" style="padding: 0 8px">
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.7 3 2.5 3.5 5.2"/></svg>Benutzer<span class="n">8</span></a>
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Gruppen<span class="n">4</span></a>
+<a href="#" class="nav-i on"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/></svg>Rollen &amp; Rechte<span class="n">5</span></a>
+</div>
+<div class="sec-l">Plattformen</div>
+<div class="nav" style="padding: 0 8px">
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>Kanäle<span class="n">3</span></a>
+</div>
+<div class="sec-l">Betrieb</div>
+<div class="nav" style="padding: 0 8px">
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>System &amp; Jobs</a>
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/></svg>Audit-Log</a>
+</div>
+<div style="flex: 1"></div>
+<div style="padding: 10px 8px; border-top: 1px solid #2b333c"><a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>Abmelden</a></div>
+</nav>
+
+<main class="main stack" style="gap: 14px">
+<div class="hstack" style="justify-content: space-between; align-items: flex-start">
+<div class="stack" style="gap: 4px"><h1 class="h1">Rollen &amp; Berechtigungen</h1><span class="muted">Rollen bündeln Rechte. Sie werden Gruppen oder einzelnen Benutzern zugewiesen – global oder nur für bestimmte Kanäle.</span></div>
+<div class="hstack"><button class="btn" type="button">Änderungen verwerfen</button><button class="btn primary" type="button">Speichern</button></div>
+</div>
+
+<div class="card" style="overflow: hidden">
+<div class="mx-h">
+<span style="align-items: flex-start; text-align: left"><span class="label">Berechtigung</span></span>
+<span><span class="badge b-bad">Admin</span><span class="tiny muted">1 · fest</span></span>
+<span><span class="badge b-acc">Publisher</span><span class="tiny muted">3</span></span>
+<span><span class="badge b-ok">Editor</span><span class="tiny muted">4</span></span>
+<span><span class="badge b-warn">Analyst</span><span class="tiny muted">2</span></span>
+<span><span class="badge b-mut">Betrachter</span><span class="tiny muted">0</span></span>
+</div>
+
+<div class="grp">Posts &amp; Medien</div>
+<div class="mx"><div>Posts ansehen <span class="key">post.view</span></div><span><input type="checkbox" checked disabled aria-label="Admin: post.view"></span><span><input type="checkbox" checked aria-label="Publisher: post.view"></span><span><input type="checkbox" checked aria-label="Editor: post.view"></span><span><input type="checkbox" checked aria-label="Analyst: post.view"></span><span><input type="checkbox" checked aria-label="Betrachter: post.view"></span></div>
+<div class="mx"><div>Posts anlegen &amp; Videos hochladen <span class="key">post.create</span></div><span><input type="checkbox" checked disabled aria-label="Admin: post.create"></span><span><input type="checkbox" checked aria-label="Publisher: post.create"></span><span><input type="checkbox" checked aria-label="Editor: post.create"></span><span><input type="checkbox" aria-label="Analyst: post.create"></span><span><input type="checkbox" aria-label="Betrachter: post.create"></span></div>
+<div class="mx"><div>Eigene Entwürfe bearbeiten <span class="key">post.edit.own</span></div><span><input type="checkbox" checked disabled aria-label="Admin: post.edit.own"></span><span><input type="checkbox" checked aria-label="Publisher: post.edit.own"></span><span><input type="checkbox" checked aria-label="Editor: post.edit.own"></span><span><input type="checkbox" aria-label="Analyst: post.edit.own"></span><span><input type="checkbox" aria-label="Betrachter: post.edit.own"></span></div>
+<div class="mx"><div>Alle Posts bearbeiten <span class="key">post.edit.any</span></div><span><input type="checkbox" checked disabled aria-label="Admin: post.edit.any"></span><span><input type="checkbox" checked aria-label="Publisher: post.edit.any"></span><span><input type="checkbox" aria-label="Editor: post.edit.any"></span><span><input type="checkbox" aria-label="Analyst: post.edit.any"></span><span><input type="checkbox" aria-label="Betrachter: post.edit.any"></span></div>
+<div class="mx"><div>Zur Freigabe einreichen <span class="key">post.submit</span></div><span><input type="checkbox" checked disabled aria-label="Admin: post.submit"></span><span><input type="checkbox" checked aria-label="Publisher: post.submit"></span><span><input type="checkbox" checked aria-label="Editor: post.submit"></span><span><input type="checkbox" aria-label="Analyst: post.submit"></span><span><input type="checkbox" aria-label="Betrachter: post.submit"></span></div>
+<div class="mx"><div>Posts freigeben <span class="key">post.approve</span></div><span><input type="checkbox" checked disabled aria-label="Admin: post.approve"></span><span><input type="checkbox" checked aria-label="Publisher: post.approve"></span><span><input type="checkbox" aria-label="Editor: post.approve"></span><span><input type="checkbox" aria-label="Analyst: post.approve"></span><span><input type="checkbox" aria-label="Betrachter: post.approve"></span></div>
+<div class="mx"><div>Planen &amp; veröffentlichen <span class="key">post.publish</span></div><span><input type="checkbox" checked disabled aria-label="Admin: post.publish"></span><span><input type="checkbox" checked aria-label="Publisher: post.publish"></span><span><input type="checkbox" aria-label="Editor: post.publish"></span><span><input type="checkbox" aria-label="Analyst: post.publish"></span><span><input type="checkbox" aria-label="Betrachter: post.publish"></span></div>
+<div class="mx"><div>Sichtbarkeit ändern / zurückziehen <span class="key">post.visibility</span></div><span><input type="checkbox" checked disabled aria-label="Admin: post.visibility"></span><span><input type="checkbox" checked aria-label="Publisher: post.visibility"></span><span><input type="checkbox" aria-label="Editor: post.visibility"></span><span><input type="checkbox" aria-label="Analyst: post.visibility"></span><span><input type="checkbox" aria-label="Betrachter: post.visibility"></span></div>
+<div class="mx"><div>Posts &amp; Dateien löschen <span class="key">post.delete</span></div><span><input type="checkbox" checked disabled aria-label="Admin: post.delete"></span><span><input type="checkbox" checked aria-label="Publisher: post.delete"></span><span><input type="checkbox" aria-label="Editor: post.delete"></span><span><input type="checkbox" aria-label="Analyst: post.delete"></span><span><input type="checkbox" aria-label="Betrachter: post.delete"></span></div>
+
+<div class="grp">Asset-Bibliothek</div>
+<div class="mx"><div>Assets ansehen &amp; in Posts verwenden <span class="key">asset.view</span></div><span><input type="checkbox" checked disabled aria-label="Admin: asset.view"></span><span><input type="checkbox" checked aria-label="Publisher: asset.view"></span><span><input type="checkbox" checked aria-label="Editor: asset.view"></span><span><input type="checkbox" checked aria-label="Analyst: asset.view"></span><span><input type="checkbox" checked aria-label="Betrachter: asset.view"></span></div>
+<div class="mx"><div>Assets hochladen &amp; Ordner anlegen <span class="key">asset.upload</span></div><span><input type="checkbox" checked disabled aria-label="Admin: asset.upload"></span><span><input type="checkbox" checked aria-label="Publisher: asset.upload"></span><span><input type="checkbox" checked aria-label="Editor: asset.upload"></span><span><input type="checkbox" aria-label="Analyst: asset.upload"></span><span><input type="checkbox" aria-label="Betrachter: asset.upload"></span></div>
+<div class="mx"><div>Fremde Assets verschieben, löschen, Lizenzen pflegen <span class="key">asset.manage</span></div><span><input type="checkbox" checked disabled aria-label="Admin: asset.manage"></span><span><input type="checkbox" checked aria-label="Publisher: asset.manage"></span><span><input type="checkbox" aria-label="Editor: asset.manage"></span><span><input type="checkbox" aria-label="Analyst: asset.manage"></span><span><input type="checkbox" aria-label="Betrachter: asset.manage"></span></div>
+
+<div class="grp">Analytics</div>
+<div class="mx"><div>Analytics ansehen <span class="key">analytics.view</span></div><span><input type="checkbox" checked disabled aria-label="Admin: analytics.view"></span><span><input type="checkbox" checked aria-label="Publisher: analytics.view"></span><span><input type="checkbox" checked aria-label="Editor: analytics.view"></span><span><input type="checkbox" checked aria-label="Analyst: analytics.view"></span><span><input type="checkbox" checked aria-label="Betrachter: analytics.view"></span></div>
+<div class="mx"><div>Analytics exportieren (CSV) <span class="key">analytics.export</span></div><span><input type="checkbox" checked disabled aria-label="Admin: analytics.export"></span><span><input type="checkbox" checked aria-label="Publisher: analytics.export"></span><span><input type="checkbox" aria-label="Editor: analytics.export"></span><span><input type="checkbox" checked aria-label="Analyst: analytics.export"></span><span><input type="checkbox" aria-label="Betrachter: analytics.export"></span></div>
+
+<div class="grp">Kanäle</div>
+<div class="mx"><div>Kanäle sehen <span class="key">channel.view</span></div><span><input type="checkbox" checked disabled aria-label="Admin: channel.view"></span><span><input type="checkbox" checked aria-label="Publisher: channel.view"></span><span><input type="checkbox" checked aria-label="Editor: channel.view"></span><span><input type="checkbox" checked aria-label="Analyst: channel.view"></span><span><input type="checkbox" checked aria-label="Betrachter: channel.view"></span></div>
+<div class="mx"><div>Kanäle verbinden &amp; trennen <span class="key">channel.manage</span></div><span><input type="checkbox" checked disabled aria-label="Admin: channel.manage"></span><span><input type="checkbox" aria-label="Publisher: channel.manage"></span><span><input type="checkbox" aria-label="Editor: channel.manage"></span><span><input type="checkbox" aria-label="Analyst: channel.manage"></span><span><input type="checkbox" aria-label="Betrachter: channel.manage"></span></div>
+
+<div class="grp">Verwaltung</div>
+<div class="mx"><div>Admin-Oberfläche öffnen <span class="key">admin.access</span></div><span><input type="checkbox" checked disabled aria-label="Admin: admin.access"></span><span><input type="checkbox" aria-label="Publisher: admin.access"></span><span><input type="checkbox" aria-label="Editor: admin.access"></span><span><input type="checkbox" aria-label="Analyst: admin.access"></span><span><input type="checkbox" aria-label="Betrachter: admin.access"></span></div>
+<div class="mx"><div>Benutzer &amp; Gruppen verwalten <span class="key">user.manage</span></div><span><input type="checkbox" checked disabled aria-label="Admin: user.manage"></span><span><input type="checkbox" aria-label="Publisher: user.manage"></span><span><input type="checkbox" aria-label="Editor: user.manage"></span><span><input type="checkbox" aria-label="Analyst: user.manage"></span><span><input type="checkbox" aria-label="Betrachter: user.manage"></span></div>
+<div class="mx"><div>Rollen bearbeiten <span class="key">role.manage</span></div><span><input type="checkbox" checked disabled aria-label="Admin: role.manage"></span><span><input type="checkbox" aria-label="Publisher: role.manage"></span><span><input type="checkbox" aria-label="Editor: role.manage"></span><span><input type="checkbox" aria-label="Analyst: role.manage"></span><span><input type="checkbox" aria-label="Betrachter: role.manage"></span></div>
+<div class="mx"><div>Audit-Log &amp; Jobs einsehen <span class="key">audit.view</span></div><span><input type="checkbox" checked disabled aria-label="Admin: audit.view"></span><span><input type="checkbox" aria-label="Publisher: audit.view"></span><span><input type="checkbox" aria-label="Editor: audit.view"></span><span><input type="checkbox" aria-label="Analyst: audit.view"></span><span><input type="checkbox" aria-label="Betrachter: audit.view"></span></div>
+</div>
+<div class="hstack" style="justify-content: space-between">
+<p class="help">Die Admin-Rolle hat immer alle Rechte und kann nicht geändert werden. Kanal-Beschränkungen setzt man bei der Zuweisung (Gruppe oder Benutzer).</p>
+<button class="btn" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Neue Rolle</button>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1120}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

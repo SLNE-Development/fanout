@@ -1,0 +1,114 @@
+//! Fanout Hub: users and RBAC, platform connections, posts, scheduling, assets and analytics.
+
+pub mod api;
+pub mod audit;
+pub mod auth;
+pub mod config;
+pub mod crypto;
+pub mod error;
+pub mod platforms;
+pub mod rbac;
+pub mod scheduler;
+pub mod state;
+pub mod storage;
+
+use axum::Router;
+use axum::extract::DefaultBodyLimit;
+use axum::http::{HeaderValue, header};
+use axum::response::Response;
+use axum::routing::{delete, get, patch, post, put};
+use tower_http::services::{ServeDir, ServeFile};
+use tower_http::trace::TraceLayer;
+
+use crate::api::{admin as a, analytics, assets, channels, media, posts, system, templates};
+use crate::error::AppError;
+use crate::state::AppState;
+
+async fn health() -> axum::Json<serde_json::Value> {
+    axum::Json(serde_json::json!({ "status": "ok" }))
+}
+
+async fn api_not_found() -> AppError {
+    AppError::NotFound
+}
+
+async fn security_headers(mut response: Response) -> Response {
+    let h = response.headers_mut();
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("same-origin"));
+    h.entry(header::X_CONTENT_TYPE_OPTIONS).or_insert(HeaderValue::from_static("nosniff"));
+    response
+}
+
+pub fn router(state: AppState) -> Router {
+    let uploads = Router::new()
+        .route("/media", post(media::upload))
+        .route("/assets", get(assets::list).post(assets::upload))
+        .layer(DefaultBodyLimit::disable());
+
+    let api = Router::new()
+        .route("/auth/login", post(auth::login))
+        .route("/auth/logout", post(auth::logout))
+        .route("/me", get(auth::me))
+        // admin
+        .route("/admin/users", get(a::list_users).post(a::create_user))
+        .route("/admin/users/{id}", patch(a::update_user))
+        .route("/admin/users/{id}/groups", put(a::set_user_groups))
+        .route("/admin/groups", get(a::list_groups).post(a::create_group))
+        .route("/admin/groups/{id}", patch(a::update_group).delete(a::delete_group))
+        .route("/admin/groups/{id}/members", put(a::set_group_members))
+        .route("/admin/assignments", post(a::create_assignment))
+        .route("/admin/assignments/{id}", delete(a::delete_assignment))
+        .route("/admin/permissions", get(a::list_permissions))
+        .route("/admin/roles", get(a::list_roles).post(a::create_role))
+        .route("/admin/roles/{id}", patch(a::update_role).delete(a::delete_role))
+        .route("/admin/platforms", get(channels::list_platforms))
+        .route("/admin/channels", get(channels::admin_channels))
+        .route("/admin/channels/{id}", delete(channels::disconnect))
+        .route("/admin/oauth/{platform}/start", post(channels::oauth_start))
+        .route("/admin/system", get(system::system))
+        .route("/admin/jobs", get(system::jobs))
+        .route("/admin/jobs/{id}/retry", post(system::retry_job))
+        .route("/admin/audit", get(system::audit_log))
+        // studio
+        .route("/channels", get(channels::studio_channels))
+        .route("/channels/{id}/tiktok/creator-info", get(channels::tiktok_creator_info))
+        .route("/channels/{id}/youtube/playlists", get(channels::youtube_playlists))
+        .route("/media/{id}/content", get(media::content))
+        .route("/posts", get(posts::list).post(posts::create))
+        .route("/posts/campaigns", get(posts::campaigns))
+        .route("/posts/{id}", get(posts::get).patch(posts::update).delete(posts::delete))
+        .route("/posts/{id}/submit", post(posts::submit))
+        .route("/posts/{id}/approve", post(posts::approve))
+        .route("/posts/{id}/reject", post(posts::reject))
+        .route("/posts/{id}/schedule", post(posts::schedule))
+        .route("/posts/{id}/unschedule", post(posts::unschedule))
+        .route("/posts/{id}/targets/{target_id}/visibility", post(posts::visibility))
+        .route("/posts/{id}/targets/{target_id}/retry", post(posts::retry))
+        .route("/templates", get(templates::list).post(templates::create))
+        .route("/templates/{id}", patch(templates::update).delete(templates::delete))
+        .route("/assets/folders", get(assets::list_folders).post(assets::create_folder))
+        .route("/assets/folders/{id}", patch(assets::update_folder).delete(assets::delete_folder))
+        .route("/assets/usage", get(assets::usage))
+        .route("/assets/{id}", patch(assets::update).delete(assets::delete))
+        .route("/assets/{id}/content", get(assets::content))
+        .route("/analytics/overview", get(analytics::overview))
+        .route("/analytics/export", get(analytics::export))
+        .route("/analytics/posts/{id}", get(analytics::post))
+        .route("/analytics/posts/{id}/youtube", get(analytics::youtube))
+        .merge(uploads)
+        .fallback(api_not_found);
+
+    let mut app = Router::new()
+        .route("/health", get(health))
+        .route("/oauth/{platform}/callback", get(channels::oauth_callback))
+        .route("/public/media/{id}", get(media::public))
+        .nest("/api", api);
+
+    if let Some(dir) = state.cfg.admin_dir.clone() {
+        let index = ServeFile::new(dir.join("index.html"));
+        app = app.fallback_service(ServeDir::new(dir).fallback(index));
+    }
+
+    app.layer(axum::middleware::map_response(security_headers)).layer(TraceLayer::new_for_http()).with_state(state)
+}

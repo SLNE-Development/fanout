@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Fanout Hub – Benutzer</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./workbench.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#b8f03c}a:hover{color:#d4ff7a}
+</style>
+</helmet>
+<div class="wb app" style="font-family: 'IBM Plex Sans', sans-serif; color: #e6eaee; background: #0b0d10">
+<header class="top">
+<svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="10" fill="#171b20"/><rect x="1" y="1" width="62" height="62" rx="9" fill="none" stroke="#b8f03c" stroke-width="3"/><g stroke="#b8f03c" stroke-width="5" stroke-linecap="round" fill="none"><path d="M19 32 44 17"/><path d="M19 32h25"/><path d="M19 32l25 15"/></g><circle cx="18" cy="32" r="7" fill="#b8f03c"/><circle cx="46" cy="17" r="4.5" fill="#b8f03c"/><circle cx="46" cy="32" r="4.5" fill="#b8f03c"/><circle cx="46" cy="47" r="4.5" fill="#b8f03c"/></svg>
+<span class="markname">Fanout Hub</span><span class="badge b-mut">Admin</span>
+<span class="sep"></span><span class="mono muted">hub.nordlicht.example</span>
+<div class="grow"></div>
+<span class="hstack small" style="gap: 6px"><span class="dot" style="color: #4cc2b0"></span>Alle Dienste laufen</span>
+<span class="sep"></span>
+<span class="avatar">LH</span>
+</header>
+<div class="work">
+<nav class="side" style="width: 220px" aria-label="Hub-Navigation">
+<div class="sec-l">Verwaltung</div>
+<div class="nav" style="padding: 0 8px">
+<a href="#" class="nav-i on"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.7 3 2.5 3.5 5.2"/></svg>Benutzer<span class="n">8</span></a>
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Gruppen<span class="n">4</span></a>
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/></svg>Rollen &amp; Rechte<span class="n">5</span></a>
+</div>
+<div class="sec-l">Plattformen</div>
+<div class="nav" style="padding: 0 8px">
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>Kanäle<span class="n">3</span></a>
+</div>
+<div class="sec-l">Betrieb</div>
+<div class="nav" style="padding: 0 8px">
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>System &amp; Jobs</a>
+<a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h14v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5"/></svg>Audit-Log</a>
+</div>
+<div style="flex: 1"></div>
+<div style="padding: 10px 8px; border-top: 1px solid #2b333c"><a href="#" class="nav-i"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></svg>Abmelden</a></div>
+</nav>
+
+<main class="main stack" style="gap: 16px">
+<div class="hstack" style="justify-content: space-between">
+<div class="hstack"><h1 class="h1">Benutzer</h1><span class="muted">8</span></div>
+<button class="btn primary" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Benutzer anlegen</button>
+</div>
+<div class="hstack" style="flex-wrap: wrap">
+<div class="search" style="max-width: 320px"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="q">Name oder E-Mail suchen…</span></div>
+<div class="chips"><span class="chip on">Alle</span><span class="chip">Aktiv</span><span class="chip">Einladung offen</span><span class="chip">Deaktiviert</span><span class="chip">Admins</span></div>
+</div>
+<div class="card" style="overflow: hidden">
+<table class="tbl">
+<thead><tr><th>Name</th><th>Gruppen</th><th>Rollen</th><th>Status</th><th>Letzte Anmeldung</th><th><span style="position: absolute; left: -9999px">Aktionen</span></th></tr></thead>
+<tbody>
+<tr><td><div class="hstack"><span class="avatar">LH</span><div><div style="font-weight: 600">Lena Hoffmann</div><div class="muted small">lena@nordlicht.example</div></div></div></td><td><span class="chip">Social Team</span></td><td>Admin, Publisher</td><td><span class="badge b-ok">Aktiv</span></td><td class="muted">vor 5 Min.</td><td class="r"><button class="btn ghost icon" type="button" aria-label="Aktionen für Lena Hoffmann"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></td></tr>
+<tr><td><div class="hstack"><span class="avatar">JW</span><div><div style="font-weight: 600">Jonas Weber</div><div class="muted small">jonas@nordlicht.example</div></div></div></td><td><span class="chip">Social Team</span></td><td>Publisher</td><td><span class="badge b-ok">Aktiv</span></td><td class="muted">heute, 09:12</td><td class="r"><button class="btn ghost icon" type="button" aria-label="Aktionen für Jonas Weber"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></td></tr>
+<tr><td><div class="hstack"><span class="avatar">MS</span><div><div style="font-weight: 600">Mira Schulz</div><div class="muted small">mira@nordlicht.example</div></div></div></td><td><span class="chip">Editoren</span></td><td>Editor</td><td><span class="badge b-ok">Aktiv</span></td><td class="muted">gestern, 17:40</td><td class="r"><button class="btn ghost icon" type="button" aria-label="Aktionen für Mira Schulz"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></td></tr>
+<tr><td><div class="hstack"><span class="avatar">TB</span><div><div style="font-weight: 600">Tim Becker</div><div class="muted small">tim@nordlicht.example</div></div></div></td><td><span class="chip">Editoren</span></td><td>Editor, Analyst</td><td><span class="badge b-ok">Aktiv</span></td><td class="muted">24.11.2026</td><td class="r"><button class="btn ghost icon" type="button" aria-label="Aktionen für Tim Becker"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></td></tr>
+<tr><td><div class="hstack"><span class="avatar">AD</span><div><div style="font-weight: 600">Aylin Demir</div><div class="muted small">aylin@agentur.example</div></div></div></td><td><span class="chip">Agentur Extern</span></td><td>Editor <span class="plat muted">· nur <span class="pd tt"></span>TikTok</span></td><td><span class="badge b-ok">Aktiv</span></td><td class="muted">21.11.2026</td><td class="r"><button class="btn ghost icon" type="button" aria-label="Aktionen für Aylin Demir"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></td></tr>
+<tr><td><div class="hstack"><span class="avatar">PK</span><div><div style="font-weight: 600">Paul Krüger</div><div class="muted small">paul@nordlicht.example</div></div></div></td><td><span class="chip">Praktikanten</span></td><td>Editor</td><td><span class="badge b-warn">Einladung offen</span></td><td class="muted">noch nie</td><td class="r"><button class="btn ghost icon" type="button" aria-label="Aktionen für Paul Krüger"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></td></tr>
+<tr><td><div class="hstack"><span class="avatar">SW</span><div><div style="font-weight: 600">Sophie Wagner</div><div class="muted small">sophie@nordlicht.example</div></div></div></td><td><span class="chip">Social Team</span></td><td>Analyst</td><td><span class="badge b-ok">Aktiv</span></td><td class="muted">26.11.2026</td><td class="r"><button class="btn ghost icon" type="button" aria-label="Aktionen für Sophie Wagner"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></td></tr>
+<tr><td><div class="hstack"><span class="avatar">BF</span><div><div style="font-weight: 600" class="muted">Ben Fischer</div><div class="muted small">ben@nordlicht.example</div></div></div></td><td class="muted">—</td><td class="muted">—</td><td><span class="badge b-mut">Deaktiviert</span></td><td class="muted">02.10.2026</td><td class="r"><button class="btn ghost icon" type="button" aria-label="Aktionen für Ben Fischer"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></td></tr>
+</tbody>
+</table>
+</div>
+<p class="help">Benutzer werden nie hart gelöscht, sondern deaktiviert – ihre Posts und Audit-Einträge bleiben erhalten.</p>
+</main>
+
+<aside class="dock" style="width: 380px; box-shadow: 0 12px 32px rgba(0,0,0,0.45)" aria-label="Benutzer anlegen">
+<div class="panel-h" style="padding: 14px 16px; border-bottom: 1px solid #2b333c"><span class="h2">Benutzer anlegen</span><button class="btn ghost icon" type="button" aria-label="Schließen"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+<form class="stack" style="padding: 16px; gap: 16px; flex: 1">
+<label class="field"><span class="label">Name</span><input class="input" type="text" value="Nora Lang"></label>
+<label class="field"><span class="label">E-Mail</span><input class="input" type="email" value="nora@nordlicht.example"></label>
+<div class="field"><span class="label">Zugang</span><div class="seg"><span class="on">Einladungslink</span><span>Startpasswort</span></div><span class="help">Der Link ist 72 h gültig; Nora setzt ihr Passwort selbst.</span></div>
+<div class="field"><span class="label">Gruppen</span><div class="chips"><span class="chip on"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Social Team</span><span class="chip">Editoren</span><span class="chip">Praktikanten</span><span class="chip">Agentur Extern</span></div><span class="help">Rollen kommen über die Gruppe: Publisher.</span></div>
+<div class="field"><span class="label">Zusätzliche Rollen</span><div class="select"><span class="muted">Keine</span><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div></div>
+<div class="field"><span class="label">Kanäle einschränken <span class="muted" style="font-weight: 400">(optional)</span></span>
+<div class="stack" style="gap: 8px">
+<label class="hstack"><span class="check on"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span><span class="plat"><span class="pd yt"></span>Nordlicht Studio</span></label>
+<label class="hstack"><span class="check on"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span><span class="plat"><span class="pd tt"></span>@nordlicht.studio</span></label>
+<label class="hstack"><span class="check on"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span><span class="plat"><span class="pd ig"></span>@nordlicht.studio</span></label>
+</div></div>
+<div class="hstack"><span class="switch"></span><span class="small">Kann sich im Admin-Bereich anmelden</span></div>
+<div style="flex: 1"></div>
+<div class="hstack" style="justify-content: flex-end"><button class="btn" type="button">Abbrechen</button><button class="btn primary" type="button">Anlegen &amp; einladen</button></div>
+</form>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

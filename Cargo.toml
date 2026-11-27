@@ -1,0 +1,14 @@
+[workspace]
+resolver = "3"
+members = ["hub", "apps/studio/src-tauri"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "UNLICENSED"
+
+# Password hashing is far too slow unoptimised (tests log in a lot).
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3

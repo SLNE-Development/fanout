@@ -1,0 +1,8 @@
+/* Bundled locally so the apps look the same offline: Plex Sans for the UI, Plex Mono for ids and keys,
+   Chakra Petch only for the brand. */
+@import '@fontsource/ibm-plex-sans/400.css';
+@import '@fontsource/ibm-plex-sans/500.css';
+@import '@fontsource/ibm-plex-sans/600.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
+@import '@fontsource/chakra-petch/700.css';

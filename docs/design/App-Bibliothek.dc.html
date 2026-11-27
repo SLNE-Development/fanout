@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Fanout Studio – Bibliothek</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./workbench.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#b8f03c}a:hover{color:#d4ff7a}
+.pc{overflow:hidden;display:flex;flex-direction:column}
+.pc .bd{padding:10px 12px 12px;display:flex;flex-direction:column;gap:8px}
+.pc .st{display:flex;align-items:center;gap:7px;font-size:12px}
+.pc .st .w{margin-left:auto;font-family:'IBM Plex Mono',monospace;font-size:11px;color:#98a4b0}
+</style>
+</helmet>
+<div class="wb app" style="font-family: 'IBM Plex Sans', sans-serif; color: #e6eaee; background: #0b0d10">
+<header class="top">
+<svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="10" fill="#b8f03c"/><g stroke="#131a03" stroke-width="5" stroke-linecap="round" fill="none"><path d="M19 32 44 17"/><path d="M19 32h25"/><path d="M19 32l25 15"/></g><circle cx="18" cy="32" r="7" fill="#131a03"/><circle cx="46" cy="17" r="4.5" fill="#131a03"/><circle cx="46" cy="32" r="4.5" fill="#131a03"/><circle cx="46" cy="47" r="4.5" fill="#131a03"/></svg>
+<span class="markname">Fanout Studio</span>
+<span class="hstack small" style="gap: 6px"><span class="dot" style="color: #4cc2b0"></span><span class="mono muted">hub.nordlicht.example</span></span>
+<div class="grow"><div class="search"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="q">Posts, Seiten und Aktionen suchen…</span><span class="kbd">Ctrl+K</span></div></div>
+<span class="hstack small" style="gap: 6px; font-weight: 600"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true" style="color: #4cc2b0"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>Synchron</span>
+<button class="btn primary" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>Neuer Post</button>
+<span class="avatar">JW</span>
+</header>
+<div class="work">
+<nav class="act" aria-label="Bereiche">
+<button class="act-b on" type="button" aria-label="Bibliothek"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></button>
+<button class="act-b" type="button" aria-label="Kalender"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></button>
+<button class="act-b" type="button" aria-label="Analytics"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg></button>
+<button class="act-b" type="button" aria-label="Assets"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button>
+<span class="sp"></span>
+<button class="act-b" type="button" aria-label="Einstellungen"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></button>
+</nav>
+<aside class="side" aria-label="Kampagnen und Filter">
+<div class="panel-h"><span>Kampagnen</span><button class="btn ghost" type="button"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Ordner</button></div>
+<div style="padding: 0 10px 8px" class="stack">
+<div class="search" style="max-width: none; gap: 8px"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="q">Posts suchen…</span></div>
+<div class="chips" style="gap: 5px"><span class="chip on">Alle</span><span class="chip">Entwürfe</span><span class="chip">Zur Freigabe</span><span class="chip">Geplant</span><span class="chip">Live</span><span class="chip">Fehler</span></div>
+</div>
+<div class="stack" style="gap: 1px; padding: 4px 6px">
+<div class="tree-r on"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Alle Posts<span class="n">24</span></div>
+<div class="tree-r"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Winter-Drop 2026<span class="n">4</span></div>
+<div class="tree-r" style="padding-left: 30px"><span class="pd" style="background: #b8f03c"></span>Winter-Drop Teaser<span class="n">3</span></div>
+<div class="tree-r" style="padding-left: 30px"><span class="pd" style="background: #98a4b0"></span>Produkt-Close-up<span class="n">1</span></div>
+<div class="tree-r"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Behind the Scenes<span class="n">7</span></div>
+<div class="tree-r"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Tutorials<span class="n">5</span></div>
+<div class="tree-r"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Wochenrückblicke<span class="n">8</span></div>
+</div>
+<div class="sec-l">Kanäle</div>
+<div class="stack" style="gap: 8px; padding: 0 12px">
+<label class="hstack small"><span class="check on"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span><span class="plat"><span class="pd yt"></span>Nordlicht Studio</span></label>
+<label class="hstack small"><span class="check on"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span><span class="plat"><span class="pd tt"></span>@nordlicht.studio</span></label>
+<label class="hstack small"><span class="check on"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span><span class="plat"><span class="pd ig"></span>@nordlicht.studio</span></label>
+</div>
+</aside>
+
+<main class="main stack" style="gap: 16px; padding: 20px 22px">
+<div class="hstack" style="justify-content: space-between">
+<div class="hstack"><h1 class="h1">Alle Posts</h1><span class="muted">24</span></div>
+<div class="hstack"><div class="select" style="width: 170px"><span>Neueste zuerst</span><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></div><div class="seg"><span class="on" aria-label="Rasteransicht"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span><span aria-label="Listenansicht"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></span></div></div>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px">
+<div class="card pc" style="border-color: #b8f03c">
+<div class="thumb" style="height: 124px; background: #24331f"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg><span class="dur">0:42 · 9:16</span></div>
+<div class="bd"><div class="hstack" style="justify-content: space-between"><span style="font-weight: 600">Winter-Drop Teaser</span><span class="badge b-acc">Geplant</span></div>
+<div class="st"><span class="pd yt"></span>YouTube<span class="w">heute 18:00</span></div><div class="st"><span class="pd tt"></span>TikTok<span class="w">heute 18:00</span></div><div class="st"><span class="pd ig"></span>Instagram<span class="w">heute 18:00</span></div></div>
+</div>
+<div class="card pc">
+<div class="thumb" style="height: 124px; background: #352625"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg><span class="dur">1:12 · 9:16</span></div>
+<div class="bd"><div class="hstack" style="justify-content: space-between"><span style="font-weight: 600">Behind the Scenes #7</span><span class="badge b-bad">Fehler</span></div>
+<div class="st"><span class="pd yt"></span>YouTube<span class="w" style="color: #4cc2b0">live</span></div><div class="st"><span class="pd tt"></span>TikTok<span class="w" style="color: #4cc2b0">live</span></div><div class="st"><span class="pd ig"></span>Instagram<span class="w" style="color: #f0736a">Token abgelaufen</span></div></div>
+</div>
+<div class="card pc">
+<div class="thumb" style="height: 124px; background: #232c36"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg><span class="dur">0:58 · 9:16</span></div>
+<div class="bd"><div class="hstack" style="justify-content: space-between"><span style="font-weight: 600">Tutorial: Setup in 60 s</span><span class="badge b-warn">Freigabe</span></div>
+<div class="st"><span class="pd yt"></span>YouTube<span class="w">Mo 12:00</span></div><div class="st"><span class="pd tt"></span>TikTok<span class="w">Mo 12:00</span></div><div class="st muted"><span class="pd" style="background: #2b333c"></span>Instagram<span class="w">aus</span></div></div>
+</div>
+<div class="card pc">
+<div class="thumb" style="height: 124px; background: #2e2536"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg><span class="dur">12:40 · 16:9</span></div>
+<div class="bd"><div class="hstack" style="justify-content: space-between"><span style="font-weight: 600">Q&amp;A mit dem Team</span><span class="badge b-ok">Live</span></div>
+<div class="st"><span class="pd yt"></span>YouTube<span class="w" style="color: #4cc2b0">18,2 Tsd. Aufrufe</span></div><div class="st muted"><span class="pd" style="background: #2b333c"></span>TikTok<span class="w">aus</span></div><div class="st muted"><span class="pd" style="background: #2b333c"></span>Instagram<span class="w">aus</span></div></div>
+</div>
+<div class="card pc">
+<div class="thumb" style="height: 124px; background: #36301f"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg><span class="dur">0:15 · 9:16</span></div>
+<div class="bd"><div class="hstack" style="justify-content: space-between"><span style="font-weight: 600">Produkt-Close-up</span><span class="badge b-mut">Entwurf</span></div>
+<div class="st muted"><span class="pd" style="background: #2b333c"></span>YouTube<span class="w">aus</span></div><div class="st muted"><span class="pd" style="background: #2b333c"></span>TikTok<span class="w">aus</span></div><div class="st"><span class="pd ig"></span>Instagram<span class="w">Story</span></div></div>
+</div>
+<div class="card pc">
+<div class="thumb" style="height: 124px; background: #1f3134"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg><span class="dur">0:51 · 9:16</span></div>
+<div class="bd"><div class="hstack" style="justify-content: space-between"><span style="font-weight: 600">Behind the Scenes #6</span><span class="badge b-ok">Live</span></div>
+<div class="st"><span class="pd yt"></span>YouTube<span class="w" style="color: #4cc2b0">9,1 Tsd.</span></div><div class="st"><span class="pd tt"></span>TikTok<span class="w" style="color: #4cc2b0">41 Tsd.</span></div><div class="st"><span class="pd ig"></span>Instagram<span class="w" style="color: #4cc2b0">22 Tsd.</span></div></div>
+</div>
+<div class="card pc">
+<div class="thumb" style="height: 124px; background: #2a2d24"><svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg><span class="dur">1:30 · 9:16</span></div>
+<div class="bd"><div class="hstack" style="justify-content: space-between"><span style="font-weight: 600">Wochenrückblick KW 47</span><span class="badge b-ok">Live</span></div>
+<div class="st"><span class="pd yt"></span>YouTube<span class="w" style="color: #4cc2b0">6,4 Tsd.</span></div><div class="st muted"><span class="pd" style="background: #2b333c"></span>TikTok<span class="w">aus</span></div><div class="st"><span class="pd ig"></span>Instagram<span class="w" style="color: #4cc2b0">12 Tsd.</span></div></div>
+</div>
+<div class="card" style="border-style: dashed; border-color: #3b4651; background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; text-align: center; min-height: 228px">
+<svg class="i i-l" viewBox="0 0 24 24" aria-hidden="true" style="color: #b8f03c"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+<span style="font-weight: 600">Video hierher ziehen</span>
+<span class="help">MP4 oder MOV · legt direkt einen Entwurf an</span>
+</div>
+</div>
+</main>
+
+<aside class="dock" style="width: 300px" aria-label="Uploads und nächste Termine">
+<div class="panel-h" style="border-bottom: 1px solid #2b333c"><div class="tabs"><span class="tab on">Uploads</span><span class="tab">Aktivität</span></div></div>
+<div class="stack" style="gap: 0">
+<div class="stack" style="gap: 6px; padding: 12px 14px; border-bottom: 1px solid #2b333c"><div class="hstack small"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4"/></svg><span class="mono" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">q4-recap_final.mov</span><span class="mono muted" style="margin-left: auto">64 %</span></div><div class="progress"><span style="width: 64%"></span></div><span class="tiny muted">312 MB · 4,2 MB/s · noch 28 s · nach SeaweedFS</span></div>
+<div class="stack" style="gap: 6px; padding: 12px 14px; border-bottom: 1px solid #2b333c"><div class="hstack small"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4"/></svg><span class="mono">interview_raw.mp4</span><span class="muted small" style="margin-left: auto">wartet</span></div><div class="progress"><span style="width: 0%"></span></div></div>
+<div class="stack" style="gap: 6px; padding: 12px 14px; border-bottom: 1px solid #2b333c"><div class="hstack small"><svg class="i i-s" viewBox="0 0 24 24" aria-hidden="true" style="color: #4cc2b0"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span class="mono">winter-drop-teaser.mp4</span><span class="muted small" style="margin-left: auto">48 MB</span></div></div>
+</div>
+<div class="sec-l">Als Nächstes</div>
+<div class="stack" style="gap: 2px; padding: 0 8px">
+<div class="tree-r" style="height: auto; padding: 8px; align-items: flex-start"><span class="mono acc-t" style="width: 54px">18:00</span><span class="stack" style="gap: 3px"><span>Winter-Drop Teaser</span><span class="hstack" style="gap: 4px"><span class="pd yt"></span><span class="pd tt"></span><span class="pd ig"></span><span class="tiny muted">heute</span></span></span></div>
+<div class="tree-r" style="height: auto; padding: 8px; align-items: flex-start"><span class="mono muted" style="width: 54px">12:00</span><span class="stack" style="gap: 3px"><span>Tutorial: Setup in 60 s</span><span class="hstack" style="gap: 4px"><span class="pd yt"></span><span class="pd tt"></span><span class="tiny muted">Mo 30.11. · wartet auf Freigabe</span></span></span></div>
+<div class="tree-r" style="height: auto; padding: 8px; align-items: flex-start"><span class="mono muted" style="width: 54px">17:30</span><span class="stack" style="gap: 3px"><span>Wochenrückblick KW 48</span><span class="hstack" style="gap: 4px"><span class="pd yt"></span><span class="pd ig"></span><span class="tiny muted">Fr 04.12.</span></span></span></div>
+</div>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>
