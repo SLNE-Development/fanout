@@ -150,7 +150,7 @@ type AuditEntry = { id: number; at: string; actor: UserRef | null; action: strin
 |---|---|
 | `GET /api/admin/system` | → `{ version: string; db_bytes: number; media_bytes: number; asset_bytes: number; jobs: { queued: number; running: number; failed_24h: number } }` |
 | `GET /api/admin/jobs?status=` | → `Job[]` (newest first, max 200) |
-| `POST /api/admin/jobs/:id/retry` | → `Job` (failed jobs only) |
+| `POST /api/admin/jobs/:id/retry` | → `Job` (failed jobs only; publish jobs also need `post.publish` on their channel) |
 | `GET /api/admin/audit?before_id=&limit=` | → `AuditEntry[]` (newest first, default 100) |
 
 ## Studio

@@ -121,6 +121,18 @@ pub async fn jobs(State(state): State<AppState>, user: CurrentUser, Query(q): Qu
 
 pub async fn retry_job(State(state): State<AppState>, user: CurrentUser, Path(id): Path<Uuid>) -> AppResult<Json<Job>> {
     admin(&user, "audit.view")?;
+    // Re-running a publish job publishes content, so it also needs post.publish on that channel.
+    let channel: Option<(Option<Uuid>,)> = sqlx::query_as(
+        "select t.channel_id from jobs j left join post_targets t on t.id = j.target_id where j.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await?;
+    match channel {
+        None => return Err(AppError::NotFound),
+        Some((Some(channel),)) => user.grants.require_on("post.publish", channel)?,
+        Some((None,)) => {}
+    }
     let row: Option<(Option<Uuid>,)> = sqlx::query_as(
         "update jobs set status = 'queued', run_at = now(), attempts = 0, updated_at = now()
          where id = $1 and status = 'failed' returning target_id",

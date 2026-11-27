@@ -19,7 +19,8 @@
         "minWidth": 1100,
         "minHeight": 700,
         "center": true,
-        "dragDropEnabled": true
+        "dragDropEnabled": true,
+        "decorations": false
       }
     ],
     "security": {
@@ -28,7 +29,9 @@
       "assetProtocol": {
         "enable": true,
         "scope": {
-          "allow": ["$APPCACHE/media/**"],
+          "allow": [
+            "$APPCACHE/media/**"
+          ],
           "requireLiteralLeadingDot": false
         }
       }

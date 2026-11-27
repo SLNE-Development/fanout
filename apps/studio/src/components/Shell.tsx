@@ -1,3 +1,4 @@
+import { WindowControls } from './WindowControls';
 import { Button } from '@fanout/ui/components/button';
 import { BrandMark, Kbd } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
@@ -50,15 +51,17 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
   const canCreate = canAnywhere(me, 'post.create');
 
   return (
-    <header className="flex min-w-0 items-center gap-2.5 border-b border-line bg-surface px-2.5">
+    <header className="flex min-w-0 items-center gap-2.5 border-b border-line bg-surface pr-0 pl-2.5" data-tauri-drag-region>
       <BrandMark size={24} />
-      <span className="font-brand text-[15px] font-bold whitespace-nowrap">Fanout Studio</span>
+      <span className="font-brand text-[15px] font-bold whitespace-nowrap" data-tauri-drag-region>
+        Fanout Studio
+      </span>
       <span className="flex min-w-0 items-center gap-1.5 text-xs" title={`${online ? 'Verbunden mit' : 'Keine Verbindung zu'} ${hubUrl}`}>
         <span aria-hidden="true" className={cn('size-[7px] shrink-0 rounded-full', online ? 'bg-success' : 'bg-danger')} />
         <span className="truncate font-mono text-muted">{hubHost(hubUrl)}</span>
         <span className="sr-only">{online ? 'verbunden' : 'nicht erreichbar'}</span>
       </span>
-      <div className="flex min-w-0 flex-1 justify-center">
+      <div className="flex min-w-0 flex-1 justify-center" data-tauri-drag-region>
         <button
           type="button"
           onClick={onSearch}
@@ -107,6 +110,7 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
           { label: 'Abmelden', icon: <LogOut />, danger: true, onSelect: () => void logout() },
         ]}
       />
+      <WindowControls />
     </header>
   );
 }

@@ -1,3 +1,4 @@
+import { WindowControls } from '../components/WindowControls';
 import { Button } from '@fanout/ui/components/button';
 import { Checkbox } from '@fanout/ui/components/checkbox';
 import { Input, Label } from '@fanout/ui/components/input';
@@ -126,10 +127,12 @@ export function Login({ onLoggedIn }: { onLoggedIn: (hubUrl: string, me: Me) => 
 
   return (
     <div className="grid h-screen grid-rows-[40px_minmax(0,1fr)] bg-canvas text-text">
-      <header className="flex items-center gap-2.5 border-b border-line bg-surface px-2.5">
+      <header className="flex items-center gap-2.5 border-b border-line bg-surface pr-0 pl-2.5" data-tauri-drag-region>
         <BrandMark size={24} />
-        <span className="font-brand text-[15px] font-bold">Fanout Studio</span>
-        <span className="flex-1" />
+        <span className="font-brand text-[15px] font-bold" data-tauri-drag-region>
+          Fanout Studio
+        </span>
+        <span className="flex-1 self-stretch" data-tauri-drag-region />
         <Button
           variant="ghost"
           size="icon"
@@ -138,6 +141,7 @@ export function Login({ onLoggedIn }: { onLoggedIn: (hubUrl: string, me: Me) => 
         >
           {theme === 'dark' ? <Sun /> : <Moon />}
         </Button>
+        <WindowControls />
       </header>
       <main className="grid place-items-center overflow-y-auto px-5 py-10">
         <div className="grid w-full max-w-[760px] grid-cols-2 gap-7">

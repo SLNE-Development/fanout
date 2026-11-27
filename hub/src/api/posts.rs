@@ -241,10 +241,24 @@ pub struct Campaign {
 
 pub async fn campaigns(State(state): State<AppState>, user: CurrentUser) -> AppResult<Json<Vec<Campaign>>> {
     user.grants.require_anywhere("post.view")?;
-    let rows: Vec<Campaign> =
-        sqlx::query_as("select campaign as name, count(*) as count from posts where campaign is not null group by campaign order by campaign")
-            .fetch_all(&state.db)
-            .await?;
+    // Only count posts the caller can see: everything with global post.view, else posts with a visible channel.
+    let visible: Vec<Uuid> = sqlx::query_as::<_, (Uuid,)>("select id from channels")
+        .fetch_all(&state.db)
+        .await?
+        .into_iter()
+        .map(|(id,)| id)
+        .filter(|id| user.grants.has_on("post.view", *id))
+        .collect();
+    let rows: Vec<Campaign> = sqlx::query_as(
+        "select campaign as name, count(*) as count from posts p
+         where campaign is not null
+           and ($1 or exists (select 1 from post_targets t where t.post_id = p.id and t.channel_id = any($2)))
+         group by campaign order by campaign",
+    )
+    .bind(user.grants.has("post.view"))
+    .bind(&visible)
+    .fetch_all(&state.db)
+    .await?;
     Ok(Json(rows))
 }
 

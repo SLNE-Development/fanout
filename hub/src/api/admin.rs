@@ -551,15 +551,22 @@ pub async fn create_assignment(
 
 pub async fn delete_assignment(State(state): State<AppState>, user: CurrentUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {
     admin(&user, "user.manage")?;
-    let row: Option<(Uuid, String, Option<Uuid>)> = sqlx::query_as(
-        "select r.id, r.key, ra.channel_id from role_assignments ra join roles r on r.id = ra.role_id where ra.id = $1",
+    let row: Option<(Uuid, String, Option<Uuid>, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+        "select r.id, r.key, ra.channel_id, ra.user_id, ra.group_id
+         from role_assignments ra join roles r on r.id = ra.role_id where ra.id = $1",
     )
     .bind(id)
     .fetch_optional(&state.db)
     .await?;
-    let (role_id, role_key, channel) = row.ok_or(AppError::NotFound)?;
-    // Taking a role away needs the same rights as handing it out.
+    let (role_id, role_key, channel, subject_user, subject_group) = row.ok_or(AppError::NotFound)?;
+    // Taking a role away needs the same rights as handing it out, and the caller must be able to manage the holder.
     require_grantable(&state, &user, role_id, channel).await?;
+    if let Some(target) = subject_user {
+        require_manageable_user(&state, &user, target).await?;
+    }
+    if let Some(group) = subject_group {
+        require_manageable_group(&state, &user, group).await?;
+    }
     // Never remove the last active global admin – that would lock everyone out of the admin UI.
     let mut tx = state.db.begin().await?;
     let admins = lock_admins(&mut tx).await?;
@@ -725,6 +732,23 @@ pub async fn delete_role(State(state): State<AppState>, user: CurrentUser, Path(
         sqlx::query_as("select key, is_builtin from roles where id = $1").bind(id).fetch_one(&state.db).await?;
     if builtin {
         return Err(AppError::Conflict("Eingebaute Rollen können nicht gelöscht werden".into()));
+    }
+    // Deleting a role strips it from everyone holding it: only allowed for roles the caller could hand out
+    // globally, and not for a role the caller holds themself (unless global admin).
+    let (_, perms) = crate::rbac::role_permissions(&state.db, id).await?;
+    require_held(&user, &perms.into_iter().collect::<Vec<_>>())?;
+    if !user.grants.global_admin {
+        let (holds,): (bool,) = sqlx::query_as(
+            "select exists (select 1 from role_assignments ra where ra.role_id = $1
+                 and (ra.user_id = $2 or ra.group_id in (select group_id from group_members where user_id = $2)))",
+        )
+        .bind(id)
+        .bind(user.id)
+        .fetch_one(&state.db)
+        .await?;
+        if holds {
+            return Err(AppError::Forbidden);
+        }
     }
     sqlx::query("delete from roles where id = $1").bind(id).execute(&state.db).await?;
     audit::record(&state.db, Some(user.id), "role.delete", Some(key), json!({})).await;

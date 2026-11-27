@@ -727,3 +727,75 @@ async fn hard_double_retry_queues_one_job(pool: PgPool) {
     let (jobs,): (i64,) = sqlx::query_as("select count(*) from jobs where kind = 'publish'").fetch_one(&state.db).await.unwrap();
     assert_eq!(jobs, 1);
 }
+
+// ---------- follow-up review: deletions, job retries and campaign counts respect scope ----------
+
+#[sqlx::test(migrations = "./migrations")]
+async fn review_scope_checks(pool: PgPool) {
+    let (app, state) = setup(pool).await;
+    let admin = login(&app, ADMIN_EMAIL, ADMIN_PASSWORD).await;
+
+    // A user manager may not strip the admin of their role.
+    let (status, role) = call(
+        &app,
+        Method::POST,
+        "/api/admin/roles",
+        Some(&admin),
+        Some(json!({ "key": "user-manager", "name": "User-Manager", "permissions": ["admin.access", "user.manage", "post.view"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{role}");
+    let manager = create_user(&app, &admin, "um@fanout.test", "user-manager").await;
+    let (_, users) = call(&app, Method::GET, "/api/admin/users", Some(&admin), None).await;
+    let admin_assignment = users
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|u| u["email"] == ADMIN_EMAIL)
+        .unwrap()["assignments"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (status, _) = call(&app, Method::DELETE, &format!("/api/admin/assignments/{admin_assignment}"), Some(&manager), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Campaign counts only include visible posts.
+    let tiktok = insert_channel(&state, "tiktok").await;
+    let youtube = insert_channel(&state, "youtube").await;
+    call(&app, Method::POST, "/api/posts", Some(&admin), Some(json!({ "title": "A", "description": "", "campaign": "Geheim", "targets": [{ "channel_id": youtube }] }))).await;
+    let scoped = create_user(&app, &admin, "scoped@fanout.test", "analyst").await;
+    let (_, me) = call(&app, Method::GET, "/api/me", Some(&scoped), None).await;
+    sqlx::query("delete from role_assignments where user_id = $1::uuid").bind(me["id"].as_str().unwrap()).execute(&state.db).await.unwrap();
+    sqlx::query("insert into role_assignments (role_id, user_id, channel_id) select id, $1::uuid, $2 from roles where key = 'viewer'")
+        .bind(me["id"].as_str().unwrap())
+        .bind(tiktok)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    let (status, campaigns) = call(&app, Method::GET, "/api/posts/campaigns", Some(&scoped), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(campaigns, json!([]));
+
+    // Retrying a failed publish job needs post.publish on its channel, audit.view alone is not enough.
+    let (_, post) = call(&app, Method::POST, "/api/posts", Some(&admin), Some(json!({ "title": "B", "description": "", "targets": [{ "channel_id": tiktok }] }))).await;
+    let target = post["targets"][0]["id"].as_str().unwrap();
+    let (job,): (Uuid,) = sqlx::query_as("insert into jobs (kind, status, post_id, target_id) values ('publish', 'failed', $1::uuid, $2::uuid) returning id")
+        .bind(post["id"].as_str().unwrap())
+        .bind(target)
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    call(
+        &app,
+        Method::POST,
+        "/api/admin/roles",
+        Some(&admin),
+        Some(json!({ "key": "auditor", "name": "Auditor", "permissions": ["admin.access", "audit.view"] })),
+    )
+    .await;
+    let auditor = create_user(&app, &admin, "audit@fanout.test", "auditor").await;
+    let (status, _) = call(&app, Method::POST, &format!("/api/admin/jobs/{job}/retry"), Some(&auditor), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(&app, Method::POST, &format!("/api/admin/jobs/{job}/retry"), Some(&admin), None).await;
+    assert_eq!(status, StatusCode::OK);
+}
