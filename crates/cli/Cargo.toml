@@ -1,0 +1,39 @@
+[package]
+name = "fanout-cli"
+description = "fanout – command line for the Fanout Hub, local media tools and a local MCP server for Claude"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lib]
+name = "fanout_cli"
+
+[[bin]]
+name = "fanout"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.23.1"
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+clap = { version = "4.5", features = ["derive", "env", "wrap_help"] }
+fanout-connect = { path = "../connect" }
+fanout-localai = { path = "../localai" }
+fanout-media = { path = "../media" }
+fanout-synth = { path = "../synth", features = ["schema"] }
+fanout-transcribe = { path = "../transcribe" }
+futures-util = "0.3.34"
+getrandom = "0.3.4"
+keyring = { version = "3.6.3", features = ["apple-native", "windows-native", "linux-native-sync-persistent", "crypto-rust"] }
+open = "5.4.5"
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "stream", "rustls", "form", "query"] }
+rmcp = { version = "3.12.0", default-features = false, features = ["server", "transport-io"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.2"
+tokio = { version = "1.54.1", features = ["full"] }
+tokio-util = { version = "0.7.20", features = ["io"] }
+url = "2.5.9"
+
+[dev-dependencies]
+axum = "0.8.9"
+tempfile = "3.27.0"
