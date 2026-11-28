@@ -276,6 +276,9 @@ pub struct Overlay {
     pub text: Option<TextStyle>,
     #[serde(default)]
     pub fade_ms: u64,
+    /// Slow zoom and pan across a still image (B-roll/video overlays with an image source only).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ken_burns: bool,
 }
 
 fn full_rect() -> Rect {
@@ -1232,6 +1235,7 @@ mod tests {
             opacity: 2.0,
             text: None,
             fade_ms: 0,
+            ken_burns: false,
         });
         p.audio_fx.loudness_lufs = Some(3.0);
         let got = codes(&p);
@@ -1278,6 +1282,7 @@ mod tests {
             opacity: 1.0,
             text: None,
             fade_ms: 0,
+            ken_burns: false,
         });
         p.audio.push(AudioTrack {
             id: String::new(),
@@ -1338,6 +1343,7 @@ mod tests {
             opacity: 1.0,
             text,
             fade_ms,
+            ken_burns: false,
         }
     }
 

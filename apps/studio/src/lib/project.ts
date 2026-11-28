@@ -76,6 +76,8 @@ export type Overlay = {
   opacity?: number; // default 1
   text?: TextStyle | null;
   fade_ms?: number;
+  /** Slow zoom and pan across a still image (broll/video overlays with an image source). */
+  ken_burns?: boolean;
 };
 
 export type AudioRole = 'music' | 'voice' | 'sfx';

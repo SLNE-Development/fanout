@@ -139,7 +139,7 @@ Pipeline: validate → probe all sources → (two-pass presets) measure the fina
 (stage `measure`, first 20 % of progress) → encode with `linear=true` normalisation to
 `audio_fx.loudness_lufs` (default −14 LUFS, `null` = off). The graph covers trim + speed (`setpts`/`atempo`),
 cuts (`concat`) and crossfades (`xfade` + `acrossfade`), reframe crop (per-frame interpolated `crop`
-expressions), zoom (`zoompan` on a 2× upscaled frame), overlays (image fit, video/B-roll cover, text via
+expressions), zoom (`zoompan` on a 2× upscaled frame), overlays (image fit, video/B-roll cover with an optional Ken Burns move for still images (`ken_burns`), text via
 `drawtext` from a text file – no escaping issues) with time windows and fades, ASS burn-in (`subtitles`),
 watermark, music/SFX tracks with gain and fades, ducking (`sidechaincompress` keyed by clip audio + `voice`
 tracks), `afftdn` denoise and a light dereverb approximation (high-pass + downward expander).
