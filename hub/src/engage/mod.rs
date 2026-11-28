@@ -4,6 +4,7 @@
 
 pub mod abtest;
 pub mod comments;
+pub mod quota;
 pub mod trends;
 
 pub use abtest::{ab_test_failed, ab_test_job};
@@ -153,6 +154,7 @@ pub async fn first_comment_job(state: &AppState, target_id: Option<Uuid>) -> Job
 /// Housekeeping for the data of this module (called by the daily cleanup job).
 pub async fn cleanup(state: &AppState) -> AppResult<()> {
     sqlx::query("delete from trend_videos where run_at < now() - interval '30 days'").execute(&state.db).await?;
+    sqlx::query("delete from quota_log where at < now() - interval '7 days'").execute(&state.db).await?;
     sqlx::query("delete from trend_terms where run_at < now() - interval '60 days'").execute(&state.db).await?;
     // The inbox keeps comments for half a year; done ones go after 90 days.
     sqlx::query(

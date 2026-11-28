@@ -8,12 +8,18 @@
 use chrono::{Duration, Utc};
 use uuid::Uuid;
 
-use super::JobResult;
+use super::{JobResult, quota};
 use crate::error::AppError;
 use crate::platforms::{self, ChannelAuth, PResult, Platform, RemoteComment};
 use crate::state::AppState;
 
 const SYNC_EVERY_MINUTES: i64 = 60;
+/// Manual "sync now" per channel at most this often.
+pub const MANUAL_SYNC_EVERY_MINUTES: i64 = 15;
+/// Rolling budgets recorded in quota_log: YouTube list pages (1 unit each) per channel and day, Instagram
+/// comment reads per account and hour (Meta allows ~200 calls/hour per account in total).
+pub const YOUTUBE_UNITS_PER_DAY: i64 = 100;
+pub const INSTAGRAM_CALLS_PER_HOUR: i64 = 60;
 const YOUTUBE_PAGES: usize = 3;
 const INSTAGRAM_MEDIA: i64 = 25;
 const INSTAGRAM_DAYS: i64 = 60;
@@ -51,6 +57,9 @@ async fn sync_channel(state: &AppState, channel_id: Uuid, platform: &str, scopes
         Platform::YouTube => {
             let mut page: Option<String> = None;
             for _ in 0..YOUTUBE_PAGES {
+                if !quota::try_spend(state, "youtube_comments", Some(channel_id), 1, YOUTUBE_UNITS_PER_DAY, Duration::hours(24)).await? {
+                    break;
+                }
                 let (list, next) = platforms::youtube::comment_threads(state, &auth, page.as_deref()).await?;
                 let known = known_until(state, channel_id, &list).await?;
                 found.extend(list);
@@ -77,6 +86,9 @@ async fn sync_channel(state: &AppState, channel_id: Uuid, platform: &str, scopes
             .await
             .map_err(AppError::from)?;
             for (media_id,) in media {
+                if !quota::try_spend(state, "instagram_comments", Some(channel_id), 1, INSTAGRAM_CALLS_PER_HOUR, Duration::hours(1)).await? {
+                    break;
+                }
                 found.extend(platforms::instagram::comments(state, &auth, &media_id).await?);
             }
         }

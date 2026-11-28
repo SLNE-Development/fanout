@@ -264,6 +264,15 @@ pub async fn create(State(state): State<AppState>, user: CurrentUser, Json(input
         return Err(AppError::Validation("Höchstens 60 Tage im Voraus planen".into()));
     }
     let ends = start + Duration::hours(input.duration_hours.into());
+    // All planned/running tests together must fit the daily A/B budget at their rotation.
+    let active: Vec<(i32,)> = sqlx::query_as("select rotation_minutes from ab_tests where status in ('planned', 'running')").fetch_all(&state.db).await?;
+    let planned: i64 = active.iter().map(|(r,)| abtest::daily_units(*r)).sum::<i64>() + abtest::daily_units(input.rotation_minutes);
+    if planned > abtest::UNITS_PER_DAY {
+        return Err(AppError::Conflict(format!(
+            "Zu viele Tests gleichzeitig: zusammen bräuchten sie rund {planned} YouTube-Einheiten am Tag (erlaubt sind {}) – seltener wechseln oder einen Test beenden",
+            abtest::UNITS_PER_DAY
+        )));
+    }
 
     let mut tx = state.db.begin().await?;
     let (id,): (Uuid,) = sqlx::query_as(

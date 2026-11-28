@@ -816,3 +816,79 @@ async fn compare_and_retention(pool: PgPool) {
     let (status, _) = call(&app, Method::GET, &format!("/api/analytics/targets/{tt_target}/retention"), Some(&admin), None).await;
     assert_eq!(status, StatusCode::CONFLICT);
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn quota_budgets_hold_across_runs_edits_and_manual_syncs(pool: PgPool) {
+    let server = MockServer::start().await;
+    let (app, state, admin) = setup(pool, &server).await;
+    let (yt, _) = insert_channel(&state, "youtube", &[]).await;
+    Mock::given(method("GET"))
+        .and(path("/youtube/v3/videos"))
+        .and(query_param("chart", "mostPopular"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "items": [] })))
+        .mount(&server)
+        .await;
+    // Over the whole test exactly one keyword search may happen.
+    Mock::given(method("GET"))
+        .and(path("/youtube/v3/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "items": [] })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Editing the keywords does not make a watchlist due again the same day.
+    let (_, w) = call(&app, Method::POST, "/api/trends/watchlists", Some(&admin), Some(json!({ "name": "A", "keywords": ["eins"] }))).await;
+    fanout_hub::engage::trends::sync(&state).await.unwrap();
+    let wid = w["id"].as_str().unwrap();
+    let (_, edited) = call(&app, Method::PATCH, &format!("/api/trends/watchlists/{wid}"), Some(&admin), Some(json!({ "keywords": ["zwei"] }))).await;
+    assert!(edited["last_search_at"].is_string(), "{edited}");
+    fanout_hub::engage::trends::sync(&state).await.unwrap();
+
+    // The daily search budget counts every search of the last 24 h, from any run: a new watchlist waits.
+    sqlx::query("insert into quota_log (kind, units, at) values ('youtube_search', 808, now() - interval '3 hours')").execute(&state.db).await.unwrap();
+    call(&app, Method::POST, "/api/trends/watchlists", Some(&admin), Some(json!({ "name": "B", "keywords": ["drei", "vier"] }))).await;
+    fanout_hub::engage::trends::sync(&state).await.unwrap();
+    let (searched,): (i64,) = sqlx::query_as("select coalesce(sum(units), 0)::bigint from quota_log where kind = 'youtube_search'").fetch_one(&state.db).await.unwrap();
+    assert_eq!(searched, 808 + 101);
+
+    // Manual syncs are throttled.
+    let (status, _) = call(&app, Method::POST, "/api/trends/sync", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let (status, body) = call(&app, Method::POST, "/api/trends/sync", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let (status, _) = call(&app, Method::POST, "/api/comments/sync", Some(&admin), Some(json!({ "channel_id": yt }))).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let (status, _) = call(&app, Method::POST, "/api/comments/sync", Some(&admin), Some(json!({ "channel_id": yt }))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (queued,): (i64,) = sqlx::query_as("select count(*) from jobs where kind = 'comment_sync' and ref_id = $1").bind(yt).fetch_one(&state.db).await.unwrap();
+    assert_eq!(queued, 1);
+
+    // A/B tests: together they must fit the daily budget (60-min rotation ≈ 2,424 units/day).
+    let me = admin_id(&state).await;
+    let (_, t1) = published_target(&state, me, yt, "vid-q1").await;
+    let (_, t2) = published_target(&state, me, yt, "vid-q2").await;
+    let test = |target: Uuid, rotation: i32| {
+        json!({ "target_id": target, "variants": [{ "title": "A" }, { "title": "B" }], "rotation_minutes": rotation, "duration_hours": 48 })
+    };
+    let (status, first) = call(&app, Method::POST, "/api/ab-tests", Some(&admin), Some(test(t1, 60))).await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    let (status, body) = call(&app, Method::POST, "/api/ab-tests", Some(&admin), Some(test(t2, 60))).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let (status, _) = call(&app, Method::POST, "/api/ab-tests", Some(&admin), Some(test(t2, 360))).await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // With the rolling budget used up, a due switch waits instead of calling YouTube.
+    sqlx::query("insert into quota_log (kind, units) values ('youtube_abtest', 3000)").execute(&state.db).await.unwrap();
+    // (Only the A/B jobs should run here – not the manual comment and trend syncs queued above.)
+    sqlx::query("delete from jobs where kind <> 'ab_test'").execute(&state.db).await.unwrap();
+    let before = server.received_requests().await.unwrap().len();
+    step(&state, &["ab_test"]).await;
+    assert_eq!(server.received_requests().await.unwrap().len(), before);
+    let (_, t) = call(&app, Method::GET, &format!("/api/ab-tests/{}", first["id"].as_str().unwrap()), Some(&admin), None).await;
+    assert_eq!(t["status"], "planned");
+    let (queued,): (i64,) = sqlx::query_as("select count(*) from jobs where kind = 'ab_test' and status = 'queued' and run_at > now() + interval '30 minutes'")
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    assert_eq!(queued, 2);
+}

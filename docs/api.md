@@ -368,7 +368,11 @@ type Comment = {
 | `DELETE /api/comments/:id` | → `204` – Instagram only. YouTube only lets a channel delete its **own** comments, so other people's comments can only be hidden (`409`) |
 | `POST /api/comments/:id/done` | `{ done?: boolean }` (default true) → `Comment` |
 | `POST /api/comments/sentiment` | `{ labels: { id: string; sentiment: Sentiment \| null }[] }` (≤ 500) → `{ updated: number }` – bulk labels computed by the Studio's **local** AI (no cloud AI); comments the caller may not moderate are skipped |
-| `POST /api/comments/sync` | `{ channel_id?: string }` → `202` – queues an immediate sync (one job per channel) |
+| `POST /api/comments/sync` | `{ channel_id?: string }` → `202` – queues an immediate sync (one job per channel). At most once per channel and 15 minutes (`409` for a single requested channel; throttled channels are skipped otherwise) |
+
+Read budgets (rolling, recorded in `quota_log`, so they hold across runs, restarts and manual syncs): YouTube at most
+100 list pages (= units) per channel and 24 h, Instagram at most 60 comment reads per account and hour. When a
+budget is used up the sync stops for that channel and continues in a later run.
 
 Instagram calls without the permission answer `502 platform` with "Dem Kanal fehlt die Berechtigung
 „instagram_manage_comments“ …".
@@ -385,6 +389,10 @@ Limits – please show them in the UI: the public view counter lags and is round
 different times of day and on an ageing video (round robin only evens this out over many rotations); views per
 hour ignore click-through rate and watch time, which YouTube's own test weighs. Each switch costs about 101 quota
 units (`videos.list` + `videos.update` + `thumbnails.set`) – a 7-day test with 3-hour rotation ≈ 5,700 units.
+All tests of the Hub share a rolling budget of 3,000 units per 24 h: creating a test is refused (`409`) when the
+planned/running tests together would need more per day at their rotation (60-min rotation ≈ 2,424 units/day), and
+a due switch without budget waits an hour (the current variant stays live longer). Starting and ending are budgeted
+the same way, except that the winner is always applied at the end.
 
 ```ts
 type AbTest = {
@@ -410,7 +418,9 @@ type AbTest = {
 The job `trend_sync` runs every 6 h with the token of a connected YouTube channel: the "most popular" chart
 (`videos.list chart=mostPopular`, 1 unit) for every region/category of the watchlists plus `DE` (max. 5), and once
 a day per watchlist a search for each keyword (`search.list` order=viewCount, last 7 days, 100 units + 1 for the
-numbers). At most 10 keywords are searched per day (≈ 1,010 units). Each run stores the sampled videos and their
+numbers). At most 10 keywords are searched per rolling 24 h for the whole Hub (≈ 1,010 units, recorded in
+`quota_log`, so the budget holds across runs, manual syncs and restarts); a watchlist is searched completely or waits
+for budget, and editing its keywords does not make it due again the same day. Each run stores the sampled videos and their
 terms (tags and #hashtags) weighted by views per hour since publishing. A term is **rising** when its weight in the
 latest run is ≥ 1.2 × its average of the 7 days before, when it is new since then, or – without history yet – when
 several videos use it. Data is kept 30 (videos) / 60 days (terms).
@@ -433,10 +443,10 @@ type Trends = {
 | Method & path | Body → Response |
 |---|---|
 | `GET /api/trends?scope=&watchlist_id=` | → `Trends` (`scope` e.g. `chart:DE:0` or `search:<watchlist id>:<keyword>`; default: all) |
-| `POST /api/trends/sync` | → `202` – moves the next `trend_sync` run to now |
+| `POST /api/trends/sync` | → `202` – moves the next `trend_sync` run to now; at most once per hour for the whole Hub (`409` otherwise). Searches stay within the daily budget |
 | `GET /api/trends/watchlists` | → `Watchlist[]` |
 | `POST /api/trends/watchlists` | `{ name, keywords?: string[] (≤ 10, ≤ 80 chars), region_code?: string (ISO 3166-1 alpha-2, default DE), category_id?: string \| null }` → `201 Watchlist` |
-| `PATCH /api/trends/watchlists/:id` | partial body → `Watchlist` (new keywords are searched in the next run) |
+| `PATCH /api/trends/watchlists/:id` | partial body → `Watchlist` (new keywords are searched at the next daily search of the list) |
 | `DELETE /api/trends/watchlists/:id` | → `204` (its trend data goes too) |
 
 ### Ideas – read `post.view`, create `post.create`, edit/delete: own ideas or `post.edit.any`

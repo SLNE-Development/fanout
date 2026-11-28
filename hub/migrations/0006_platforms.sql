@@ -159,6 +159,16 @@ create table ideas (
     updated_at  timestamptz not null default now()
 );
 
+-- Platform quota the Hub spends on its own and manual sync triggers, for rolling budgets (kept 7 days).
+create table quota_log (
+    id         bigint generated always as identity primary key,
+    at         timestamptz not null default now(),
+    kind       text not null,                     -- youtube_search, youtube_comments, instagram_comments, youtube_abtest, *_manual_sync
+    channel_id uuid references channels (id) on delete cascade,
+    units      integer not null
+);
+create index quota_log_kind_idx on quota_log (kind, at desc);
+
 -- Recurring jobs of this migration; each run plans its successor.
 insert into jobs (kind, run_at) values
     ('comment_sync', now() + interval '10 minutes'),

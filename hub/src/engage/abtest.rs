@@ -18,6 +18,25 @@ use crate::state::AppState;
 
 /// The best variant must lead the second by this share to count as a clear winner.
 pub const CLEAR_LEAD: f64 = 0.05;
+/// Quota of one switch: videos.list (1) + videos.update (50) + thumbnails.set (50).
+pub const SWITCH_UNITS: i64 = 101;
+/// Rolling 24 h budget for all A/B switches of the Hub (of the default 10,000 units per project and day).
+pub const UNITS_PER_DAY: i64 = 3000;
+pub const QUOTA_KIND: &str = "youtube_abtest";
+
+/// Quota a test spends per day at its rotation.
+pub fn daily_units(rotation_minutes: i32) -> i64 {
+    (24 * 60 / i64::from(rotation_minutes.max(1))).max(1) * SWITCH_UNITS
+}
+
+async fn spend(state: &AppState) -> AppResult<bool> {
+    super::quota::try_spend(state, QUOTA_KIND, None, SWITCH_UNITS, UNITS_PER_DAY, Duration::hours(24)).await
+}
+
+/// No budget left: try again in an hour (the current variant simply stays live longer).
+fn later(now: DateTime<Utc>, ends_at: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    Some((now + Duration::hours(1)).min(ends_at.max(now + Duration::minutes(5))))
+}
 
 #[derive(sqlx::FromRow)]
 struct TestRow {
@@ -141,12 +160,25 @@ pub async fn ab_test_job(state: &AppState, test_id: Option<Uuid>) -> JobResult {
             if now < t.start_at {
                 return Ok(Some(t.start_at));
             }
+            if !spend(state).await? {
+                if now >= t.ends_at {
+                    return Err(JobError::Fatal("Der Test konnte mangels YouTube-Kontingent nicht starten".into()));
+                }
+                return Ok(later(now, t.ends_at));
+            }
             let auth = platforms::channel_auth(state, t.channel_id).await?;
             apply(state, &auth, &t.video_id, &all[0]).await?;
             open_window(state, test_id, 0, views(state, &auth, &t.video_id).await?).await?;
             Ok(Some(next_at(now)))
         }
         "running" => {
+            // Ending is always allowed (the winner has to be applied); a rotation waits for budget.
+            if now < t.ends_at && !spend(state).await? {
+                return Ok(later(now, t.ends_at));
+            }
+            if now >= t.ends_at {
+                super::quota::record(state, QUOTA_KIND, None, SWITCH_UNITS).await?;
+            }
             let auth = platforms::channel_auth(state, t.channel_id).await?;
             let current = views(state, &auth, &t.video_id).await?;
             sqlx::query("update ab_test_windows set ended_at = now(), views_end = $2 where test_id = $1 and ended_at is null")

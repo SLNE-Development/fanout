@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use chrono::{DateTime, Duration, Utc};
 use uuid::Uuid;
 
-use super::JobResult;
+use super::{JobResult, quota};
 use crate::error::{AppError, AppResult};
 use crate::platforms::{self, youtube::TrendVideo};
 use crate::state::AppState;
@@ -18,6 +18,11 @@ const MAX_CHART_SCOPES: usize = 5;
 /// 10 × 101 units ≈ 1,000 of the default 10,000 daily units – uploads (≈ 1,600 each) keep enough room.
 pub const SEARCH_KEYWORDS_PER_DAY: usize = 10;
 const SEARCH_WINDOW_DAYS: i64 = 7;
+/// search.list (100) + videos.list for the numbers (1).
+pub const SEARCH_UNITS: i64 = 101;
+pub const SEARCH_QUOTA: &str = "youtube_search";
+/// Manual "sync now" of the trends: at most once per hour for the whole Hub.
+pub const MANUAL_SYNC_EVERY_MINUTES: i64 = 60;
 pub const DEFAULT_REGION: &str = "DE";
 
 pub fn chart_scope(region: &str, category: Option<&str>) -> String {
@@ -131,19 +136,24 @@ pub async fn sync(state: &AppState) -> platforms::PResult<()> {
         store_run(state, &chart_scope(&region, category.as_deref()), now, &videos).await?;
     }
 
-    let mut budget = SEARCH_KEYWORDS_PER_DAY;
+    // The search budget is a rolling 24 h window over everything recorded in quota_log – it holds across runs,
+    // restarts, manual syncs and watchlist edits.
+    let limit = SEARCH_KEYWORDS_PER_DAY as i64 * SEARCH_UNITS;
     for (id, keywords, region, _, last) in watchlists {
         if last.is_some_and(|l| now - l < Duration::hours(20)) || keywords.is_empty() {
             continue;
         }
-        if keywords.len() > budget {
+        // A watchlist is searched completely or not at all (it waits for budget in a later run).
+        if quota::used(state, SEARCH_QUOTA, None, Duration::hours(24)).await? + keywords.len() as i64 * SEARCH_UNITS > limit {
             break;
         }
         for keyword in &keywords {
+            if !quota::try_spend(state, SEARCH_QUOTA, None, SEARCH_UNITS, limit, Duration::hours(24)).await? {
+                return Ok(());
+            }
             let videos = platforms::youtube::search_recent(state, &auth, keyword, &region, now - Duration::days(SEARCH_WINDOW_DAYS)).await?;
             store_run(state, &search_scope(id, keyword), now, &videos).await?;
         }
-        budget -= keywords.len();
         sqlx::query("update trend_watchlists set last_search_at = $2 where id = $1")
             .bind(id)
             .bind(now)

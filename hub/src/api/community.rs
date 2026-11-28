@@ -4,7 +4,7 @@
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -12,6 +12,8 @@ use uuid::Uuid;
 use super::ChannelRef;
 use super::media::{MEDIA_COLUMNS, Media};
 use crate::audit;
+use crate::engage::comments::MANUAL_SYNC_EVERY_MINUTES;
+use crate::engage::quota;
 use crate::auth::CurrentUser;
 use crate::error::{AppError, AppResult};
 use crate::platforms::{self, Platform};
@@ -462,6 +464,13 @@ pub async fn sync(State(state): State<AppState>, user: CurrentUser, input: Optio
     // One job per channel (`ref_id`), so the recurring chain (without `ref_id`) is not duplicated;
     // a channel that already has a manual sync queued gets no second one.
     for ch in channels {
+        // At most one manual sync per channel and quarter hour (reads also count against the daily read budget).
+        if !quota::throttle(&state, "comment_manual_sync", Some(ch), Duration::minutes(MANUAL_SYNC_EVERY_MINUTES)).await? {
+            if requested.is_some() {
+                return Err(AppError::Conflict("Die Kommentare wurden gerade erst abgerufen – bitte in ein paar Minuten erneut versuchen".into()));
+            }
+            continue;
+        }
         sqlx::query(
             "insert into jobs (kind, ref_id, max_attempts) select 'comment_sync', $1, 1
              where not exists (select 1 from jobs where kind = 'comment_sync' and status = 'queued' and ref_id = $1)",

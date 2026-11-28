@@ -5,14 +5,15 @@ use std::collections::HashMap;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{UserRef, trimmed};
 use crate::auth::CurrentUser;
-use crate::engage::trends::{DEFAULT_REGION, SEARCH_KEYWORDS_PER_DAY};
+use crate::engage::quota;
+use crate::engage::trends::{DEFAULT_REGION, MANUAL_SYNC_EVERY_MINUTES, SEARCH_KEYWORDS_PER_DAY};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
@@ -114,8 +115,7 @@ pub async fn update_watchlist(
     let cat = input.category_id.map(category).transpose()?;
     let w: Option<Watchlist> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "update trend_watchlists set name = coalesce($2, name), keywords = coalesce($3, keywords), region_code = coalesce($4, region_code),
-                category_id = case when $5 then $6 else category_id end,
-                last_search_at = case when $3 is null then last_search_at end
+                category_id = case when $5 then $6 else category_id end
          where id = $1 returning {WATCHLIST_COLUMNS}"
     )))
     .bind(id)
@@ -143,6 +143,9 @@ pub async fn delete_watchlist(State(state): State<AppState>, user: CurrentUser, 
 /// Queues a trend sync right away (charts; keyword searches only where the daily search is due).
 pub async fn sync(State(state): State<AppState>, user: CurrentUser) -> AppResult<StatusCode> {
     user.grants.require_anywhere("trend.manage")?;
+    if !quota::throttle(&state, "trend_manual_sync", None, Duration::minutes(MANUAL_SYNC_EVERY_MINUTES)).await? {
+        return Err(AppError::Conflict("Die Trends wurden gerade erst aktualisiert – das geht höchstens einmal pro Stunde".into()));
+    }
     // The recurring job is moved forward instead of adding a second chain.
     sqlx::query("update jobs set run_at = now() where kind = 'trend_sync' and status = 'queued' and run_at > now()").execute(&state.db).await?;
     Ok(StatusCode::ACCEPTED)
