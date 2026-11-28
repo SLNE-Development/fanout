@@ -13,6 +13,7 @@ import { errorMessage, onUnauthenticated, session, type Me } from './lib/hub';
 import { queryClient } from './lib/query';
 import { RouterProvider, useRouter } from './lib/router';
 import { SessionProvider, type SessionValue } from './lib/session';
+import { useSignOut } from './lib/signOut';
 import { ToastProvider } from './lib/toast';
 import { UpdaterProvider } from './lib/updater';
 import { UploadsProvider } from './lib/uploads';
@@ -79,6 +80,7 @@ function Root() {
       setPhase({ kind: 'login' });
     }
   }, []);
+  const { signOut } = useSignOut(logout);
 
   if (phase.kind === 'loading') {
     return (
@@ -107,7 +109,7 @@ function Root() {
               <RefreshCw />
               Erneut versuchen
             </Button>
-            <Button variant="danger" onClick={() => void logout()}>
+            <Button variant="danger" onClick={() => void signOut()}>
               <LogOut />
               Abmelden
             </Button>
@@ -209,6 +211,6 @@ function Screen() {
     case 'assets':
       return <Assets />;
     case 'settings':
-      return <Settings section={route.section ?? 'account'} />;
+      return <Settings section={route.section ?? 'account'} create={route.create} />;
   }
 }
