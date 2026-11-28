@@ -323,6 +323,19 @@ export function Timeline({ zoom, setZoom }: { zoom: number; setZoom: (z: number)
           {(project.markers ?? []).map((m) => {
             const color = MARKER_COLOR[m.kind];
             const status = m.status ?? 'pending';
+            if (m.kind === 'beat' && !m.duration_ms) {
+              // Beat grid: thin ticks, downbeats (score 1) taller and bolder.
+              const down = (m.score ?? 0) >= 1;
+              return (
+                <div
+                  key={m.id}
+                  title={m.label ?? MARKER_LABEL.beat}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute"
+                  style={{ left: m.at_ms * px - (down ? 1 : 0.5), width: down ? 2 : 1, top: top('markers') + (down ? 2 : 8), height: ROW.markers - (down ? 4 : 12), background: color, opacity: down ? 0.9 : 0.45 }}
+                />
+              );
+            }
             return (
               <button
                 key={m.id}
