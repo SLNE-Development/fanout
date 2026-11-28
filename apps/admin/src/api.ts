@@ -77,15 +77,18 @@ export type Channel = ChannelRef & {
   status: ChannelStatus;
 };
 
-/** OAuth app of a platform. Client id and secret are write-only: the API never returns them. */
+/** OAuth app of a platform. Client id, secret and configuration id are write-only: the API never returns them. */
 export type PlatformApp = {
   platform: Platform;
   configured: boolean;
+  /** Whether a Facebook Login for Business configuration id is stored (Instagram only). */
+  has_config_id: boolean;
   redirect_uri: string;
   updated_at: string | null;
   updated_by: UserRef | null;
 };
-export type PlatformAppInput = { client_id: string; client_secret: string };
+/** `config_id` (Facebook Login for Business configuration) is required for Instagram and rejected for the other platforms. */
+export type PlatformAppInput = { client_id: string; client_secret: string; config_id?: string };
 
 export type JobKind = 'publish' | 'metrics_sync' | 'media_cleanup';
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed';

@@ -17,11 +17,13 @@ use crate::error::{AppError, AppResult};
 use crate::platforms::{self, Platform};
 use crate::state::AppState;
 
-/// One platform app as the admin UI sees it. Client id and secret are write-only and never returned.
+/// One platform app as the admin UI sees it. Client id, secret and configuration id are write-only and never returned.
 #[derive(Serialize)]
 pub struct PlatformInfo {
     platform: &'static str,
     configured: bool,
+    /// Whether a Facebook Login for Business configuration id is stored (only Instagram uses one).
+    has_config_id: bool,
     redirect_uri: String,
     updated_at: Option<DateTime<Utc>>,
     updated_by: Option<UserRef>,
@@ -29,8 +31,8 @@ pub struct PlatformInfo {
 
 pub async fn list_platforms(State(state): State<AppState>, user: CurrentUser) -> AppResult<Json<Vec<PlatformInfo>>> {
     user.require("admin.access")?;
-    let rows: Vec<(String, DateTime<Utc>, Option<Uuid>, Option<String>, Option<String>)> = sqlx::query_as(
-        "select a.platform, a.updated_at, u.id, u.name, u.email
+    let rows: Vec<(String, DateTime<Utc>, Option<Uuid>, Option<String>, Option<String>, bool)> = sqlx::query_as(
+        "select a.platform, a.updated_at, u.id, u.name, u.email, a.config_id_enc is not null
          from platform_apps a left join users u on u.id = a.updated_by",
     )
     .fetch_all(&state.db)
@@ -43,6 +45,7 @@ pub async fn list_platforms(State(state): State<AppState>, user: CurrentUser) ->
                 PlatformInfo {
                     platform: p.as_str(),
                     configured: row.is_some(),
+                    has_config_id: row.is_some_and(|r| r.5),
                     redirect_uri: state.cfg.redirect_uri(p.as_str()),
                     updated_at: row.map(|r| r.1),
                     updated_by: row.and_then(|r| {
@@ -58,6 +61,9 @@ pub async fn list_platforms(State(state): State<AppState>, user: CurrentUser) ->
 pub struct PlatformAppInput {
     client_id: String,
     client_secret: String,
+    /// Facebook Login for Business configuration id: required for Instagram, not accepted for other platforms.
+    #[serde(default)]
+    config_id: Option<String>,
 }
 
 /// Stores (or replaces) the OAuth app credentials of a platform, encrypted. Connected channels keep working.
@@ -78,17 +84,29 @@ pub async fn save_platform_app(
     let platform = Platform::parse(&platform)?;
     let client_id = trimmed(&input.client_id, "Client-ID", 512)?;
     let client_secret = trimmed(&input.client_secret, "Client-Secret", 512)?;
+    let config_id = input.config_id.as_deref().filter(|c| !c.trim().is_empty());
+    let config_id = match (platform, config_id) {
+        (Platform::Instagram, Some(c)) => Some(trimmed(c, "Konfigurations-ID", 512)?),
+        (Platform::Instagram, None) => {
+            return Err(AppError::Validation("Konfigurations-ID (Facebook Login for Business) darf nicht leer sein".into()));
+        }
+        (_, Some(_)) => return Err(AppError::Validation(format!("{} hat keine Konfigurations-ID", platform.label()))),
+        (_, None) => None,
+    };
     let id_enc = state.crypto.encrypt(&client_id)?;
     let secret_enc = state.crypto.encrypt(&client_secret)?;
+    let config_enc = config_id.as_deref().map(|c| state.crypto.encrypt(c)).transpose()?;
     sqlx::query(
-        "insert into platform_apps (platform, client_id_enc, client_secret_enc, updated_by, updated_at)
-         values ($1, $2, $3, $4, now())
+        "insert into platform_apps (platform, client_id_enc, client_secret_enc, config_id_enc, updated_by, updated_at)
+         values ($1, $2, $3, $4, $5, now())
          on conflict (platform) do update set client_id_enc = excluded.client_id_enc,
-             client_secret_enc = excluded.client_secret_enc, updated_by = excluded.updated_by, updated_at = now()",
+             client_secret_enc = excluded.client_secret_enc, config_id_enc = excluded.config_id_enc,
+             updated_by = excluded.updated_by, updated_at = now()",
     )
     .bind(platform.as_str())
     .bind(id_enc)
     .bind(secret_enc)
+    .bind(config_enc)
     .bind(user.id)
     .execute(&state.db)
     .await?;
@@ -247,12 +265,13 @@ pub async fn oauth_callback(
     Query(query): Query<CallbackQuery>,
 ) -> Redirect {
     match finish_oauth(&state, &platform, query).await {
-        Ok((platform, name)) => back_to_admin(&format!("connected={}&name={}", platform.as_str(), encode(&name))),
+        Ok((platform, names)) => back_to_admin(&format!("connected={}&name={}", platform.as_str(), encode(&names.join(", ")))),
         Err(message) => back_to_admin(&format!("error={}", encode(&message))),
     }
 }
 
-async fn finish_oauth(state: &AppState, platform: &str, query: CallbackQuery) -> Result<(Platform, String), String> {
+/// Exchanges the code and stores one channel per granted account (Instagram may grant several). Returns their names.
+async fn finish_oauth(state: &AppState, platform: &str, query: CallbackQuery) -> Result<(Platform, Vec<String>), String> {
     let platform = Platform::parse(platform).map_err(|_| "Unbekannte Plattform".to_owned())?;
     let token = query.state.ok_or("Antwort ohne state")?;
     let row: Option<(String, Uuid)> =
@@ -269,41 +288,45 @@ async fn finish_oauth(state: &AppState, platform: &str, query: CallbackQuery) ->
         return Err(format!("{} hat die Verbindung abgelehnt: {}", platform.label(), query.error_description.unwrap_or(err)));
     }
     let code = query.code.ok_or("Antwort ohne Code")?;
-    let (tokens, account) = platforms::exchange_code(state, platform, &code).await.map_err(|e| e.message)?;
+    let (tokens, accounts) = platforms::exchange_code(state, platform, &code).await.map_err(|e| e.message)?;
     let access = state.crypto.encrypt(&tokens.access_token).map_err(|e| e.to_string())?;
     let refresh = tokens.refresh_token.as_deref().map(|r| state.crypto.encrypt(r)).transpose().map_err(|e| e.to_string())?;
-    let (channel_id,): (Uuid,) = sqlx::query_as(
-        "insert into channels (platform, external_id, display_name, access_token, refresh_token, token_expires_at,
-                               refresh_expires_at, scopes, connected_by)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-         on conflict (platform, external_id) do update set
-             display_name = excluded.display_name, access_token = excluded.access_token,
-             refresh_token = coalesce(excluded.refresh_token, channels.refresh_token),
-             token_expires_at = excluded.token_expires_at, refresh_expires_at = excluded.refresh_expires_at,
-             scopes = excluded.scopes, connected_by = excluded.connected_by, connected_at = now(), disconnected_at = null
-         returning id",
-    )
-    .bind(platform.as_str())
-    .bind(&account.external_id)
-    .bind(&account.display_name)
-    .bind(access)
-    .bind(refresh)
-    .bind(tokens.expires_at)
-    .bind(tokens.refresh_expires_at)
-    .bind(&tokens.scopes)
-    .bind(user_id)
-    .fetch_one(&state.db)
-    .await
-    .map_err(|e| e.to_string())?;
-    audit::record(
-        &state.db,
-        Some(user_id),
-        "channel.connect",
-        Some(account.display_name.clone()),
-        json!({ "channel_id": channel_id, "platform": platform.as_str() }),
-    )
-    .await;
-    Ok((platform, account.display_name))
+    let mut names = Vec::new();
+    for account in accounts {
+        let (channel_id,): (Uuid,) = sqlx::query_as(
+            "insert into channels (platform, external_id, display_name, access_token, refresh_token, token_expires_at,
+                                   refresh_expires_at, scopes, connected_by)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             on conflict (platform, external_id) do update set
+                 display_name = excluded.display_name, access_token = excluded.access_token,
+                 refresh_token = coalesce(excluded.refresh_token, channels.refresh_token),
+                 token_expires_at = excluded.token_expires_at, refresh_expires_at = excluded.refresh_expires_at,
+                 scopes = excluded.scopes, connected_by = excluded.connected_by, connected_at = now(), disconnected_at = null
+             returning id",
+        )
+        .bind(platform.as_str())
+        .bind(&account.external_id)
+        .bind(&account.display_name)
+        .bind(&access)
+        .bind(&refresh)
+        .bind(tokens.expires_at)
+        .bind(tokens.refresh_expires_at)
+        .bind(&tokens.scopes)
+        .bind(user_id)
+        .fetch_one(&state.db)
+        .await
+        .map_err(|e| e.to_string())?;
+        audit::record(
+            &state.db,
+            Some(user_id),
+            "channel.connect",
+            Some(account.display_name.clone()),
+            json!({ "channel_id": channel_id, "platform": platform.as_str() }),
+        )
+        .await;
+        names.push(account.display_name);
+    }
+    Ok((platform, names))
 }
 
 pub async fn disconnect(State(state): State<AppState>, user: CurrentUser, Path(id): Path<Uuid>) -> AppResult<StatusCode> {

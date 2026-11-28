@@ -138,7 +138,7 @@ Für jede Plattform braucht der Hub eine eigene Entwickler-App. Als Redirect-URI
 |---|---|---|
 | YouTube | `{PUBLIC_BASE_URL}/oauth/youtube/callback` | Client-ID, Client-Secret |
 | TikTok | `{PUBLIC_BASE_URL}/oauth/tiktok/callback` | Client-Key, Client-Secret |
-| Instagram | `{PUBLIC_BASE_URL}/oauth/instagram/callback` | Instagram-App-ID, Instagram-App-Secret |
+| Instagram | `{PUBLIC_BASE_URL}/oauth/instagram/callback` | App-ID, App-Secret (Meta-App), Konfigurations-ID (Facebook Login for Business) |
 
 Die Zugangsdaten trägt ein Admin (Rechte `admin.access` + `channel.manage`) in der Admin-UI unter
 „Kanäle“ → „Plattform-Apps“ ein; dort steht auch die Redirect-URI zum Kopieren. Sie werden verschlüsselt
@@ -169,14 +169,28 @@ Verbunden werden Kanäle ebenfalls unter „Kanäle“.
 
 ### Instagram
 
-1. Voraussetzung ist ein **Instagram-Business- oder Creator-Konto** (kein privates Konto).
-2. Im Meta-Developer-Portal eine App anlegen und das Produkt **„Instagram API with Instagram Login“**
-   hinzufügen; Redirect-URI eintragen; Instagram-App-ID und -Secret (nicht die Facebook-App-ID) in der Admin-UI hinterlegen.
-3. Für fremde Konten braucht die App den **App Review** für die Berechtigung zum Veröffentlichen von
-   Inhalten (`instagram_business_content_publish`, dazu `instagram_business_basic` und
-   `instagram_business_manage_insights`) sowie eine
+Der Hub nutzt die **Instagram API mit Facebook Login for Business** („API-Einrichtung mit Unified Login“,
+Aufrufe auf `graph.facebook.com`). Die frühere Einrichtung „Instagram API with Instagram Login“ bietet Meta
+für neue Apps nicht mehr an.
+
+1. Voraussetzung ist ein **Instagram-Business- oder Creator-Konto** (kein privates Konto), das einem
+   Business-Portfolio (Meta Business Suite) zugeordnet ist.
+2. Im [Meta-Entwicklerportal](https://developers.facebook.com/apps) eine App anlegen und den Anwendungsfall
+   **Instagram** hinzufügen; dort **„API-Einrichtung mit Unified Login“** wählen.
+3. Unter Facebook Login for Business eine **Konfiguration aus der Vorlage** erstellen (Anmeldeoption „Allgemein“,
+   Tokentyp **System-User-Zugriffstoken**, Ablauf **„Nie“**, Assets: Instagram-Konten, Berechtigungen u. a.
+   `instagram_basic`, `instagram_content_publish`, `instagram_manage_comments`, `instagram_manage_messages`;
+   für Statistiken zusätzlich `instagram_manage_insights`, falls die Vorlage es anbietet).
+4. Die Redirect-URI `{PUBLIC_BASE_URL}/oauth/instagram/callback` als gültige OAuth-Redirect-URI eintragen.
+5. **App-ID** und **App-Secret** aus *App-Einstellungen → Allgemeines* sowie die **Konfigurations-ID** der
+   eben erstellten Konfiguration in der Admin-UI unter „Kanäle“ → „Plattform-Apps“ hinterlegen.
+6. Beim Verbinden wählt man im Facebook-Dialog die Instagram-Konten aus, die freigegeben werden; der Hub legt
+   für **jedes** freigegebene Konto einen eigenen Kanal an. Das System-User-Token läuft nicht ab und wird nie
+   erneuert; es wird ungültig, wenn die App im Business-Portfolio entfernt oder das Konto verschoben wird –
+   dann einfach neu verbinden.
+7. Für fremde Konten braucht die App den **App Review** für die genutzten Berechtigungen sowie eine
    Unternehmensverifizierung. Im Entwicklungsmodus funktionieren nur Konten mit Rolle in der App.
-4. Instagram holt die Videodatei selbst vom Hub ab – `PUBLIC_BASE_URL` muss also öffentlich per HTTPS
+8. Instagram holt die Videodatei selbst vom Hub ab – `PUBLIC_BASE_URL` muss also öffentlich per HTTPS
    mit gültigem Zertifikat erreichbar sein.
 
 ## Repo-Struktur

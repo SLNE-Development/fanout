@@ -1,4 +1,9 @@
-//! Instagram API with Instagram Login (graph.instagram.com): Reels/Stories publishing and insights.
+//! Instagram API with Facebook Login for Business ("API setup with Unified login", graph.facebook.com):
+//! Reels/Stories publishing and insights.
+//!
+//! The login configuration (`config_id`) issues a business integration system user access token (SUAT).
+//! It belongs to the client's business portfolio, covers every Instagram account shared with the app, does not
+//! expire with the expiry "never" chosen in the configuration, and has no refresh flow.
 
 use std::collections::HashMap;
 
@@ -6,16 +11,14 @@ use chrono::{DateTime, Duration, Utc};
 use serde_json::{Value, json};
 
 use super::{Account, ChannelAuth, Metrics, Outcome, PResult, Platform, PlatformError, PublishInput, TokenSet, caption};
-use super::{expires_in, opt_bool, opt_str, opt_strings};
+use super::{opt_bool, opt_str, opt_strings};
 use super::OAuthApp;
 use crate::state::AppState;
 
 const P: Platform = Platform::Instagram;
-const AUTH_URL: &str = "https://www.instagram.com/oauth/authorize";
-const SHORT_TOKEN_URL: &str = "https://api.instagram.com/oauth/access_token";
-const GRAPH: &str = "https://graph.instagram.com";
+const AUTH_URL: &str = "https://www.facebook.com/dialog/oauth";
+const GRAPH: &str = "https://graph.facebook.com";
 const VERSION: &str = "v27.0";
-pub const SCOPES: &str = "instagram_business_basic,instagram_business_content_publish,instagram_business_manage_insights";
 /// How long we wait for Instagram to process a container before giving up (containers expire after 24 h).
 const MAX_PROCESSING: i64 = 2;
 /// Meta asks to poll a container's status about once per minute.
@@ -33,42 +36,66 @@ fn get(state: &AppState, auth: &ChannelAuth, path: &str) -> reqwest::RequestBuil
     state.http.get(api(path)).bearer_auth(&auth.access_token)
 }
 
+/// Facebook Login for Business dialog. `config_id` replaces `scope`; configurations issuing system user
+/// tokens need `response_type=code` together with `override_default_response_type=true`.
 pub fn authorize_url(app: &OAuthApp, redirect_uri: &str, state: &str) -> String {
     let mut url = url::Url::parse(AUTH_URL).expect("static url");
     url.query_pairs_mut()
         .append_pair("client_id", &app.client_id)
+        .append_pair("config_id", app.config_id.as_deref().unwrap_or_default())
         .append_pair("redirect_uri", redirect_uri)
         .append_pair("response_type", "code")
-        .append_pair("scope", SCOPES)
+        .append_pair("override_default_response_type", "true")
         .append_pair("state", state);
     url.to_string()
 }
 
-fn long_lived(v: &Value, scopes: Vec<String>) -> PResult<TokenSet> {
+/// The token from the code exchange. A SUAT from a "never" configuration carries no (or a zero) `expires_in`;
+/// should a configuration set an expiry, it is stored so the channel shows up as expired – there is no refresh.
+fn token_set(v: &Value, scopes: Vec<String>) -> PResult<TokenSet> {
     let access_token = v["access_token"].as_str().ok_or_else(|| PlatformError::fatal("Instagram: kein access_token"))?.to_owned();
-    Ok(TokenSet {
-        access_token,
-        refresh_token: None,
-        expires_at: expires_in(v, "expires_in").or_else(|| Some(Utc::now() + Duration::days(60))),
-        refresh_expires_at: None,
-        scopes,
-    })
+    let expires_at = v["expires_in"].as_i64().filter(|s| *s > 0).map(|s| Utc::now() + Duration::seconds(s));
+    Ok(TokenSet { access_token, refresh_token: None, expires_at, refresh_expires_at: None, scopes })
 }
 
-fn default_scopes() -> Vec<String> {
-    SCOPES.split(',').map(str::to_owned).collect()
+/// Instagram accounts the token may act for: `data[].id` is the Instagram professional account id
+/// used by the publishing endpoints. `/me` itself is the business integration system user.
+fn accounts(v: &Value) -> Vec<Account> {
+    v["data"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|acc| {
+                    let id = acc["id"].as_str().map(str::to_owned).or_else(|| acc["id"].as_i64().map(|i| i.to_string()))?;
+                    let display_name = acc["username"].as_str().map(|u| format!("@{u}")).unwrap_or_else(|| format!("Instagram {id}"));
+                    Some(Account { external_id: id, display_name })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
-pub async fn exchange(http: &reqwest::Client, app: &OAuthApp, redirect: &str, code: &str) -> PResult<(TokenSet, Account)> {
-    // Instagram appends `#_` to the redirect; it is not part of the code.
-    let code = code.trim_end_matches("#_");
-    let short = super::json(
+/// Granted permissions from `/me/permissions` (best effort – an empty list if the call is not allowed).
+fn granted(v: &Value) -> Vec<String> {
+    v["data"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|p| p["status"].as_str().is_none_or(|s| s == "granted"))
+                .filter_map(|p| p["permission"].as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub async fn exchange(http: &reqwest::Client, app: &OAuthApp, redirect: &str, code: &str) -> PResult<(TokenSet, Vec<Account>)> {
+    // Documented as a GET with the secret in the query; reqwest errors are reported without the URL.
+    let v = super::json(
         P,
-        http.post(SHORT_TOKEN_URL)
-            .form(&[
+        http.get(api("oauth/access_token"))
+            .query(&[
                 ("client_id", app.client_id.as_str()),
                 ("client_secret", app.client_secret.as_str()),
-                ("grant_type", "authorization_code"),
                 ("redirect_uri", redirect),
                 ("code", code),
             ])
@@ -76,46 +103,39 @@ pub async fn exchange(http: &reqwest::Client, app: &OAuthApp, redirect: &str, co
             .await?,
     )
     .await?;
-    // The documented response wraps the token in `data: [ … ]`; accept a flat object as well.
-    let short = short.get("data").and_then(|d| d.get(0)).cloned().unwrap_or(short);
-    let short_token = short["access_token"].as_str().ok_or_else(|| PlatformError::fatal("Instagram: kein access_token"))?;
-    let scopes = match &short["permissions"] {
-        Value::String(s) => s.split(',').map(|p| p.trim().to_owned()).filter(|p| !p.is_empty()).collect(),
-        Value::Array(a) => a.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
-        _ => default_scopes(),
+    let token = v["access_token"].as_str().ok_or_else(|| PlatformError::fatal("Instagram: kein access_token"))?;
+    let scopes = match http.get(api("me/permissions")).bearer_auth(token).send().await {
+        Ok(r) => super::json(P, r).await.map(|v| granted(&v)).unwrap_or_default(),
+        Err(_) => Vec::new(),
     };
-    // Documented as a GET with the secret in the query; reqwest errors are reported without the URL.
-    let long = super::json(
-        P,
-        http.get(format!("{GRAPH}/access_token"))
-            .query(&[("grant_type", "ig_exchange_token"), ("client_secret", app.client_secret.as_str()), ("access_token", short_token)])
-            .send()
-            .await?,
-    )
-    .await?;
-    let set = long_lived(&long, scopes)?;
-    let me = super::json(P, http.get(api("me")).query(&[("fields", "user_id,username")]).bearer_auth(&set.access_token).send().await?).await?;
-    // `user_id` is the professional account id (<IG_ID>) used by the publishing endpoints; `id` is app-scoped.
-    let external_id = me["user_id"]
-        .as_str()
-        .map(str::to_owned)
-        .or_else(|| me["user_id"].as_i64().map(|i| i.to_string()))
-        .or_else(|| me["id"].as_str().map(str::to_owned))
-        .ok_or_else(|| PlatformError::fatal("Instagram: keine Konto-ID"))?;
-    let display_name = me["username"].as_str().map(|u| format!("@{u}")).unwrap_or_else(|| "Instagram-Konto".into());
-    Ok((set, Account { external_id, display_name }))
-}
-
-pub async fn refresh(http: &reqwest::Client, access_token: &str) -> PResult<TokenSet> {
-    let v = super::json(
-        P,
-        http.get(format!("{GRAPH}/refresh_access_token"))
-            .query(&[("grant_type", "ig_refresh_token"), ("access_token", access_token)])
-            .send()
-            .await?,
-    )
-    .await?;
-    long_lived(&v, default_scopes())
+    let set = token_set(&v, scopes)?;
+    let mut list = Vec::new();
+    let mut after: Option<String> = None;
+    // Paged like every Graph API edge; a business rarely shares more than a handful of accounts.
+    for _ in 0..20 {
+        let mut query = vec![("fields", "id,username".to_owned()), ("limit", "100".to_owned())];
+        if let Some(cursor) = &after {
+            query.push(("after", cursor.clone()));
+        }
+        let page =
+            super::json(P, http.get(api("me/assigned_instagram_accounts")).query(&query).bearer_auth(&set.access_token).send().await?)
+                .await?;
+        list.extend(accounts(&page));
+        after = page
+            .pointer("/paging/cursors/after")
+            .and_then(Value::as_str)
+            .filter(|_| page.pointer("/paging/next").is_some())
+            .map(str::to_owned);
+        if after.is_none() {
+            break;
+        }
+    }
+    if list.is_empty() {
+        return Err(PlatformError::fatal(
+            "Instagram: Es wurde kein Instagram-Konto freigegeben – bitte beim Verbinden mindestens ein Konto auswählen",
+        ));
+    }
+    Ok((set, list))
 }
 
 /// A signed URL from which Instagram downloads the file (valid for a day).
@@ -322,6 +342,69 @@ pub async fn metrics(state: &AppState, auth: &ChannelAuth, ids: &[String]) -> PR
 }
 
 pub async fn followers(state: &AppState, auth: &ChannelAuth) -> PResult<Option<i64>> {
-    let v = super::json(P, get(state, auth, "me").query(&[("fields", "followers_count")]).send().await?).await?;
+    // `/me` is the system user behind the token; ask the Instagram account itself.
+    let v = super::json(P, get(state, auth, &auth.external_id).query(&[("fields", "followers_count")]).send().await?).await?;
     Ok(v["followers_count"].as_i64())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app() -> OAuthApp {
+        OAuthApp { client_id: "123".into(), client_secret: "s3cret".into(), config_id: Some("cfg-9".into()) }
+    }
+
+    #[test]
+    fn authorize_url_uses_login_configuration() {
+        let url = url::Url::parse(&authorize_url(&app(), "https://hub.test/oauth/instagram/callback", "st")).unwrap();
+        assert_eq!(url.host_str(), Some("www.facebook.com"));
+        assert_eq!(url.path(), "/dialog/oauth");
+        let q: HashMap<_, _> = url.query_pairs().into_owned().collect();
+        assert_eq!(q["client_id"], "123");
+        assert_eq!(q["config_id"], "cfg-9");
+        assert_eq!(q["response_type"], "code");
+        assert_eq!(q["override_default_response_type"], "true");
+        assert_eq!(q["state"], "st");
+        assert_eq!(q["redirect_uri"], "https://hub.test/oauth/instagram/callback");
+        assert!(!q.contains_key("scope"));
+        assert!(!q.contains_key("display"));
+        assert!(!q.contains_key("client_secret"));
+    }
+
+    #[test]
+    fn suat_without_expiry_is_stored_without_expiry() {
+        let set = token_set(&json!({ "access_token": "t", "token_type": "bearer" }), vec![]).unwrap();
+        assert!(set.expires_at.is_none() && set.refresh_token.is_none());
+        let set = token_set(&json!({ "access_token": "t", "expires_in": 0 }), vec![]).unwrap();
+        assert!(set.expires_at.is_none());
+        let set = token_set(&json!({ "access_token": "t", "expires_in": 3600 }), vec![]).unwrap();
+        assert!(set.expires_at.is_some());
+        assert!(token_set(&json!({}), vec![]).is_err());
+    }
+
+    #[test]
+    fn parses_assigned_instagram_accounts() {
+        let list = accounts(&json!({ "data": [
+            { "id": "1784", "username": "brand" },
+            { "id": 1785 },
+            { "username": "no-id" }
+        ] }));
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].external_id, "1784");
+        assert_eq!(list[0].display_name, "@brand");
+        assert_eq!(list[1].external_id, "1785");
+        assert_eq!(list[1].display_name, "Instagram 1785");
+        assert!(accounts(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn keeps_only_granted_permissions() {
+        let v = json!({ "data": [
+            { "permission": "instagram_basic", "status": "granted" },
+            { "permission": "instagram_manage_insights", "status": "declined" },
+            { "permission": "instagram_content_publish" }
+        ] });
+        assert_eq!(granted(&v), vec!["instagram_basic", "instagram_content_publish"]);
+    }
 }

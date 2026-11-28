@@ -905,6 +905,110 @@ async fn platform_app_credentials_are_write_only(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn instagram_app_needs_login_configuration(pool: PgPool) {
+    let (app, state) = setup(pool).await;
+    let admin = login(&app, ADMIN_EMAIL, ADMIN_PASSWORD).await;
+    let app_id = "987654321012345";
+    let secret = "ig-app-secret-abc";
+    let config_id = "1122334455667788";
+
+    // Instagram needs the configuration id, other platforms reject one
+    let (status, _) =
+        call(&app, Method::PUT, "/api/admin/platforms/instagram", Some(&admin), Some(json!({ "client_id": app_id, "client_secret": secret }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/api/admin/platforms/instagram",
+        Some(&admin),
+        Some(json!({ "client_id": app_id, "client_secret": secret, "config_id": "  " })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/api/admin/platforms/youtube",
+        Some(&admin),
+        Some(json!({ "client_id": "a", "client_secret": "b", "config_id": config_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // an empty config_id is ignored for other platforms
+    let (status, _) =
+        call(&app, Method::PUT, "/api/admin/platforms/youtube", Some(&admin), Some(json!({ "client_id": "a", "client_secret": "b", "config_id": "" })))
+            .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/api/admin/platforms/instagram",
+        Some(&admin),
+        Some(json!({ "client_id": app_id, "client_secret": secret, "config_id": format!(" {config_id} ") })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // stored encrypted
+    let (config_enc,): (Option<Vec<u8>>,) =
+        sqlx::query_as("select config_id_enc from platform_apps where platform = 'instagram'").fetch_one(&state.db).await.unwrap();
+    let config_enc = config_enc.unwrap();
+    assert!(!String::from_utf8_lossy(&config_enc).contains(config_id));
+    assert_eq!(state.crypto.decrypt(&config_enc).unwrap(), config_id);
+
+    // GET exposes only that a configuration id exists
+    let (_, list) = call(&app, Method::GET, "/api/admin/platforms", Some(&admin), None).await;
+    let text = list.to_string();
+    assert!(!text.contains(config_id) && !text.contains(secret) && !text.contains(app_id), "{text}");
+    let ig = list.as_array().unwrap().iter().find(|p| p["platform"] == "instagram").unwrap().clone();
+    assert_eq!(ig["configured"], true);
+    assert_eq!(ig["has_config_id"], true);
+    assert!(ig["redirect_uri"].as_str().unwrap().ends_with("/oauth/instagram/callback"));
+    let yt = list.as_array().unwrap().iter().find(|p| p["platform"] == "youtube").unwrap().clone();
+    assert_eq!(yt["has_config_id"], false);
+
+    // OAuth start: Facebook Login for Business dialog with the login configuration
+    let (status, body) = call(&app, Method::POST, "/api/admin/oauth/instagram/start", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let url = url::Url::parse(body["url"].as_str().unwrap()).unwrap();
+    assert_eq!(url.host_str(), Some("www.facebook.com"));
+    assert_eq!(url.path(), "/dialog/oauth");
+    let q: std::collections::HashMap<String, String> = url.query_pairs().into_owned().collect();
+    assert_eq!(q["client_id"], app_id);
+    assert_eq!(q["config_id"], config_id);
+    assert_eq!(q["response_type"], "code");
+    assert_eq!(q["override_default_response_type"], "true");
+    assert!(q["redirect_uri"].ends_with("/oauth/instagram/callback"));
+    let (stored,): (String,) = sqlx::query_as("select state from oauth_states where platform = 'instagram'").fetch_one(&state.db).await.unwrap();
+    assert_eq!(q["state"], stored);
+    assert!(!url.as_str().contains(secret));
+
+    // a row without configuration id (saved before the migration) cannot start a connection
+    sqlx::query("update platform_apps set config_id_enc = null where platform = 'instagram'").execute(&state.db).await.unwrap();
+    let (status, body) = call(&app, Method::POST, "/api/admin/oauth/instagram/start", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(body["error"]["message"].as_str().unwrap().contains("Konfigurations-ID"), "{body}");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn instagram_system_user_tokens_are_never_refreshed(pool: PgPool) {
+    let (_, state) = setup(pool).await;
+    let channel = insert_channel(&state, "instagram").await;
+    // no expiry (SUAT "never"): usable as is, no platform app needed
+    sqlx::query("update channels set token_expires_at = null where id = $1").bind(channel).execute(&state.db).await.unwrap();
+    let auth = fanout_hub::platforms::channel_auth(&state, channel).await.unwrap();
+    assert_eq!(auth.access_token, "access-token");
+    // about to expire: still no refresh attempt
+    sqlx::query("update channels set token_expires_at = now() + interval '1 minute' where id = $1").bind(channel).execute(&state.db).await.unwrap();
+    assert!(fanout_hub::platforms::channel_auth(&state, channel).await.is_ok());
+    // expired: reconnect
+    sqlx::query("update channels set token_expires_at = now() - interval '1 minute' where id = $1").bind(channel).execute(&state.db).await.unwrap();
+    let err = fanout_hub::platforms::channel_auth(&state, channel).await.unwrap_err();
+    assert!(err.message.contains("neu verbinden") && !err.retryable, "{}", err.message);
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn platform_app_credentials_need_global_admin(pool: PgPool) {
     let (app, _) = setup(pool).await;
     let admin = login(&app, ADMIN_EMAIL, ADMIN_PASSWORD).await;

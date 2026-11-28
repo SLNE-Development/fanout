@@ -53,27 +53,42 @@ impl Platform {
 pub struct OAuthApp {
     pub client_id: String,
     pub client_secret: String,
+    /// Facebook Login for Business configuration id (Instagram only).
+    pub config_id: Option<String>,
 }
 
 /// The OAuth app credentials of `platform`, decrypted from `platform_apps`; `None` when an admin has not entered any.
 pub async fn app(state: &AppState, platform: Platform) -> AppResult<Option<OAuthApp>> {
-    let row: Option<(Vec<u8>, Vec<u8>)> =
-        sqlx::query_as("select client_id_enc, client_secret_enc from platform_apps where platform = $1")
+    let row: Option<(Vec<u8>, Vec<u8>, Option<Vec<u8>>)> =
+        sqlx::query_as("select client_id_enc, client_secret_enc, config_id_enc from platform_apps where platform = $1")
             .bind(platform.as_str())
             .fetch_optional(&state.db)
             .await?;
-    row.map(|(id, secret)| Ok(OAuthApp { client_id: state.crypto.decrypt(&id)?, client_secret: state.crypto.decrypt(&secret)? }))
-        .transpose()
+    row.map(|(id, secret, config)| {
+        Ok(OAuthApp {
+            client_id: state.crypto.decrypt(&id)?,
+            client_secret: state.crypto.decrypt(&secret)?,
+            config_id: config.map(|c| state.crypto.decrypt(&c)).transpose()?,
+        })
+    })
+    .transpose()
 }
 
-/// Like [`app`], but a missing configuration is a conflict with a hint where to enter it.
+/// Like [`app`], but a missing (or, for Instagram, incomplete) configuration is a conflict with a hint where to enter it.
 pub async fn require_app(state: &AppState, platform: Platform) -> AppResult<OAuthApp> {
-    app(state, platform).await?.ok_or_else(|| {
+    let app = app(state, platform).await?.ok_or_else(|| {
         AppError::Conflict(format!(
             "Für {} sind keine Zugangsdaten hinterlegt – bitte im Admin-Bereich unter Kanäle hinterlegen",
             platform.label()
         ))
-    })
+    })?;
+    if platform == Platform::Instagram && app.config_id.is_none() {
+        return Err(AppError::Conflict(
+            "Für Instagram fehlt die Konfigurations-ID (Facebook Login for Business) – bitte im Admin-Bereich unter Kanäle hinterlegen"
+                .into(),
+        ));
+    }
+    Ok(app)
 }
 
 /// A failed platform call. `retryable` errors (network, 429, 5xx) are retried by the scheduler.
@@ -205,12 +220,13 @@ pub async fn exchange_code(
     state: &AppState,
     platform: Platform,
     code: &str,
-) -> PResult<(TokenSet, Account)> {
+) -> PResult<(TokenSet, Vec<Account>)> {
     let app = require_app(state, platform).await?;
     let redirect = state.cfg.redirect_uri(platform.as_str());
+    // One token may grant several accounts (Instagram: every account the business shared); each becomes a channel.
     match platform {
-        Platform::YouTube => youtube::exchange(&state.http, &app, &redirect, code).await,
-        Platform::TikTok => tiktok::exchange(&state.http, &app, &redirect, code).await,
+        Platform::YouTube => youtube::exchange(&state.http, &app, &redirect, code).await.map(|(t, a)| (t, vec![a])),
+        Platform::TikTok => tiktok::exchange(&state.http, &app, &redirect, code).await.map(|(t, a)| (t, vec![a])),
         Platform::Instagram => instagram::exchange(&state.http, &app, &redirect, code).await,
     }
 }
@@ -243,7 +259,7 @@ async fn load_channel_tokens(state: &AppState, channel_id: Uuid) -> PResult<Chan
 /// No row lock is held across the refresh call: the new tokens are only stored if nobody else stored
 /// newer ones in the meantime (`token_expires_at` unchanged); otherwise the stored tokens win.
 pub async fn channel_auth(state: &AppState, channel_id: Uuid) -> PResult<ChannelAuth> {
-    let (platform, external_id, display_name, access, refresh, expires_at, connected_at) = load_channel_tokens(state, channel_id).await?;
+    let (platform, external_id, display_name, access, refresh, expires_at, _) = load_channel_tokens(state, channel_id).await?;
     let platform = Platform::parse(&platform)?;
     let access = access.ok_or_else(|| PlatformError::fatal("Der Kanal hat kein Token – bitte neu verbinden"))?;
     let access_token = state.crypto.decrypt(&access)?;
@@ -257,21 +273,18 @@ pub async fn channel_auth(state: &AppState, channel_id: Uuid) -> PResult<Channel
         access_token,
     };
 
-    let needs_refresh = match platform {
-        // Instagram long-lived tokens are refreshed with themselves once they are a day old and have < 7 days left.
-        Platform::Instagram => {
-            expires_at.is_some_and(|t| t - now < Duration::days(7)) && now - connected_at.unwrap_or(now) > Duration::hours(24)
+    // Instagram system user tokens (Facebook Login for Business) do not expire and cannot be refreshed;
+    // should a configuration ever issue an expiring one, the channel has to be connected again.
+    if platform == Platform::Instagram {
+        if expires_at.is_some_and(|t| t <= now) {
+            return Err(PlatformError::fatal("Das Instagram-Token ist abgelaufen – bitte den Kanal neu verbinden"));
         }
-        _ => expires_at.is_some_and(|t| t - now < Duration::minutes(5)),
-    };
-    if expires_at.is_some_and(|t| t <= now) && platform == Platform::Instagram {
-        return Err(PlatformError::fatal("Das Instagram-Token ist abgelaufen – bitte den Kanal neu verbinden"));
+        return Ok(auth(access_token));
     }
-    if !needs_refresh {
+    if !expires_at.is_some_and(|t| t - now < Duration::minutes(5)) {
         return Ok(auth(access_token));
     }
 
-    // Instagram refreshes with the token itself; YouTube and TikTok need the app credentials.
     let refreshed = match platform {
         Platform::YouTube => {
             let rt = refresh_token.as_deref().ok_or_else(|| PlatformError::fatal("Kein Refresh-Token – bitte neu verbinden"))?;
@@ -283,7 +296,7 @@ pub async fn channel_auth(state: &AppState, channel_id: Uuid) -> PResult<Channel
             let app = require_app(state, platform).await?;
             tiktok::refresh(&state.http, &app, rt).await
         }
-        Platform::Instagram => instagram::refresh(&state.http, &access_token).await,
+        Platform::Instagram => unreachable!("handled above"),
     };
     let tokens = match refreshed {
         Ok(tokens) => tokens,

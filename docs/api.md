@@ -129,6 +129,7 @@ type Channel = ChannelRef & {
 // OAuth app of a platform. Client id and secret are write-only: no endpoint ever returns them.
 type PlatformApp = {
   platform: Platform; configured: boolean; redirect_uri: string;
+  has_config_id: boolean;                                   // a login configuration id is stored (Instagram only)
   updated_at: string | null; updated_by: UserRef | null;   // null while not configured
 };
 ```
@@ -136,11 +137,11 @@ type PlatformApp = {
 | Method & path | Body → Response |
 |---|---|
 | `GET /api/admin/platforms` | → `PlatformApp[]` (one per platform; configured = credentials stored) |
-| `PUT /api/admin/platforms/:platform` | `{ client_id: string; client_secret: string }` (both required, trimmed, non-empty, ≤ 512 chars; for TikTok the client key, for Instagram the app id/secret) → `204` – stores or replaces them, encrypted with `TOKEN_ENC_KEY`; audit `platform_app.save` (without the values) |
+| `PUT /api/admin/platforms/:platform` | `{ client_id: string; client_secret: string; config_id?: string }` (trimmed, non-empty, ≤ 512 chars; for TikTok the client key, for Instagram the Meta app id/secret) → `204` – stores or replaces all values, encrypted with `TOKEN_ENC_KEY`; audit `platform_app.save` (without the values). `config_id` is the Facebook Login for Business configuration id: **required for Instagram** (`400 validation` if missing/empty), **rejected for YouTube/TikTok** (`400 validation` if non-empty; empty/`null` is ignored). Write-only like the other values |
 | `DELETE /api/admin/platforms/:platform` | → `204` (`404` if none stored) – connected channels stay, but connecting new ones (and refreshing YouTube/TikTok tokens) fails with `409 conflict` until new credentials are stored; audit `platform_app.delete` |
 | `GET /api/admin/channels` | → `Channel[]` |
-| `POST /api/admin/oauth/:platform/start` | → `{ url: string }` – open it in the browser; `409 conflict` if no credentials are stored for the platform |
-| `GET /oauth/:platform/callback` | platform redirect target; finally redirects to `/channels?connected=<platform>` or `/channels?error=<message>` |
+| `POST /api/admin/oauth/:platform/start` | → `{ url: string }` – open it in the browser; `409 conflict` if no credentials (for Instagram: no configuration id) are stored for the platform. Instagram uses the Facebook Login for Business dialog (`https://www.facebook.com/dialog/oauth?client_id=…&config_id=…&redirect_uri=…&response_type=code&override_default_response_type=true&state=…`) |
+| `GET /oauth/:platform/callback` | platform redirect target; finally redirects to `/channels?connected=<platform>&name=<names>` or `/channels?error=<message>`. Instagram: the token is a business integration system user token that covers every Instagram account the business shared; one channel is created (or reconnected) per account (`external_id` = Instagram professional account id, `display_name` = `@username`), `name` lists them comma-separated. These tokens do not expire (`token_expires_at: null`) and are never refreshed |
 | `DELETE /api/admin/channels/:id` | → `204` |
 
 ### System – `audit.view`

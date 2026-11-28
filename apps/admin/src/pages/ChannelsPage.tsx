@@ -15,12 +15,20 @@ import { useToast } from '../components/toast';
 import { formatDate, formatDateTime, formatDistance } from '../format';
 import { setSearchParam, useLocation } from '../router';
 
-/** What each developer console calls the two values. */
-const CREDENTIAL_LABELS: Record<Platform, [string, string]> = {
+/** What each developer console calls the values. Instagram (Facebook Login for Business) also needs the login configuration. */
+const CREDENTIAL_LABELS: Record<Platform, string[]> = {
   youtube: ['Client-ID', 'Client-Secret'],
   tiktok: ['Client-Key', 'Client-Secret'],
-  instagram: ['App-ID', 'App-Secret'],
+  instagram: ['App-ID', 'App-Secret', 'Konfigurations-ID (Facebook Login for Business)'],
 };
+
+function needsConfigId(platform: Platform) {
+  return platform === 'instagram';
+}
+
+function joinLabels(labels: string[]) {
+  return labels.length > 1 ? `${labels.slice(0, -1).join(', ')} und ${labels[labels.length - 1]}` : labels.join('');
+}
 
 const STATUS: Record<Channel['status'], { label: string; tone: 'success' | 'warning' | 'danger' }> = {
   connected: { label: 'Verbunden', tone: 'success' },
@@ -195,13 +203,20 @@ function PlatformAppRow({ app, canManage }: { app: PlatformApp; canManage: boole
     },
   });
 
-  const showForm = canManage && (!app.configured || editing);
+  const incomplete = !app.configured || (needsConfigId(app.platform) && !app.has_config_id);
+  const showForm = canManage && (incomplete || editing);
 
   return (
     <div className="flex flex-col gap-2 border-t border-line px-3.5 py-2.5">
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         <PlatformDot platform={app.platform} className="w-[120px] font-semibold" />
-        {app.configured ? <Badge tone="success">Hinterlegt</Badge> : <Badge tone="warning">Zugangsdaten fehlen</Badge>}
+        {!app.configured ? (
+          <Badge tone="warning">Zugangsdaten fehlen</Badge>
+        ) : needsConfigId(app.platform) && !app.has_config_id ? (
+          <Badge tone="warning">Konfigurations-ID fehlt</Badge>
+        ) : (
+          <Badge tone="success">Hinterlegt</Badge>
+        )}
         {app.configured && app.updated_at && (
           <span className="text-xs text-muted">
             Hinterlegt am {formatDateTime(app.updated_at)} von {app.updated_by ? app.updated_by.name : 'unbekannt'}
@@ -226,14 +241,16 @@ function PlatformAppRow({ app, canManage }: { app: PlatformApp; canManage: boole
           )}
         </div>
       </div>
-      {!app.configured && (
+      {incomplete && (
         <p className="pl-[132px] text-xs text-muted max-md:pl-0">
           {canManage
-            ? `Lege in der Entwicklerkonsole von ${label} eine App an, trage dort die Redirect-URI ein und hinterlege hier ${CREDENTIAL_LABELS[app.platform].join(' und ')}.`
+            ? app.platform === 'instagram'
+              ? `Lege im Meta-Entwicklerportal eine App mit dem Instagram-Anwendungsfall an (API-Einrichtung mit Unified Login), erstelle eine Konfiguration, trage die Redirect-URI ein und hinterlege hier ${joinLabels(CREDENTIAL_LABELS[app.platform])}.`
+              : `Lege in der Entwicklerkonsole von ${label} eine App an, trage dort die Redirect-URI ein und hinterlege hier ${joinLabels(CREDENTIAL_LABELS[app.platform])}.`
             : `Noch keine Zugangsdaten hinterlegt – das können nur Admins.`}
         </p>
       )}
-      {showForm && <PlatformAppForm app={app} onDone={() => setEditing(false)} onCancel={app.configured ? () => setEditing(false) : undefined} />}
+      {showForm && <PlatformAppForm app={app} onDone={() => setEditing(false)} onCancel={incomplete ? undefined : () => setEditing(false)} />}
 
       <ConfirmDialog
         open={confirming}
@@ -264,15 +281,23 @@ function PlatformAppForm({ app, onDone, onCancel }: { app: PlatformApp; onDone: 
   const queryClient = useQueryClient();
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
-  const [idLabel, secretLabel] = CREDENTIAL_LABELS[app.platform];
+  const [configId, setConfigId] = useState('');
+  const [idLabel, secretLabel, configLabel] = CREDENTIAL_LABELS[app.platform];
+  const withConfig = needsConfigId(app.platform);
   const label = PLATFORM_LABEL[app.platform];
-  const complete = clientId.trim() !== '' && clientSecret.trim() !== '';
+  const complete = clientId.trim() !== '' && clientSecret.trim() !== '' && (!withConfig || configId.trim() !== '');
 
   const save = useMutation({
-    mutationFn: () => api.savePlatformApp(app.platform, { client_id: clientId.trim(), client_secret: clientSecret.trim() }),
+    mutationFn: () =>
+      api.savePlatformApp(app.platform, {
+        client_id: clientId.trim(),
+        client_secret: clientSecret.trim(),
+        ...(withConfig ? { config_id: configId.trim() } : {}),
+      }),
     onSuccess: async () => {
       setClientId('');
       setClientSecret('');
+      setConfigId('');
       await queryClient.invalidateQueries({ queryKey: keys.platforms });
       toast.success(`Zugangsdaten für ${label} wurden gespeichert.`);
       onDone();
@@ -314,6 +339,21 @@ function PlatformAppForm({ app, onDone, onCancel }: { app: PlatformApp; onDone: 
             required
           />
         </div>
+        {withConfig && (
+          <div className="flex w-[260px] max-w-full flex-col gap-1">
+            <Label htmlFor={`${id}-config`}>{configLabel}</Label>
+            <Input
+              id={`${id}-config`}
+              value={configId}
+              onChange={(e) => setConfigId(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={512}
+              className="font-mono text-xs"
+              required
+            />
+          </div>
+        )}
         <Button type="submit" variant="primary" disabled={!complete || save.isPending}>
           {save.isPending && <Spinner />}
           Speichern
