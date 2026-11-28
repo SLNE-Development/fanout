@@ -74,25 +74,45 @@ function startOfGrid(month: Date): Date {
 
 /**
  * Keyboard-accessible month grid: arrows move by day/week, PageUp/PageDown by month, Home/End to the week's
- * start/end, Enter or Space selects. Days before `min` are disabled.
+ * start/end, Enter or Space selects. Days before `min` are disabled. `highlighted` tints a range (e.g. the
+ * visible week), `marked` underlines days with content and adds `markedLabel` to their accessible name.
  */
 export function MonthGrid({
   value,
   onSelect,
   min,
+  highlighted,
+  marked,
+  markedLabel = 'mit Einträgen',
+  initialFocus,
+  onMonthChange,
   className,
 }: {
   value: Date | null;
   onSelect: (date: Date) => void;
   min?: Date | null;
+  highlighted?: (date: Date) => boolean;
+  marked?: (date: Date) => boolean;
+  markedLabel?: string;
+  /** Day that has keyboard focus (and whose month is shown) first when there is no `value`. */
+  initialFocus?: Date;
+  /** Called with the first day of the shown month whenever it changes (also initially). */
+  onMonthChange?: (month: Date) => void;
   className?: string;
 }) {
   const today = new Date();
-  const [focus, setFocus] = useState<Date>(() => value ?? today);
+  const [focus, setFocus] = useState<Date>(() => value ?? initialFocus ?? today);
   const [month, setMonth] = useState(() => new Date(focus.getFullYear(), focus.getMonth(), 1));
   const grid = useRef<HTMLDivElement>(null);
   const keyboard = useRef(false);
   const minDay = min ? new Date(min.getFullYear(), min.getMonth(), min.getDate()) : null;
+  const monthKey = month.getTime();
+  const onMonthChangeRef = useRef(onMonthChange);
+  onMonthChangeRef.current = onMonthChange;
+
+  useEffect(() => {
+    onMonthChangeRef.current?.(new Date(monthKey));
+  }, [monthKey]);
 
   useEffect(() => {
     // Follow keyboard navigation (also across months); the first focus comes from the surrounding popover.
@@ -160,6 +180,7 @@ export function MonthGrid({
               const selected = !!value && sameDay(d, value);
               const isFocus = sameDay(d, focus);
               const disabled = !!minDay && d < minDay;
+              const isMarked = marked?.(d) ?? false;
               return (
                 <span key={i} role="gridcell" aria-selected={selected}>
                   <button
@@ -167,13 +188,15 @@ export function MonthGrid({
                     tabIndex={isFocus ? 0 : -1}
                     data-focus-day={isFocus ? '' : undefined}
                     disabled={disabled}
-                    aria-label={longFmt.format(d)}
+                    aria-label={`${longFmt.format(d)}${isMarked ? `, ${markedLabel}` : ''}`}
                     aria-current={sameDay(d, today) ? 'date' : undefined}
                     onClick={() => onSelect(d)}
                     onFocus={() => !isFocus && setFocus(d)}
                     className={cn(
                       'grid h-7 w-full cursor-pointer place-items-center rounded-sm border-0 bg-transparent p-0 text-text hover:bg-surface-raised disabled:cursor-default disabled:text-muted disabled:opacity-40 disabled:hover:bg-transparent',
                       d.getMonth() !== month.getMonth() && 'text-muted',
+                      highlighted?.(d) && 'bg-surface-raised',
+                      isMarked && 'shadow-[inset_0_-2px_0_var(--accent)]',
                       sameDay(d, today) && 'font-semibold text-primary',
                       selected && 'bg-primary font-semibold text-primary-foreground hover:bg-primary',
                     )}
