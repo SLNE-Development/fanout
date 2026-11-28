@@ -59,16 +59,17 @@ pub fn validate_base_url(raw: &str, allow_remote: bool) -> Result<Url> {
         return Err(LocalAiError::InvalidUrl(raw.to_string()));
     }
     let loopback = match url.host() {
-        Some(url::Host::Domain(d)) => {
-            let d = d.trim_end_matches('.').to_ascii_lowercase();
-            d == "localhost" || d.ends_with(".localhost")
-        }
+        // Only the exact name `localhost`, pinned to 127.0.0.1 below, so DNS can never point us elsewhere.
+        Some(url::Host::Domain(d)) => d.trim_end_matches('.').eq_ignore_ascii_case("localhost"),
         Some(url::Host::Ipv4(ip)) => IpAddr::V4(ip).is_loopback(),
         Some(url::Host::Ipv6(ip)) => IpAddr::V6(ip).is_loopback(),
         None => return Err(LocalAiError::InvalidUrl(raw.to_string())),
     };
     if !loopback && !allow_remote {
         return Err(LocalAiError::RemoteNotAllowed(raw.to_string()));
+    }
+    if loopback && matches!(url.host(), Some(url::Host::Domain(_))) {
+        url.set_host(Some("127.0.0.1")).map_err(|_| LocalAiError::InvalidUrl(raw.to_string()))?;
     }
     if !url.username().is_empty() || url.password().is_some() {
         return Err(LocalAiError::InvalidUrl(raw.to_string()));
@@ -456,11 +457,14 @@ mod tests {
         assert!(validate_base_url("nonsense", false).is_err());
         // `localhost.evil.com` is not loopback.
         assert!(validate_base_url("http://localhost.evil.com/v1", false).is_err());
+        // Subdomains of localhost may resolve anywhere; only the exact name is accepted.
+        assert!(validate_base_url("http://evil.localhost/v1", false).is_err());
+        // `localhost` is pinned to 127.0.0.1 so DNS cannot redirect it.
         assert_eq!(
             validate_base_url("http://localhost:1234/v1/", false)
                 .unwrap()
                 .as_str(),
-            "http://localhost:1234/v1"
+            "http://127.0.0.1:1234/v1"
         );
     }
 
