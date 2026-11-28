@@ -141,8 +141,8 @@ export function ScheduleSection({ draft, update, readOnly }: { draft: Draft; upd
           <div className="grid grid-cols-3 gap-x-4 gap-y-3.5">
             <DateTimeInputs value={draft.sharedAt} disabled={readOnly} onChange={(iso) => update((d) => ({ ...d, sharedAt: iso }))} />
             <div className="flex min-w-0 flex-col gap-1.5">
-              <span className="text-[12.5px] font-semibold">Zeitzone</span>
-              <span className="flex h-7.5 items-center text-[13px] text-muted">{tz}</span>
+              <span className="text-ui font-semibold">Zeitzone</span>
+              <span className="flex h-7.5 items-center text-sm text-muted">{tz}</span>
             </div>
           </div>
         )}
@@ -151,7 +151,7 @@ export function ScheduleSection({ draft, update, readOnly }: { draft: Draft; upd
             <span className="text-xs text-muted">Zeiten in {tz}</span>
             {targets.map((t) => (
               <div key={t.channel.id} className="grid grid-cols-[180px_minmax(0,1fr)_minmax(0,1fr)] items-center gap-3">
-                <ChannelLabel channel={t.channel} bold className="text-[13px]" />
+                <ChannelLabel channel={t.channel} bold className="text-sm" />
                 <DateTimeInputs
                   compact
                   label={t.channel.display_name}
@@ -248,7 +248,7 @@ function TargetRow({ post, target, me }: { post: Post; target: Target; me: Me })
   return (
     <div className="flex flex-col gap-1.5 border-t border-line px-3.5 py-2.5">
       <div className="flex min-w-0 items-center gap-3">
-        <ChannelLabel channel={target.channel} bold className="w-[180px] shrink-0 text-[13px]" />
+        <ChannelLabel channel={target.channel} bold className="w-[180px] shrink-0 text-sm" />
         <Badge tone={s.tone}>{s.label}</Badge>
         <span className="text-xs text-muted">
           {target.published_at ? `veröffentlicht ${formatDateTime(target.published_at)}` : time ? `geplant ${formatWhen(time)}` : ''}

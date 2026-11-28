@@ -374,7 +374,7 @@ export function Calendar() {
                 <PostThumb post={p} className="h-10 w-[26px] shrink-0" showMeta={false} />
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="truncate text-xs font-semibold">{p.title || 'Ohne Titel'}</span>
-                  <span className="truncate text-[11px] text-muted">
+                  <span className="truncate text-micro text-muted">
                     {POST_STATUS[p.status].label}
                     {p.targets.length > 0 && ` · ${platformsText(p)}`}
                   </span>
@@ -445,7 +445,7 @@ export function Calendar() {
             <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))]">
               <div aria-hidden="true">
                 {hours.map((h) => (
-                  <div key={h} className="pt-0.5 pr-2 text-right font-mono text-[11px] text-muted" style={{ height: HOUR_PX }}>
+                  <div key={h} className="pt-0.5 pr-2 text-right font-mono text-micro text-muted" style={{ height: HOUR_PX }}>
                     {String(h).padStart(2, '0')}:00
                   </div>
                 ))}
@@ -507,9 +507,9 @@ export function Calendar() {
                               ))}
                             </span>
                             {failedTargets.length > 0 && (
-                              <span className="truncate text-[11px] text-danger">{failedTargets.map((f) => PLATFORM_LABEL[f.channel.platform]).join(', ')} fehlgeschlagen</span>
+                              <span className="truncate text-micro text-danger">{failedTargets.map((f) => PLATFORM_LABEL[f.channel.platform]).join(', ')} fehlgeschlagen</span>
                             )}
-                            {ytUploaded && <span className="truncate text-[11px] text-primary">YouTube bereits hochgeladen</span>}
+                            {ytUploaded && <span className="truncate text-micro text-primary">YouTube bereits hochgeladen</span>}
                           </button>
                           <ActionMenu
                             label={`Aktionen für ${p.post.title || 'Ohne Titel'}`}

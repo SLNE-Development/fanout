@@ -102,7 +102,7 @@ function AccountSection() {
                   <span className="flex flex-wrap gap-x-3 gap-y-1">
                     {channels.data.map((c) => (
                       <span key={c.id} className="flex items-center gap-1.5">
-                        <ChannelLabel channel={c} className="text-[12.5px]" />
+                        <ChannelLabel channel={c} className="text-ui" />
                         {c.status !== 'connected' && <Badge tone={c.status === 'expired' ? 'danger' : 'warning'}>{c.status === 'expired' ? 'abgelaufen' : 'läuft ab'}</Badge>}
                       </span>
                     ))}
@@ -159,7 +159,7 @@ function AccountSection() {
                   {PERMISSION_LABELS[k as Permission] ?? k}
                 </Chip>
               ))}
-              <span className="self-center text-[11px] text-muted">nur auf diesem Kanal</span>
+              <span className="self-center text-micro text-muted">nur auf diesem Kanal</span>
             </span>
           </CardRow>
         ))}
@@ -229,7 +229,7 @@ function AppearanceSection() {
       <CardHeader title="Darstellung" />
       <CardBody className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
-          <span className="text-[12.5px] font-semibold">Modus</span>
+          <span className="text-ui font-semibold">Modus</span>
           <Segmented
             name="theme"
             label="Modus"
@@ -387,7 +387,7 @@ function TemplateManager({ kind, create }: { kind: Template['kind']; create: boo
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="font-semibold">{t.name}</span>
                 <p className={cn('line-clamp-3 text-xs whitespace-pre-line text-muted', kind === 'hashtags' && 'font-mono')}>{t.body}</p>
-                <span className="text-[11px] text-muted">geändert <RelativeTime value={t.updated_at} /></span>
+                <span className="text-micro text-muted">geändert <RelativeTime value={t.updated_at} /></span>
               </div>
               {canWrite && (
                 <div className="flex shrink-0 gap-1">

@@ -30,13 +30,13 @@ export function UpdateBanner() {
         <div className="min-w-0 flex-1">
           {status.kind === 'available' && (
             <>
-              <p className="text-[12.5px] font-semibold">Version {status.version} ist verfügbar</p>
+              <p className="text-ui font-semibold">Version {status.version} ist verfügbar</p>
               {status.notes && <p className="mt-0.5 line-clamp-3 text-xs break-words text-muted">{status.notes}</p>}
             </>
           )}
           {status.kind === 'downloading' && (
             <>
-              <p className="text-[12.5px] font-semibold">Version {status.version} wird geladen…</p>
+              <p className="text-ui font-semibold">Version {status.version} wird geladen…</p>
               <p className="mt-0.5 text-xs text-muted tabular-nums">
                 {formatBytes(status.downloaded)}
                 {status.total ? ` von ${formatBytes(status.total)} · ${percent} %` : ''}
@@ -45,13 +45,13 @@ export function UpdateBanner() {
           )}
           {status.kind === 'installing' && (
             <>
-              <p className="text-[12.5px] font-semibold">Version {status.version} wird installiert…</p>
+              <p className="text-ui font-semibold">Version {status.version} wird installiert…</p>
               <p className="mt-0.5 text-xs text-muted">Fanout Studio startet gleich neu.</p>
             </>
           )}
           {status.kind === 'error' && (
             <>
-              <p className="text-[12.5px] font-semibold">Update fehlgeschlagen</p>
+              <p className="text-ui font-semibold">Update fehlgeschlagen</p>
               <p className="mt-0.5 text-xs break-words text-muted">{status.message}</p>
             </>
           )}

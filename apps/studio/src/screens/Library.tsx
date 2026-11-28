@@ -251,12 +251,12 @@ export function Library() {
                       >
                         <span className={cn('w-[54px] shrink-0 font-mono text-xs', p.status === 'scheduled' ? 'text-primary' : 'text-muted')}>{formatTime(t)}</span>
                         <span className="flex min-w-0 flex-col gap-0.5">
-                          <span className="truncate text-[13px]">{p.title || 'Ohne Titel'}</span>
+                          <span className="truncate text-sm">{p.title || 'Ohne Titel'}</span>
                           <span className="flex items-center gap-1">
                             {[...new Set(p.targets.map((tg) => tg.channel.platform))].map((pl) => (
                               <PlatformIcon key={pl} platform={pl} label className="size-3" />
                             ))}
-                            <span className="text-[11px] text-muted" title={formatAbsolute(t)}>
+                            <span className="text-micro text-muted" title={formatAbsolute(t)}>
                               {relativeDay(t)}
                               {p.status !== 'scheduled' && ` · ${p.status === 'in_review' ? 'wartet auf Freigabe' : 'noch nicht geplant'}`}
                             </span>
@@ -315,7 +315,7 @@ function PostCard({ post, channels, onOpen }: { post: Post; channels: Channel[];
           return (
             <div key={t.id} className="flex min-w-0 items-center gap-[7px] text-xs">
               <ChannelLabel channel={t.channel} className="min-w-0" />
-              <span className={cn('ml-auto max-w-[55%] shrink-0 truncate font-mono text-[11px]', tone)} title={exact ?? text}>
+              <span className={cn('ml-auto max-w-[55%] shrink-0 truncate font-mono text-micro', tone)} title={exact ?? text}>
                 {text}
               </span>
             </div>
@@ -325,11 +325,11 @@ function PostCard({ post, channels, onOpen }: { post: Post; channels: Channel[];
           <div key={p} className="flex items-center gap-[7px] text-xs text-muted">
             <PlatformIcon platform={p} className="opacity-40 grayscale" />
             {PLATFORM_LABEL[p]}
-            <span className="ml-auto font-mono text-[11px]">aus</span>
+            <span className="ml-auto font-mono text-micro">aus</span>
           </div>
         ))}
         {post.targets.length === 0 && missing.length === 0 && <Badge tone="muted">Noch keine Kanäle</Badge>}
-        {post.campaign && <span className="truncate text-[11px] text-muted">{post.campaign}</span>}
+        {post.campaign && <span className="truncate text-micro text-muted">{post.campaign}</span>}
       </div>
     </button>
   );

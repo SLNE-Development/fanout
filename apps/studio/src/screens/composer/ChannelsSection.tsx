@@ -94,7 +94,7 @@ export function ChannelsSection({
                   onCheckedChange={(v) => toggle(channel, v)}
                   aria-label={`${PLATFORM_LABEL[channel.platform]} – ${channel.display_name}`}
                 />
-                <ChannelLabel channel={channel} bold className="text-[13px]" />
+                <ChannelLabel channel={channel} bold className="text-sm" />
               </label>
               <div className="ml-auto flex items-center gap-2.5">
                 {!allowed && <span className="text-xs text-muted">keine Berechtigung</span>}

@@ -28,7 +28,7 @@ export class ErrorBoundary extends Component<Props, State> {
       <div role="alert" className="grid min-w-0 flex-1 place-items-center p-6">
         <div className="flex max-w-md flex-col items-center gap-2 text-center">
           <CircleAlert aria-hidden="true" className="size-8 text-danger" />
-          <p className="text-[15px] font-semibold">Diese Ansicht ist abgestürzt</p>
+          <p className="text-title font-semibold">Diese Ansicht ist abgestürzt</p>
           <p className="text-xs break-words text-muted">{this.state.error.message}</p>
           <Button className="mt-2" onClick={this.reset}>
             <RefreshCw />

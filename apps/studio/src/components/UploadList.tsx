@@ -77,7 +77,7 @@ export function UploadList({ kinds }: { kinds?: UploadItem['kind'][] }) {
             )}
             {(detail(item) || item.followUp?.action) && (
               <div className="flex min-w-0 items-center gap-2">
-                <span className={cn('min-w-0 flex-1 text-[11px] text-muted', failed(item) && 'text-danger', item.followUp?.state === 'done' && 'text-success')}>{detail(item)}</span>
+                <span className={cn('min-w-0 flex-1 text-micro text-muted', failed(item) && 'text-danger', item.followUp?.state === 'done' && 'text-success')}>{detail(item)}</span>
                 {item.followUp?.action && (
                   <Button size="sm" variant={item.followUp.state === 'error' ? 'default' : 'link'} className="shrink-0" onClick={item.followUp.action.run}>
                     {item.followUp.action.label}

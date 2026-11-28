@@ -133,7 +133,7 @@ export function TextSection({
           textTemplates.length > 0 && (
             <ActionMenu
               label="Text-Vorlage einfügen"
-              triggerClassName="inline-flex h-7 w-auto gap-1.5 border-line bg-surface-raised px-2.5 text-[12.5px] font-medium hover:border-line-strong [&_svg]:size-3.5"
+              triggerClassName="inline-flex h-7 w-auto gap-1.5 border-line bg-surface-raised px-2.5 text-ui font-medium hover:border-line-strong [&_svg]:size-3.5"
               trigger={
                 <>
                   <FileText aria-hidden="true" />
@@ -195,7 +195,7 @@ export function TextSection({
         </div>
         {(hashtagSets.length > 0 || (canWriteTemplates && !readOnly)) && (
           <div className="flex flex-col gap-1.5">
-            <span className="text-[12.5px] font-semibold">Hashtag-Sets</span>
+            <span className="text-ui font-semibold">Hashtag-Sets</span>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Hashtag-Sets">
               {hashtagSets.map((set) => {
                 const on = setHasAll(draft.description, set.body);

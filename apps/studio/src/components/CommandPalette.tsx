@@ -109,7 +109,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                   items[active]?.run();
                 }
               }}
-              className="h-11 flex-1 border-0 bg-transparent text-[14px] text-text outline-none placeholder:text-muted"
+              className="h-11 flex-1 border-0 bg-transparent text-base text-text outline-none placeholder:text-muted"
             />
             <Kbd>Esc</Kbd>
           </div>
@@ -119,14 +119,14 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
               lastGroup = item.group;
               return (
                 <li key={item.id} role="presentation">
-                  {header && <div className="px-2 pt-2 pb-1 text-[11px] font-semibold tracking-wider text-muted uppercase">{header}</div>}
+                  {header && <div className="px-2 pt-2 pb-1 text-micro font-semibold tracking-wider text-muted uppercase">{header}</div>}
                   <div
                     id={`palette-${item.id}`}
                     role="option"
                     aria-selected={i === active}
                     onMouseMove={() => i !== active && setActive(i)}
                     onClick={item.run}
-                    className={cn('flex h-8 cursor-pointer items-center gap-2.5 rounded-sm px-2 text-[13px] [&_svg]:size-4 [&_svg]:text-muted', i === active && 'bg-surface-raised')}
+                    className={cn('flex h-8 cursor-pointer items-center gap-2.5 rounded-sm px-2 text-sm [&_svg]:size-4 [&_svg]:text-muted', i === active && 'bg-surface-raised')}
                   >
                     {item.icon}
                     <span className="min-w-0 flex-1 truncate">{item.title}</span>

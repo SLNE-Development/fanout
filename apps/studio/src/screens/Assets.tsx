@@ -163,7 +163,7 @@ function Preview({ asset, large = false }: { asset: Asset; large?: boolean }) {
       ) : (
         <span className="flex flex-col items-center gap-1">
           <File aria-hidden="true" className="size-6" />
-          <span className="font-mono text-[11px] uppercase">{fileExt(asset.name) || 'Datei'}</span>
+          <span className="font-mono text-micro uppercase">{fileExt(asset.name) || 'Datei'}</span>
         </span>
       )}
       {label && label !== '–' && <span className="absolute right-1.5 bottom-1.5 rounded-[3px] bg-black/70 px-1.5 font-mono text-[10.5px] text-white">{label}</span>}
@@ -301,7 +301,7 @@ export function Assets() {
         <li key={f.id} role="treeitem" aria-expanded={kids.length > 0 ? isOpen : undefined} aria-selected={folder === f.id}>
           <div
             className={cn(
-              'group flex h-7 items-center gap-1 rounded-sm pr-1 text-[13px] hover:bg-surface-raised',
+              'group flex h-7 items-center gap-1 rounded-sm pr-1 text-sm hover:bg-surface-raised',
               folder === f.id && 'bg-surface-raised shadow-[inset_2px_0_0_var(--accent)]',
             )}
             style={{ paddingLeft: 4 + depth * 16 }}
@@ -396,7 +396,7 @@ export function Assets() {
             </span>
           </div>
           {quota ? <Progress value={((usage.data?.bytes ?? 0) / quota) * 100} label="Speicherbelegung" /> : null}
-          <span className="text-[11px] text-muted">{quota ? 'Speicherlimit im Hub festgelegt' : 'Kein Speicherlimit festgelegt'}</span>
+          <span className="text-micro text-muted">{quota ? 'Speicherlimit im Hub festgelegt' : 'Kein Speicherlimit festgelegt'}</span>
         </div>
       </Sidebar>
 
@@ -465,7 +465,7 @@ export function Assets() {
             <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-x-4 gap-y-1.5">
               {assetUploads.slice(0, 6).map((u) => (
                 <div key={u.id} className="flex flex-col gap-1">
-                  <div className="flex items-center gap-1.5 text-[11px]">
+                  <div className="flex items-center gap-1.5 text-micro">
                     <span className="min-w-0 truncate font-mono">{u.name}</span>
                     <span className="ml-auto font-mono text-muted">{u.status === 'queued' ? 'wartet' : `${u.total ? Math.floor((u.sent / u.total) * 100) : 0} %`}</span>
                     <button type="button" aria-label={`Upload ${u.name} abbrechen`} onClick={() => uploads.cancel(u.id)} className="grid size-4 cursor-pointer place-items-center border-0 bg-transparent p-0 text-muted hover:text-text">
@@ -476,7 +476,7 @@ export function Assets() {
                 </div>
               ))}
             </div>
-            {assetUploads.length > 6 && <span className="text-[11px] text-muted">+ {assetUploads.length - 6} weitere</span>}
+            {assetUploads.length > 6 && <span className="text-micro text-muted">+ {assetUploads.length - 6} weitere</span>}
           </div>
         )}
 
@@ -512,7 +512,7 @@ export function Assets() {
                 <Preview asset={a} />
                 <span className="flex min-w-0 flex-col gap-[3px] px-[11px] pt-[9px] pb-[11px]">
                   <span className="truncate font-mono text-xs">{a.name}</span>
-                  <span className="truncate text-[11px] text-muted">{a.license_note ? `${a.license_note} · ${formatBytes(a.size)}` : assetMeta(a)}</span>
+                  <span className="truncate text-micro text-muted">{a.license_note ? `${a.license_note} · ${formatBytes(a.size)}` : assetMeta(a)}</span>
                 </span>
               </button>
             ))}
@@ -678,7 +678,7 @@ function AssetDetails({ asset, folders, onClose, onChanged }: { asset: Asset; fo
   return (
     <Dock label="Asset-Details">
       <div className="flex items-center justify-between border-b border-line px-3 pt-3 pb-2">
-        <h2 className="text-[15px] font-semibold">Details</h2>
+        <h2 className="text-title font-semibold">Details</h2>
         <Button variant="ghost" size="icon" aria-label="Details schließen" onClick={onClose}>
           <X />
         </Button>
@@ -705,7 +705,7 @@ function AssetDetails({ asset, folders, onClose, onChanged }: { asset: Asset; fo
         ) : asset.kind === 'font' ? (
           <div className="flex flex-col gap-1 rounded-md border border-line bg-surface-sunken p-3.5" style={font ? { fontFamily: font } : undefined}>
             <span className="text-[40px] leading-none font-semibold">Aa</span>
-            <span className="text-[15px]">Zwölf Boxkämpfer jagen Viktor quer über den großen Sylter Deich.</span>
+            <span className="text-title">Zwölf Boxkämpfer jagen Viktor quer über den großen Sylter Deich.</span>
           </div>
         ) : (
           <Preview asset={asset} large />
@@ -726,7 +726,7 @@ function AssetDetails({ asset, folders, onClose, onChanged }: { asset: Asset; fo
             }}
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
           />
-          <span className="text-[11px] text-muted">
+          <span className="text-micro text-muted">
             hochgeladen von {asset.uploaded_by.name} · <RelativeTime value={asset.created_at} />
           </span>
         </div>

@@ -464,7 +464,7 @@ function Editor({ post }: { post: Post }) {
                 aria-current={activeSection === s.id ? 'true' : undefined}
                 onClick={() => document.getElementById(s.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
                 className={cn(
-                  'flex h-7.5 min-w-0 cursor-pointer items-center gap-2 rounded-sm border-0 bg-transparent px-2.5 text-left text-[13px] text-muted hover:bg-surface-raised hover:text-text',
+                  'flex h-7.5 min-w-0 cursor-pointer items-center gap-2 rounded-sm border-0 bg-transparent px-2.5 text-left text-sm text-muted hover:bg-surface-raised hover:text-text',
                   s.sub && 'pl-5.5 text-xs',
                   activeSection === s.id && 'bg-surface-raised font-semibold text-text shadow-[inset_2px_0_0_var(--accent)]',
                 )}

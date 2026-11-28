@@ -111,7 +111,7 @@ export function SearchField({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label={label}
-        className="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] text-text outline-none placeholder:text-muted"
+        className="min-w-0 flex-1 border-0 bg-transparent text-ui text-text outline-none placeholder:text-muted"
       />
     </label>
   );
@@ -146,7 +146,7 @@ export function SwitchField({
 }) {
   const id = useId();
   return (
-    <div className={cn('flex min-w-0 items-center gap-2.5 text-[13px]', className)}>
+    <div className={cn('flex min-w-0 items-center gap-2.5 text-sm', className)}>
       <label className={cn('flex min-w-min flex-1 cursor-pointer items-center gap-2.5', disabled && 'cursor-default')} title={hint}>
         <Switch checked={checked} onCheckedChange={(v) => onChange(v)} disabled={disabled} aria-describedby={help ? `${id}-help` : undefined} />
         <span className={cn(disabled && 'opacity-60')}>{label}</span>
@@ -163,7 +163,7 @@ export function SwitchField({
 /** Key/value grid (`.kv`). */
 export function KeyValue({ items, labelWidth = 120, className }: { items: [ReactNode, ReactNode][]; labelWidth?: number; className?: string }) {
   return (
-    <dl className={cn('grid gap-x-3 gap-y-2 text-[12.5px]', className)} style={{ gridTemplateColumns: `${labelWidth}px minmax(0, 1fr)` }}>
+    <dl className={cn('grid gap-x-3 gap-y-2 text-ui', className)} style={{ gridTemplateColumns: `${labelWidth}px minmax(0, 1fr)` }}>
       {items.map(([k, v], i) => (
         <div key={i} className="contents">
           <dt className="text-muted">{k}</dt>
@@ -195,10 +195,10 @@ export function FieldHead({
 }) {
   return (
     <div className="flex min-w-0 items-baseline gap-2">
-      <label htmlFor={htmlFor} className="text-[12.5px] font-semibold whitespace-nowrap" title={hint}>
+      <label htmlFor={htmlFor} className="text-ui font-semibold whitespace-nowrap" title={hint}>
         {label}
       </label>
-      {note && <span className="truncate text-[11px] text-muted">{note}</span>}
+      {note && <span className="truncate text-micro text-muted">{note}</span>}
       {counter && <span className={cn('ml-auto font-mono text-xs whitespace-nowrap text-muted', over && 'font-semibold text-danger')}>{counter}</span>}
     </div>
   );
@@ -231,7 +231,7 @@ export function NavRow({ active, count, className, children, ...props }: Compone
       type="button"
       aria-current={active ? 'true' : undefined}
       className={cn(
-        'flex h-7.5 w-full min-w-0 cursor-pointer items-center gap-2 rounded-sm px-2.5 text-left text-[13px] text-muted hover:bg-surface-raised hover:text-text [&_svg]:size-4 [&_svg]:shrink-0',
+        'flex h-7.5 w-full min-w-0 cursor-pointer items-center gap-2 rounded-sm px-2.5 text-left text-sm text-muted hover:bg-surface-raised hover:text-text [&_svg]:size-4 [&_svg]:shrink-0',
         active && 'bg-surface-raised font-semibold text-text shadow-[inset_2px_0_0_var(--accent)]',
         className,
       )}

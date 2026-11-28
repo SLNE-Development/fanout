@@ -97,7 +97,7 @@ export function PlatformSection({
                 className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2.5 border-0 bg-transparent p-0 text-left text-text"
               >
                 <ChevronDown aria-hidden="true" className={cn('size-4 shrink-0 transition-transform', !open && '-rotate-90')} />
-                <ChannelLabel channel={t.channel} bold className="text-[13px]" />
+                <ChannelLabel channel={t.channel} bold className="text-sm" />
               </button>
               {!readOnly && (
                 <ActionMenu
@@ -269,7 +269,7 @@ function YouTubeForm(props: FormProps<YouTubeOptions>) {
         <TagInput id={ids.tags} value={options.tags} onChange={(tags) => set({ tags })} disabled={readOnly} placeholder="Tag hinzufügen…" invalid={tagsLength > YOUTUBE_TAGS_LIMIT} />
       </div>
       <div className="flex flex-col gap-1.5">
-        <span id={ids.kids} className="text-[12.5px] font-semibold" title="status.selfDeclaredMadeForKids">
+        <span id={ids.kids} className="text-ui font-semibold" title="status.selfDeclaredMadeForKids">
           Zielgruppe
         </span>
         <RadioGroup
@@ -424,10 +424,10 @@ function TikTokForm(props: FormProps<TikTokOptions> & { info?: { data?: TikTokCr
           ]}
         />
         <div className="flex min-w-0 flex-col gap-1.5">
-          <span className="text-[12.5px] font-semibold" title="video_cover_timestamp_ms">
+          <span className="text-ui font-semibold" title="video_cover_timestamp_ms">
             Cover
           </span>
-          <span className="flex min-h-7.5 items-center text-[13px] text-muted">{coverTimestamp(draft.cover)}</span>
+          <span className="flex min-h-7.5 items-center text-sm text-muted">{coverTimestamp(draft.cover)}</span>
         </div>
       </Grid>
       <TextOverride {...(props as unknown as FormProps<{ description?: string }>)} />
@@ -455,7 +455,7 @@ function TikTokForm(props: FormProps<TikTokOptions> & { info?: { data?: TikTokCr
         />
       </Grid>
       <div className="flex flex-col gap-1.5">
-        <span className="text-[12.5px] font-semibold">Kennzeichnung</span>
+        <span className="text-ui font-semibold">Kennzeichnung</span>
         <Grid cols={3} className="gap-x-6 gap-y-2.5">
           <SwitchField label="Eigene Marke" hint="brand_organic_toggle" checked={options.brand_organic_toggle} disabled={readOnly} onChange={(v) => set({ brand_organic_toggle: v })} />
           <SwitchField label="Branded Content" hint="brand_content_toggle" checked={options.brand_content_toggle} disabled={readOnly} onChange={(v) => set({ brand_content_toggle: v })} />

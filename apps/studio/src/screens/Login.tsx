@@ -132,7 +132,7 @@ export function Login({ onLoggedIn }: { onLoggedIn: (hubUrl: string, me: Me) => 
     <div className="grid h-screen grid-rows-[40px_minmax(0,1fr)] bg-canvas text-text">
       <header className="flex items-center gap-2.5 border-b border-line bg-surface pr-0 pl-2.5" data-tauri-drag-region>
         <BrandMark size={24} />
-        <span className="font-brand text-[15px] font-bold" data-tauri-drag-region>
+        <span className="font-brand text-title font-bold" data-tauri-drag-region>
           Fanout Studio
         </span>
         <span className="flex-1 self-stretch" data-tauri-drag-region />
@@ -151,12 +151,12 @@ export function Login({ onLoggedIn }: { onLoggedIn: (hubUrl: string, me: Me) => 
           <div className="flex flex-col justify-center gap-[18px]">
             <BrandMark size={72} />
             <h1 className="font-brand text-[34px] leading-tight font-bold">Fanout Studio</h1>
-            <p className="text-[14px] text-muted">
+            <p className="text-base text-muted">
               Ein Video hochladen, Texte setzen, einmal planen – YouTube, TikTok und Instagram übernimmt dein Hub.
             </p>
             {recent.length > 0 && (
               <div className="flex flex-col gap-2">
-                <h2 className="pt-2 text-[11px] font-semibold tracking-wider text-muted uppercase">Zuletzt verbunden</h2>
+                <h2 className="pt-2 text-micro font-semibold tracking-wider text-muted uppercase">Zuletzt verbunden</h2>
                 <ul className="m-0 flex list-none flex-col gap-2 p-0">
                   {recent.map((r) => (
                     <li key={r.url} className="flex items-center gap-1">
@@ -164,7 +164,7 @@ export function Login({ onLoggedIn }: { onLoggedIn: (hubUrl: string, me: Me) => 
                         type="button"
                         onClick={() => pick(r)}
                         className={cn(
-                          'flex h-10 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm border border-line px-2.5 text-left text-[13px] hover:border-line-strong',
+                          'flex h-10 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm border border-line px-2.5 text-left text-sm hover:border-line-strong',
                           normalizeHubInput(hubUrl) === r.url && 'border-primary',
                         )}
                       >
@@ -183,7 +183,7 @@ export function Login({ onLoggedIn }: { onLoggedIn: (hubUrl: string, me: Me) => 
           </div>
 
           <form onSubmit={submit} className="flex flex-col gap-4 rounded-md border border-line bg-surface p-[22px]" noValidate>
-            <h2 className="text-[15px] font-semibold">Mit Hub verbinden</h2>
+            <h2 className="text-title font-semibold">Mit Hub verbinden</h2>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={ids.hub}>Hub-Adresse</Label>
               <Input

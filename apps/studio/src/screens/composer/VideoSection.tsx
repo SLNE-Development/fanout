@@ -203,7 +203,7 @@ export function VideoSection({
                 <button
                   type="button"
                   onClick={playback.request}
-                  className="flex cursor-pointer flex-col items-center gap-1.5 border-0 bg-transparent p-2 text-center text-[11px] text-muted hover:text-text"
+                  className="flex cursor-pointer flex-col items-center gap-1.5 border-0 bg-transparent p-2 text-center text-micro text-muted hover:text-text"
                 >
                   <Play className="size-5" aria-hidden="true" />
                   {playback.error ? 'Erneut laden' : `Vorschau laden (${formatBytes(media.size)})`}
@@ -270,7 +270,7 @@ export function VideoSection({
                   {!readOnly && (
                     <Button className="h-[92px] w-[88px] flex-col justify-center text-center whitespace-normal" onClick={() => void pickCoverImage()} disabled={uploadingCover}>
                       {uploadingCover ? <Spinner /> : <ImagePlus />}
-                      <span className="text-[11px]">Eigenes Bild</span>
+                      <span className="text-micro">Eigenes Bild</span>
                     </Button>
                   )}
                 </div>

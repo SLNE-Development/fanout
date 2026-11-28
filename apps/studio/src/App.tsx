@@ -107,7 +107,7 @@ function Root() {
       <div className="grid h-screen place-items-center bg-canvas p-6">
         <div role="alert" className="flex max-w-md flex-col items-center gap-3 rounded-md border border-line bg-surface p-6 text-center">
           <CloudOff aria-hidden="true" className="size-8 text-danger" />
-          <h1 className="m-0 text-[15px] font-semibold">Hub nicht erreichbar</h1>
+          <h1 className="m-0 text-title font-semibold">Hub nicht erreichbar</h1>
           <p className="m-0 text-xs text-muted">{phase.message}</p>
           <div className="mt-1 flex gap-2">
             <Button variant="primary" onClick={() => void restore()}>

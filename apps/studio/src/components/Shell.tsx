@@ -85,7 +85,7 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
   return (
     <header className="flex min-w-0 items-center gap-2.5 border-b border-line bg-surface pr-0 pl-2.5" data-tauri-drag-region>
       <BrandMark size={24} />
-      <span className="font-brand text-[15px] font-bold whitespace-nowrap" data-tauri-drag-region>
+      <span className="font-brand text-title font-bold whitespace-nowrap" data-tauri-drag-region>
         Fanout Studio
       </span>
       <span className="flex min-w-0 items-center gap-1.5 text-xs" title={`${online ? 'Verbunden mit' : 'Keine Verbindung zu'} ${hubUrl}`}>
@@ -97,7 +97,7 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
         <button
           type="button"
           onClick={onSearch}
-          className="flex h-7 w-full max-w-[380px] cursor-pointer items-center gap-2 rounded-sm border border-line bg-surface-sunken px-2 text-[12.5px] text-muted hover:border-line-strong"
+          className="flex h-7 w-full max-w-[380px] cursor-pointer items-center gap-2 rounded-sm border border-line bg-surface-sunken px-2 text-ui text-muted hover:border-line-strong"
         >
           <Search aria-hidden="true" className="size-3.5" />
           <span className="flex-1 truncate text-left">Posts, Seiten und Aktionen suchen…</span>
@@ -136,7 +136,7 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
       )}
       <ActionMenu
         label={`Konto von ${me.name}`}
-        triggerClassName="size-6.5 rounded-full border-line bg-surface-raised text-[11px] font-semibold"
+        triggerClassName="size-6.5 rounded-full border-line bg-surface-raised text-micro font-semibold"
         trigger={<span aria-hidden="true">{initials(me.name)}</span>}
         items={[
           { label: 'Einstellungen', icon: <Settings />, onSelect: () => void navigate({ name: 'settings', section: 'account' }) },

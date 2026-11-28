@@ -259,7 +259,7 @@ export function VideoAnalytics({ postId }: { postId: string }) {
                   {youtube.isError && <Notice tone="warning">{errorMessage(youtube.error)}</Notice>}
                   {retention.length > 1 && (
                     <div className="flex flex-col gap-1.5">
-                      <span className="text-[12.5px] font-semibold">Zuschauerbindung</span>
+                      <span className="text-ui font-semibold">Zuschauerbindung</span>
                       <div className="h-[80px]" role="img" aria-label={`Zuschauerbindung fällt auf ${formatPercent(lastRetention?.watch_ratio ?? 0)} am Ende`}>
                         <ResponsiveContainer width="100%" height="100%">
                           <LineChart data={retention} margin={{ top: 4, right: 2, bottom: 0, left: 2 }}>
@@ -275,7 +275,7 @@ export function VideoAnalytics({ postId }: { postId: string }) {
                           </LineChart>
                         </ResponsiveContainer>
                       </div>
-                      <span className="flex justify-between text-[11px] text-muted">
+                      <span className="flex justify-between text-micro text-muted">
                         <span>0:00 · {formatPercent(retention[0]?.watch_ratio ?? 1)}</span>
                         <span>
                           {formatDuration(p.media?.duration_ms ?? null)} · {formatPercent(lastRetention?.watch_ratio ?? 0)}
@@ -295,7 +295,7 @@ export function VideoAnalytics({ postId }: { postId: string }) {
                   </div>
                   {trafficTotal > 0 && (
                     <div className="flex flex-col gap-[7px]">
-                      <span className="text-[12.5px] font-semibold">Herkunft der Aufrufe</span>
+                      <span className="text-ui font-semibold">Herkunft der Aufrufe</span>
                       {youtube.data!.traffic_sources
                         .slice()
                         .sort((a, b) => b.views - a.views)
