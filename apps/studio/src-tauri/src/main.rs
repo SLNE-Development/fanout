@@ -1,9 +1,13 @@
 // Hide the console window in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod engine;
 mod error;
 mod hub;
+mod localai;
+mod media;
 mod session;
+mod transcribe;
 
 fn main() {
     let state = hub::AppState::new().expect("HTTP-Client konnte nicht erstellt werden");
@@ -13,6 +17,7 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(state)
+        .manage(engine::EngineState::default())
         .invoke_handler(tauri::generate_handler![
             hub::hub_probe,
             hub::login,
@@ -26,6 +31,34 @@ fn main() {
             hub::cache_media,
             hub::register_local_file,
             hub::file_size,
+            engine::engine_settings,
+            engine::engine_save_settings,
+            engine::engine_allow_file,
+            engine::engine_paths,
+            engine::engine_cancel,
+            media::ffmpeg_status,
+            media::ffmpeg_download,
+            media::media_probe,
+            media::media_analyze,
+            media::media_frames,
+            media::media_render,
+            media::media_render_preview,
+            transcribe::whisper_models,
+            transcribe::whisper_download,
+            transcribe::whisper_delete,
+            transcribe::transcribe_media,
+            transcribe::transcript_export,
+            transcribe::transcript_export_file,
+            transcribe::transcript_cut_suggestions,
+            transcribe::write_text_file,
+            localai::localai_health,
+            localai::localai_models,
+            localai::localai_caption,
+            localai::localai_title_variants,
+            localai::localai_chapters,
+            localai::localai_classify_comments,
+            localai::localai_highlights,
+            localai::localai_broll_keywords,
         ])
         .run(tauri::generate_context!())
         .expect("Fanout Studio konnte nicht gestartet werden");
