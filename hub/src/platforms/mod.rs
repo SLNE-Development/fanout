@@ -48,6 +48,43 @@ impl Platform {
     }
 }
 
+/// Base URLs of the platform APIs. Production uses the defaults; tests point them at a mock server.
+#[derive(Clone, Debug)]
+pub struct Endpoints {
+    pub youtube_api: String,
+    pub youtube_upload: String,
+    pub youtube_analytics: String,
+    /// Graph API host without version (`https://graph.facebook.com`).
+    pub graph: String,
+    pub tiktok_api: String,
+}
+
+impl Default for Endpoints {
+    fn default() -> Self {
+        Endpoints {
+            youtube_api: youtube::API.into(),
+            youtube_upload: youtube::UPLOAD_API.into(),
+            youtube_analytics: youtube::ANALYTICS.into(),
+            graph: instagram::GRAPH.into(),
+            tiktok_api: tiktok::API.into(),
+        }
+    }
+}
+
+impl Endpoints {
+    /// Every API on one mock server: `{base}/youtube/v3`, `{base}/upload/youtube/v3`, `{base}/v2/reports`,
+    /// `{base}` (Graph, versioned paths) and `{base}/v2` (TikTok).
+    pub fn mock(base: &str) -> Self {
+        Endpoints {
+            youtube_api: format!("{base}/youtube/v3"),
+            youtube_upload: format!("{base}/upload/youtube/v3"),
+            youtube_analytics: format!("{base}/v2/reports"),
+            graph: base.to_owned(),
+            tiktok_api: format!("{base}/v2"),
+        }
+    }
+}
+
 /// OAuth client of one platform app, as entered by an admin (stored encrypted in `platform_apps`).
 #[derive(Clone, Debug)]
 pub struct OAuthApp {

@@ -13,9 +13,9 @@ use crate::state::AppState;
 const P: Platform = Platform::YouTube;
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
-const API: &str = "https://www.googleapis.com/youtube/v3";
-const UPLOAD_API: &str = "https://www.googleapis.com/upload/youtube/v3";
-const ANALYTICS: &str = "https://youtubeanalytics.googleapis.com/v2/reports";
+pub const API: &str = "https://www.googleapis.com/youtube/v3";
+pub const UPLOAD_API: &str = "https://www.googleapis.com/upload/youtube/v3";
+pub const ANALYTICS: &str = "https://youtubeanalytics.googleapis.com/v2/reports";
 /// `youtube.force-ssl` covers everything `youtube` does and is the scope `captions.insert` requires.
 pub const SCOPES: &str = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl https://www.googleapis.com/auth/yt-analytics.readonly";
 /// Documented limits: thumbnails ≤ 50 MB (image/jpeg, image/png); captions are capped lower here to bound memory.
@@ -23,6 +23,15 @@ const MAX_THUMBNAIL_BYTES: i64 = 50 * 1024 * 1024;
 const MAX_CAPTION_BYTES: i64 = 1024 * 1024;
 /// How long a custom thumbnail waits for YouTube's processing (thumbnails.set for Shorts needs it finished).
 const MAX_THUMBNAIL_WAIT: i64 = 2;
+
+/// Data API URL (host overridable for tests).
+fn api(state: &AppState, path: &str) -> String {
+    format!("{}/{path}", state.cfg.endpoints.youtube_api)
+}
+
+fn upload_api(state: &AppState, path: &str) -> String {
+    format!("{}/{path}", state.cfg.endpoints.youtube_upload)
+}
 
 pub fn authorize_url(app: &OAuthApp, redirect_uri: &str, state: &str) -> String {
     let mut url = url::Url::parse(AUTH_URL).expect("static url");
@@ -209,7 +218,7 @@ async fn upload(state: &AppState, auth: &ChannelAuth, input: &PublishInput, prog
         let part = "snippet,status,paidProductPlacementDetails";
         let notify = opt_bool(&input.options, "notify_subscribers", true).to_string();
         let resp = http
-            .post(format!("{UPLOAD_API}/videos"))
+            .post(upload_api(state, "videos"))
             .query(&[("uploadType", "resumable"), ("part", part), ("notifySubscribers", notify.as_str())])
             .bearer_auth(&auth.access_token)
             .header("X-Upload-Content-Length", size.to_string())
@@ -260,7 +269,7 @@ async fn processing_status(state: &AppState, auth: &ChannelAuth, video_id: &str)
         P,
         state
             .http
-            .get(format!("{API}/videos"))
+            .get(api(state, "videos"))
             .query(&[("part", "processingDetails"), ("id", video_id)])
             .bearer_auth(&auth.access_token)
             .send()
@@ -315,7 +324,7 @@ pub async fn publish(state: &AppState, auth: &ChannelAuth, input: &PublishInput)
             Some((size, stored_type)) if size <= MAX_THUMBNAIL_BYTES && matches!(stored_type.as_str(), "image/jpeg" | "image/png") => {
                 let stream = crate::storage::stream_from(state.store.as_ref(), key, 0).await?;
                 let resp = http
-                    .post(format!("{UPLOAD_API}/thumbnails/set"))
+                    .post(upload_api(state, "thumbnails/set"))
                     .timeout(super::upload_timeout(size as u64))
                     .query(&[("videoId", video_id.as_str()), ("uploadType", "media")])
                     .bearer_auth(&auth.access_token)
@@ -342,7 +351,7 @@ pub async fn publish(state: &AppState, auth: &ChannelAuth, input: &PublishInput)
         && progress["playlist_done"].is_null()
     {
         let resp = http
-            .post(format!("{API}/playlistItems"))
+            .post(api(state, "playlistItems"))
             .query(&[("part", "snippet")])
             .bearer_auth(&auth.access_token)
             .json(&json!({ "snippet": { "playlistId": playlist, "resourceId": { "kind": "youtube#video", "videoId": video_id } } }))
@@ -386,7 +395,7 @@ pub async fn publish(state: &AppState, auth: &ChannelAuth, input: &PublishInput)
             body.extend_from_slice(&file);
             body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
             let resp = http
-                .post(format!("{UPLOAD_API}/captions"))
+                .post(upload_api(state, "captions"))
                 .query(&[("part", "snippet"), ("uploadType", "multipart")])
                 .bearer_auth(&auth.access_token)
                 .header("Content-Type", format!("multipart/related; boundary={boundary}"))
@@ -429,7 +438,7 @@ pub async fn publish(state: &AppState, auth: &ChannelAuth, input: &PublishInput)
 pub async fn set_privacy(state: &AppState, auth: &ChannelAuth, video_id: &str, privacy: &str) -> PResult<()> {
     let current = super::json(
         P,
-        state.http.get(format!("{API}/videos")).query(&[("part", "status"), ("id", video_id)]).bearer_auth(&auth.access_token).send().await?,
+        state.http.get(api(state, "videos")).query(&[("part", "status"), ("id", video_id)]).bearer_auth(&auth.access_token).send().await?,
     )
     .await?;
     let mut status = current["items"]
@@ -448,7 +457,7 @@ pub async fn set_privacy(state: &AppState, auth: &ChannelAuth, video_id: &str, p
     }
     let resp = state
         .http
-        .put(format!("{API}/videos"))
+        .put(api(state, "videos"))
         .query(&[("part", "status")])
         .bearer_auth(&auth.access_token)
         .json(&json!({ "id": video_id, "status": status }))
@@ -460,7 +469,7 @@ pub async fn set_privacy(state: &AppState, auth: &ChannelAuth, video_id: &str, p
 
 /// Deletes a video (videos.delete, 50 quota units). A video that is already gone counts as deleted.
 pub async fn delete_video(state: &AppState, auth: &ChannelAuth, video_id: &str) -> PResult<()> {
-    let resp = state.http.delete(format!("{API}/videos")).query(&[("id", video_id)]).bearer_auth(&auth.access_token).send().await?;
+    let resp = state.http.delete(api(state, "videos")).query(&[("id", video_id)]).bearer_auth(&auth.access_token).send().await?;
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(());
     }
@@ -473,7 +482,7 @@ pub async fn playlists(state: &AppState, auth: &ChannelAuth) -> PResult<Vec<(Str
         P,
         state
             .http
-            .get(format!("{API}/playlists"))
+            .get(api(state, "playlists"))
             .query(&[("part", "snippet"), ("mine", "true"), ("maxResults", "50")])
             .bearer_auth(&auth.access_token)
             .send()
@@ -496,7 +505,7 @@ fn num(v: &Value) -> i64 {
 }
 
 async fn report(state: &AppState, auth: &ChannelAuth, params: &[(&str, String)]) -> PResult<Value> {
-    super::json(P, state.http.get(ANALYTICS).query(params).bearer_auth(&auth.access_token).send().await?).await
+    super::json(P, state.http.get(&state.cfg.endpoints.youtube_analytics).query(params).bearer_auth(&auth.access_token).send().await?).await
 }
 
 fn apply_analytics(m: &mut Metrics, minutes: &Value, avg: &Value, shares: &Value) {
@@ -545,7 +554,7 @@ pub async fn metrics(state: &AppState, auth: &ChannelAuth, ids: &[String], since
             P,
             state
                 .http
-                .get(format!("{API}/videos"))
+                .get(api(state, "videos"))
                 .query(&[("part", "statistics"), ("id", &chunk.join(","))])
                 .bearer_auth(&auth.access_token)
                 .send()
@@ -571,7 +580,7 @@ pub async fn metrics(state: &AppState, auth: &ChannelAuth, ids: &[String], since
 pub async fn followers(state: &AppState, auth: &ChannelAuth) -> PResult<Option<i64>> {
     let v = super::json(
         P,
-        state.http.get(format!("{API}/channels")).query(&[("part", "statistics"), ("mine", "true")]).bearer_auth(&auth.access_token).send().await?,
+        state.http.get(api(state, "channels")).query(&[("part", "statistics"), ("mine", "true")]).bearer_auth(&auth.access_token).send().await?,
     )
     .await?;
     Ok(v["items"].get(0).map(|i| num(&i["statistics"]["subscriberCount"])))

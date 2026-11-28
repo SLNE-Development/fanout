@@ -17,7 +17,7 @@ use crate::state::AppState;
 
 const P: Platform = Platform::Instagram;
 const AUTH_URL: &str = "https://www.facebook.com/dialog/oauth";
-const GRAPH: &str = "https://graph.facebook.com";
+pub const GRAPH: &str = "https://graph.facebook.com";
 const VERSION: &str = "v27.0";
 /// How long we wait for Instagram to process a container before giving up (containers expire after 24 h).
 const MAX_PROCESSING: i64 = 2;
@@ -27,13 +27,19 @@ const POLL_SECONDS: i64 = 60;
 const REEL_METRICS: &str = "views,reach,likes,comments,shares,saved,ig_reels_avg_watch_time,ig_reels_video_view_total_time";
 const STORY_METRICS: &str = "views,reach,shares";
 
-fn api(path: &str) -> String {
+/// Default Graph API host, used by the OAuth exchange (which runs before a channel exists).
+fn default_api(path: &str) -> String {
     format!("{GRAPH}/{VERSION}/{path}")
+}
+
+/// Graph API URL for calls on behalf of a channel; the host can be overridden (tests).
+fn api(state: &AppState, path: &str) -> String {
+    format!("{}/{VERSION}/{path}", state.cfg.endpoints.graph)
 }
 
 /// GET on the Graph API; the token goes into the `Authorization` header, never into the URL.
 fn get(state: &AppState, auth: &ChannelAuth, path: &str) -> reqwest::RequestBuilder {
-    state.http.get(api(path)).bearer_auth(&auth.access_token)
+    state.http.get(api(state, path)).bearer_auth(&auth.access_token)
 }
 
 /// Facebook Login for Business dialog. `config_id` replaces `scope`; configurations issuing system user
@@ -92,7 +98,7 @@ pub async fn exchange(http: &reqwest::Client, app: &OAuthApp, redirect: &str, co
     // Documented as a GET with the secret in the query; reqwest errors are reported without the URL.
     let v = super::json(
         P,
-        http.get(api("oauth/access_token"))
+        http.get(default_api("oauth/access_token"))
             .query(&[
                 ("client_id", app.client_id.as_str()),
                 ("client_secret", app.client_secret.as_str()),
@@ -104,7 +110,7 @@ pub async fn exchange(http: &reqwest::Client, app: &OAuthApp, redirect: &str, co
     )
     .await?;
     let token = v["access_token"].as_str().ok_or_else(|| PlatformError::fatal("Instagram: kein access_token"))?;
-    let scopes = match http.get(api("me/permissions")).bearer_auth(token).send().await {
+    let scopes = match http.get(default_api("me/permissions")).bearer_auth(token).send().await {
         Ok(r) => super::json(P, r).await.map(|v| granted(&v)).unwrap_or_default(),
         Err(_) => Vec::new(),
     };
@@ -118,7 +124,7 @@ pub async fn exchange(http: &reqwest::Client, app: &OAuthApp, redirect: &str, co
             query.push(("after", cursor.clone()));
         }
         let page =
-            super::json(P, http.get(api("me/assigned_instagram_accounts")).query(&query).bearer_auth(&set.access_token).send().await?)
+            super::json(P, http.get(default_api("me/assigned_instagram_accounts")).query(&query).bearer_auth(&set.access_token).send().await?)
                 .await?;
         list.extend(accounts(&page));
         after = page
@@ -201,7 +207,7 @@ async fn create_container(state: &AppState, auth: &ChannelAuth, input: &PublishI
     }
     let v = super::json(
         P,
-        state.http.post(api(&format!("{}/media", auth.external_id))).bearer_auth(&auth.access_token).form(&params).send().await?,
+        state.http.post(api(state, &format!("{}/media", auth.external_id))).bearer_auth(&auth.access_token).form(&params).send().await?,
     )
     .await?;
     v["id"].as_str().map(str::to_owned).ok_or_else(|| PlatformError::retry("Instagram: keine Container-ID"))
@@ -269,7 +275,7 @@ pub async fn publish(state: &AppState, auth: &ChannelAuth, input: &PublishInput)
                 P,
                 state
                     .http
-                    .post(api(&format!("{}/media_publish", auth.external_id)))
+                    .post(api(state, &format!("{}/media_publish", auth.external_id)))
                     .bearer_auth(&auth.access_token)
                     .form(&[("creation_id", container.as_str())])
                     .send()

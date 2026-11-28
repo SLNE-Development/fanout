@@ -12,7 +12,7 @@ use crate::state::AppState;
 
 const P: Platform = Platform::TikTok;
 const AUTH_URL: &str = "https://www.tiktok.com/v2/auth/authorize/";
-const API: &str = "https://open.tiktokapis.com/v2";
+pub const API: &str = "https://open.tiktokapis.com/v2";
 /// Direct Post needs `video.publish` only (`video.upload` is the inbox/draft flow, which the Hub does not use).
 pub const SCOPES: &str = "user.info.basic,user.info.profile,user.info.stats,video.publish,video.list";
 
@@ -51,6 +51,11 @@ fn truncate_utf16(text: &str, max: usize) -> String {
             used <= max
         })
         .collect()
+}
+
+/// Open API URL for calls on behalf of a channel (host overridable for tests).
+fn api(state: &AppState, path: &str) -> String {
+    format!("{}/{path}", state.cfg.endpoints.tiktok_api)
 }
 
 pub fn authorize_url(app: &OAuthApp, redirect_uri: &str, state: &str) -> String {
@@ -124,7 +129,7 @@ pub async fn refresh(http: &reqwest::Client, app: &OAuthApp, refresh_token: &str
 pub async fn creator_info(state: &AppState, auth: &ChannelAuth) -> PResult<Value> {
     let v = super::json(
         P,
-        state.http.post(format!("{API}/post/publish/creator_info/query/")).bearer_auth(&auth.access_token).json(&json!({})).send().await?,
+        state.http.post(api(state, "post/publish/creator_info/query/")).bearer_auth(&auth.access_token).json(&json!({})).send().await?,
     )
     .await?;
     Ok(v["data"].clone())
@@ -171,7 +176,7 @@ async fn upload(state: &AppState, auth: &ChannelAuth, input: &PublishInput, prog
         P,
         state
             .http
-            .post(format!("{API}/post/publish/video/init/"))
+            .post(api(state, "post/publish/video/init/"))
             .bearer_auth(&auth.access_token)
             .json(&json!({
                 "post_info": post_info,
@@ -235,7 +240,7 @@ pub async fn publish(state: &AppState, auth: &ChannelAuth, input: &PublishInput)
         P,
         state
             .http
-            .post(format!("{API}/post/publish/status/fetch/"))
+            .post(api(state, "post/publish/status/fetch/"))
             .bearer_auth(&auth.access_token)
             .json(&json!({ "publish_id": publish_id }))
             .send()
@@ -284,7 +289,7 @@ pub async fn metrics(state: &AppState, auth: &ChannelAuth, ids: &[String]) -> PR
             P,
             state
                 .http
-                .post(format!("{API}/video/query/"))
+                .post(api(state, "video/query/"))
                 .query(&[("fields", "id,view_count,like_count,comment_count,share_count")])
                 .bearer_auth(&auth.access_token)
                 .json(&json!({ "filters": { "video_ids": chunk } }))
@@ -312,7 +317,7 @@ pub async fn metrics(state: &AppState, auth: &ChannelAuth, ids: &[String]) -> PR
 pub async fn followers(state: &AppState, auth: &ChannelAuth) -> PResult<Option<i64>> {
     let v = super::json(
         P,
-        state.http.get(format!("{API}/user/info/")).query(&[("fields", "follower_count")]).bearer_auth(&auth.access_token).send().await?,
+        state.http.get(api(state, "user/info/")).query(&[("fields", "follower_count")]).bearer_auth(&auth.access_token).send().await?,
     )
     .await?;
     Ok(v["data"]["user"]["follower_count"].as_i64())
