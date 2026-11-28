@@ -9,6 +9,11 @@ Ids are UUID strings, timestamps RFC 3339 UTC strings (`2026-11-27T17:00:00Z`), 
 - **Admin UI (browser)** relies on the `fanout_session` cookie that login sets (HttpOnly, SameSite=Strict).
 - Both work on every endpoint. A missing/invalid session → `401`; missing permission → `403`.
 - Cookie-authenticated writes (anything but `GET`/`HEAD`/`OPTIONS`) need an `Origin` equal to the origin of `PUBLIC_BASE_URL` (or `Sec-Fetch-Site: same-origin`), otherwise `403`; further origins (e.g. the Vite dev server `http://localhost:5173`) can be allowed via `EXTRA_ALLOWED_ORIGINS` (comma-separated). Bearer requests are not affected.
+- **API tokens** (`fanout_…`, see [API tokens](#api-tokens)) work as `Authorization: Bearer` too. Their effective
+  permissions are the user's *current* permissions intersected with the token's scopes. Tokens of kind `agent`
+  (agent tokens, MCP OAuth tokens) may only *read* the REST API (`GET`/`HEAD`) and upload files (`POST /api/media`,
+  `POST /api/assets`); every change goes through [commands](#commands), so the approval gate cannot be skipped
+  (`403` otherwise).
 
 ## Errors
 
@@ -153,7 +158,11 @@ type Job = {
   run_at: string; attempts: number; last_error: string | null; updated_at: string;
   post: { id: string; title: string } | null; channel: ChannelRef | null;
 };
-type AuditEntry = { id: number; at: string; actor: UserRef | null; action: string; target: string | null; detail: unknown };
+type AuditEntry = {
+  id: number; at: string; actor: UserRef | null; action: string; target: string | null; detail: unknown;
+  actor_kind: 'session' | 'human' | 'agent' | null;   // login session, personal token, agent token / MCP; null = system
+  token_id: string | null;                           // the API token used
+};
 ```
 
 | Method & path | Body → Response |
@@ -320,3 +329,147 @@ type Metrics = {
 ### Public
 
 `GET /public/media/:id?exp=&sig=` – time-limited signed download URL that the Hub hands to Instagram. Not for clients.
+
+## Agents & automation
+
+### API tokens
+
+Personal access tokens for scripts and the CLI (`human`) or for agents (`agent`). Any logged-in user manages their
+own; no extra permission is needed. The token is returned **once**, only its SHA-256 hash is stored.
+
+```ts
+type ApiToken = {
+  id: string; name: string; kind: 'human' | 'agent';
+  scopes: string[] | null;          // permission keys; null = everything the user may do
+  created_at: string; expires_at: string | null; last_used_at: string | null;
+  oauth_client: string | null;      // name of the MCP client for tokens issued via OAuth (they show up here too)
+};
+```
+
+| Method & path | Body → Response |
+|---|---|
+| `GET /api/me/tokens` | → `ApiToken[]` (newest first) |
+| `POST /api/me/tokens` | `{ name, kind?: 'human' \| 'agent' (default human), scopes?: string[], expires_at?: string }` → `201 ApiToken & { token: string }`. Scopes must be permissions the user holds (globally or on a channel), else `400`; at least one. `expires_at` in the future, at most one year; absent = never. Only with a login session (a token cannot create tokens → `403`). Audit `token.create`. |
+| `DELETE /api/me/tokens/:id` | → `204`, the token stops working immediately (for OAuth tokens this ends the MCP connection, including its refresh token). Audit `token.revoke`. |
+
+Scopes narrow, never widen: if the user later loses a permission, the token loses it too. A scoped token never
+counts as admin unless it carries every permission.
+
+### Commands
+
+The command registry is the single list of actions for agents (MCP), the `fanout` CLI and the Studio command
+palette. Executors call the same code as the REST endpoints, so every permission check and validation is identical.
+
+```ts
+type CommandInfo = {
+  name: string;                     // dot-separated, e.g. "post.schedule"
+  title: string; description: string;                 // German
+  risk: 'read' | 'write' | 'publish' | 'destructive';
+  permissions: string[];            // required permission(s)
+  permission_mode: 'any' | 'all';   // one of them is enough / all are needed
+  channel_scoped: boolean;          // permission may be held for single channels only
+  approval: 'never' | 'always' | 'if_post_released';  // when an agent's call becomes a proposal
+  human_only: boolean;              // never offered to agents (deciding proposals)
+  input_schema: JSONSchema;         // draft 2020-12, subschemas inlined, unknown fields rejected
+  output_schema: JSONSchema;
+};
+```
+
+| Method & path | Body → Response |
+|---|---|
+| `GET /api/commands` | → `CommandInfo[]` – only commands the caller may use (agents: without `human_only`) |
+| `POST /api/commands/:name` | `{ input?: object, reason?: string }` → `200 { status: 'done', result }` or, for an agent and a command that needs approval, `202 { status: 'proposed', proposal: Proposal }`. Invalid input → `400`, unknown command → `404`, missing permission → `403`; errors of the command itself as for the REST endpoint. |
+
+Catalog (risk in brackets; `*` = needs approval for agents):
+
+| Area | Commands |
+|---|---|
+| Posts | `post.list`, `post.get`, `post.campaigns`, `calendar.list` (read) · `post.create`, `post.update`¹, `post.duplicate`, `post.submit`, `post.reject` (write) · `post.approve`*, `post.schedule`*, `post.publish_now`*, `post.unschedule`* (publish) · `post.delete`* (destructive) |
+| Channels | `channel.list` (read) |
+| Media & assets | `media.get`, `media.upload_info`, `asset.list`, `asset.folders` (read) · `asset.update` (write) · `asset.delete`* (destructive) |
+| Templates | `template.list` (read) · `template.create`, `template.update` (write) · `template.delete`* (destructive) |
+| Analytics | `analytics.summary`, `analytics.post`, `analytics.channel` (read) |
+| System | `system.status` (read, `admin.access` + `audit.view`) |
+| Proposals | `proposal.list`, `proposal.get` (read; agents only see their own) · `proposal.approve`, `proposal.reject` (human only) |
+
+¹ `post.update` needs approval for agents when the post is already approved, scheduled or published.
+
+Files are not uploaded through commands: `media.upload_info` returns the URL and headers for the raw upload
+(`POST /api/media?filename=…` for post media, `POST /api/assets?filename=…` for the asset library), which agent tokens
+may call directly; the returned id is then used as `media_id` in `post.create` / `post.update`.
+
+### Proposals (approval gate)
+
+When the caller is an agent, commands with risk `publish` or `destructive` – and `post.update` on a post that is
+already approved or scheduled – are not executed. They are stored as a proposal that a human approves or rejects.
+The gate is the *only* thing that stops the agent – approval never lets it do more than it could itself:
+
+- **On proposal:** the command's full resource check runs for the agent (post visible to it, permission on every
+  channel of the post, asset ownership …). If it fails the request fails (`403`, or `404` for a post the agent
+  cannot see – so no title or summary of it leaks) and no proposal is stored.
+- **On approval:** the check runs again for the approver (`403` keeps the proposal open for someone else) and for
+  the agent as it stands *now* (current grants ∩ token scopes). If the agent lost the right, or its token was
+  revoked or expired, the proposal becomes `failed` (`409`). The command then runs as the approver with the
+  **intersection** of approver's and agent's permissions.
+- Humans only see others' proposals they could approve on exactly that input.
+
+Approval runs the stored command as the approving human and is audit-logged
+(`proposal.create` by the agent, `proposal.approve` / `proposal.reject` / `proposal.failed` by the human, plus the
+command's own entry). Pending proposals expire after 7 days.
+
+```ts
+type Proposal = {
+  id: string; command: string; input: object;
+  summary: string;                  // German one-liner, e.g. "Post planen – „Herbst-Teaser“ (2026-12-01T17:00:00Z)"
+  reason: string | null;            // the agent's reason
+  requested_by: string; requested_by_name: string | null; token_id: string | null;
+  status: 'pending' | 'approved' | 'rejected' | 'expired' | 'failed';
+  decided_by: string | null; decided_by_name: string | null; decided_at: string | null; decision_note: string | null;
+  result: unknown | null;           // command output after approval
+  error: string | null;             // why the approved command failed
+  created_at: string; expires_at: string;
+};
+```
+
+| Method & path | Body → Response |
+|---|---|
+| `GET /api/proposals?status=&mine=` | → `Proposal[]` (newest first, max 200): own proposals plus – for humans – those the caller could approve or has decided |
+| `GET /api/proposals/:id` | → `Proposal` |
+| `POST /api/proposals/:id/approve` | `{ note? }` → `Proposal` (`approved`, with `result`). Needs the command's permission; agents → `403`; not pending → `409`. If the command fails it is `failed` and the error is returned – except a missing permission (`403`), which leaves it pending for someone else. |
+| `POST /api/proposals/:id/reject` | `{ note? }` → `Proposal` (`rejected`) |
+
+### MCP server
+
+`POST /mcp` speaks the MCP streamable HTTP transport (stateless, JSON responses). Tools are generated from the
+command catalog for the authenticated user: tool name = command name with `_` instead of `.` (`post_create`,
+`proposal_list`, …), German descriptions, the input schema of the command, annotations (`readOnlyHint`,
+`destructiveHint`). Tools that may need approval get an extra optional argument `approval_note` (the reason shown to
+the approver); such a call returns a text saying it is waiting for approval plus the proposal as JSON. Command
+errors come back as tool results with `isError: true` and the German message.
+
+Authentication: `Authorization: Bearer <token>` only (OAuth access token, agent token or personal token – never the
+session cookie). **Every MCP call counts as an agent call**, whatever the token kind. Without a valid token the
+answer is `401` with `WWW-Authenticate: Bearer resource_metadata="https://<hub>/.well-known/oauth-protected-resource/mcp"`
+(plus `error="invalid_token"` for a bad token), which lets MCP clients start the OAuth flow.
+
+**Connecting Claude:** in claude.ai (Settings → Connectors → Add custom connector) or Claude Desktop add the URL
+`https://<hub>/mcp` (the Hub's `PUBLIC_BASE_URL` + `/mcp`). The client registers itself, the browser opens the Hub's
+consent page, you log in with your Fanout account and allow access. The connection then appears under
+`GET /api/me/tokens` (`oauth_client`) and can be revoked there. For clients without OAuth (scripts, Claude Code
+with a header), create an agent token and send it as `Authorization: Bearer fanout_agt_…`.
+
+### OAuth 2.1 for MCP connectors
+
+The Hub is its own authorization server (paths under `/oauth2/`; `/oauth/:platform/callback` stays the platform login).
+
+| Method & path | Description |
+|---|---|
+| `GET /.well-known/oauth-protected-resource` (also `…/mcp`) | RFC 9728: `{ resource: "<base>/mcp", authorization_servers: ["<base>"], bearer_methods_supported: ["header"], scopes_supported: ["fanout"] }` |
+| `GET /.well-known/oauth-authorization-server` | RFC 8414 metadata: endpoints below, `response_types_supported: ["code"]`, `grant_types_supported: ["authorization_code", "refresh_token"]`, `code_challenge_methods_supported: ["S256"]`, `token_endpoint_auth_methods_supported: ["none"]` |
+| `POST /oauth2/register` | RFC 7591 dynamic client registration (public clients): `{ client_name?, redirect_uris: string[] }` → `201 { client_id, client_name, redirect_uris, grant_types, response_types, token_endpoint_auth_method: "none", client_id_issued_at }`. Redirect URIs: `https`, `http` only for `localhost`/`127.0.0.1`/`[::1]`, or a private-use scheme of a desktop app; no fragment; at most 10. Clients that never got a token are removed after a day. |
+| `GET /oauth2/authorize?response_type=code&client_id=&redirect_uri=&code_challenge=&code_challenge_method=S256&state=&scope=&resource=` | German consent page (client name, the return host shown prominently, the logged-in user – or e-mail/password fields). PKCE S256 is required. Because the session cookie is `SameSite=Strict`, the page reloads itself once from the Hub's own origin to see it. Missing/unknown client or a `redirect_uri` that is not exactly one of the client's registered URIs → `400` error page, **never a redirect**; only once client and redirect URI are verified are further errors (`unsupported_response_type`, missing PKCE) sent back with `error=` |
+| `POST /oauth2/authorize` | the consent form (`application/x-www-form-urlencoded`, same-origin check as for cookie writes, login limits as `POST /api/auth/login`) → `303` to `redirect_uri?code=…&state=…&iss=…` or `?error=access_denied`. Codes are single use and valid 10 minutes. Audit `oauth.authorize`. |
+| `POST /oauth2/token` | form body. `grant_type=authorization_code` with `code`, `redirect_uri`, `client_id`, `code_verifier`; `grant_type=refresh_token` with `refresh_token`, `client_id` → `{ access_token, token_type: "Bearer", expires_in: 3600, refresh_token, scope }` (`Cache-Control: no-store`). Refresh tokens last 30 days and rotate on every use (the old one stops working; the connection keeps its token id, so its proposals stay valid). Errors per RFC 6749 (`invalid_grant`, `invalid_client`, `unsupported_grant_type`). |
+
+`scope` may list permission keys (space-separated) to narrow the connection; anything else (e.g. `fanout`) means
+everything the user may do. Issued access tokens are agent tokens bound to the consenting user.

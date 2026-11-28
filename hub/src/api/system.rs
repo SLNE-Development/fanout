@@ -162,7 +162,12 @@ pub struct AuditEntry {
     action: String,
     target: Option<String>,
     detail: Value,
+    /// `session`, `human` (personal token) or `agent` (agent token, MCP); null for system actions.
+    actor_kind: Option<String>,
+    token_id: Option<Uuid>,
 }
+
+type AuditRow = (i64, DateTime<Utc>, Option<Uuid>, Option<String>, Option<String>, String, Option<String>, Value, Option<String>, Option<Uuid>);
 
 #[derive(Deserialize)]
 pub struct AuditQuery {
@@ -172,8 +177,8 @@ pub struct AuditQuery {
 
 pub async fn audit_log(State(state): State<AppState>, user: CurrentUser, Query(q): Query<AuditQuery>) -> AppResult<Json<Vec<AuditEntry>>> {
     admin(&user, "audit.view")?;
-    let rows: Vec<(i64, DateTime<Utc>, Option<Uuid>, Option<String>, Option<String>, String, Option<String>, Value)> = sqlx::query_as(
-        "select a.id, a.at, u.id, u.name, u.email, a.action, a.target, a.detail
+    let rows: Vec<AuditRow> = sqlx::query_as(
+        "select a.id, a.at, u.id, u.name, u.email, a.action, a.target, a.detail, a.actor_kind, a.token_id
          from audit_log a left join users u on u.id = a.actor_id
          where $1::bigint is null or a.id < $1 order by a.id desc limit $2",
     )
@@ -183,13 +188,15 @@ pub async fn audit_log(State(state): State<AppState>, user: CurrentUser, Query(q
     .await?;
     Ok(Json(
         rows.into_iter()
-            .map(|(id, at, uid, name, email, action, target, detail)| AuditEntry {
+            .map(|(id, at, uid, name, email, action, target, detail, actor_kind, token_id)| AuditEntry {
                 id,
                 at,
                 actor: uid.map(|id| UserRef { id, name: name.unwrap_or_default(), email: email.unwrap_or_default() }),
                 action,
                 target,
                 detail,
+                actor_kind,
+                token_id,
             })
             .collect(),
     ))
