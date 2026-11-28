@@ -5,7 +5,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Eye, EyeOff, Lock } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { api, keys } from '../api';
-import { InlineError, Notice, Spinner } from '../components/common';
+import { Notice } from '@fanout/ui/components/notice';
+import { InlineError, Spinner } from '@fanout/ui/components/state';
+import { PermissionName } from '../components/common';
+import { PERM } from '../auth';
 import { navigate, useLocation } from '../router';
 
 /** Only same-origin paths are accepted as redirect targets. */
@@ -53,7 +56,7 @@ export function LoginPage() {
       <div className="flex w-full max-w-[380px] flex-col gap-[22px]">
         <div className="flex flex-col items-center gap-3.5">
           <BrandMark hub size={56} />
-          <h1 className="font-brand text-[26px] font-bold">Fanout Hub</h1>
+          <h1 className="font-brand text-2xl font-bold">Fanout Hub</h1>
           <span className="text-muted">Administration</span>
         </div>
 
@@ -104,7 +107,7 @@ export function LoginPage() {
 
         <Notice className="text-muted">
           <span>
-            Nur Konten mit dem Recht <span className="font-mono text-xs text-text">admin.access</span>. Alle anderen melden sich in{' '}
+            Nur Konten mit dem Recht <PermissionName permission={PERM.adminAccess} />. Alle anderen melden sich in{' '}
             <b className="font-semibold text-text">Fanout Studio</b> an.
           </span>
         </Notice>

@@ -1,12 +1,12 @@
 import { Button } from '@fanout/ui/components/button';
-import { EmptyState } from '@fanout/ui/components/misc';
+import { EmptyState, ErrorState, LoadingState } from '@fanout/ui/components/state';
 import { useQuery } from '@tanstack/react-query';
 import { Compass, Lock } from 'lucide-react';
 import { type ComponentType, lazy, Suspense, useEffect } from 'react';
 import { api, ApiError, keys, type Me } from './api';
 import { hasPermission, MeProvider, PERM } from './auth';
 import { AppShell, NAV, Page } from './components/AppShell';
-import { ErrorState, LoadingState } from './components/common';
+import { PermissionName } from './components/common';
 import { LoginPage } from './pages/LoginPage';
 import { NoAccessPage } from './pages/NoAccessPage';
 import { Link, navigate, useLocation } from './router';
@@ -19,6 +19,7 @@ const ChannelsPage = lazy(() => import('./pages/ChannelsPage').then((m) => ({ de
 const SystemPage = lazy(() => import('./pages/SystemPage').then((m) => ({ default: m.SystemPage })));
 const AuditPage = lazy(() => import('./pages/AuditPage').then((m) => ({ default: m.AuditPage })));
 
+/** Page titles are the navigation labels. */
 const ROUTES: Record<string, { component: ComponentType; permission: string; title: string }> = {
   '/users': { component: UsersPage, permission: PERM.userManage, title: 'Benutzer' },
   '/groups': { component: GroupsPage, permission: PERM.userManage, title: 'Gruppen' },
@@ -109,7 +110,11 @@ function Forbidden({ permission, home }: { permission: string; home: string }) {
       <EmptyState
         icon={<Lock />}
         title="Kein Zugriff auf diesen Bereich"
-        description={`Dafür fehlt dir das Recht ${permission}. Wende dich an eine Administratorin oder einen Administrator.`}
+        description={
+          <>
+            Dafür fehlt dir das Recht <PermissionName permission={permission} />. Wende dich an eine Administratorin oder einen Administrator.
+          </>
+        }
         action={
           <Link to={home} className="text-primary hover:underline">
             Zur Übersicht

@@ -1,18 +1,21 @@
 import { Button } from '@fanout/ui/components/button';
 import { Checkbox } from '@fanout/ui/components/checkbox';
+import { ConfirmDialog } from '@fanout/ui/components/confirm';
 import { Dialog } from '@fanout/ui/components/dialog';
 import { Field, Input, NativeSelect } from '@fanout/ui/components/input';
-import { EmptyState } from '@fanout/ui/components/misc';
+import { Notice } from '@fanout/ui/components/notice';
+import { EmptyState, ErrorState, InlineError, LoadingState, Spinner } from '@fanout/ui/components/state';
+import { useToast } from '@fanout/ui/components/toast';
 import { cn } from '@fanout/ui/cn';
+import { plural } from '@fanout/ui/format';
+import { useNavigationGuard } from '@fanout/ui/navigation-guard';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { type CSSProperties, type FormEvent, useEffect, useId, useMemo, useState } from 'react';
 import { api, errorMessage, keys, type PermissionDef, type Role } from '../api';
 import { PERM, useCan } from '../auth';
 import { Page } from '../components/AppShell';
-import { ConfirmDialog, ErrorState, InlineError, LoadingState, Notice, PageHeader, RoleBadge, Spinner } from '../components/common';
-import { useToast } from '../components/toast';
-import { plural } from '../format';
+import { PageHeader, PermissionName, RoleBadge } from '../components/common';
 
 const BUILTIN_ORDER = ['admin', 'publisher', 'editor', 'analyst', 'viewer'];
 
@@ -49,12 +52,10 @@ export function RolesPage() {
   const changed = ordered.filter((r) => draft[r.id] && !sameSet(draft[r.id] ?? [], r.permissions));
   const dirty = changed.length > 0;
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  useNavigationGuard(dirty, {
+    title: 'Ungespeicherte Rechte',
+    description: `${plural(changed.length, 'Rolle hat', 'Rollen haben')} geänderte Rechte, die noch nicht gespeichert sind. Verwerfen und die Seite verlassen?`,
+  });
 
   // Permission rows grouped by their `group`, in the order the Hub returns them.
   const groups = useMemo(() => {
@@ -122,43 +123,31 @@ export function RolesPage() {
   });
 
   const columns: CSSProperties = { gridTemplateColumns: `minmax(280px, 1fr) repeat(${ordered.length}, 112px)` };
-  const minWidth = 280 + ordered.length * 112 + 28;
+  const minWidth = 280 + ordered.length * 112;
 
   return (
     <Page className="gap-3.5">
       <PageHeader
-        title="Rollen & Berechtigungen"
+        title="Rollen & Rechte"
         description="Rollen bündeln Rechte. Sie werden Gruppen oder einzelnen Benutzern zugewiesen – global oder nur für bestimmte Kanäle."
         actions={
           canManage && (
-            <>
-              <Button
-                disabled={!dirty || save.isPending}
-                onClick={() => {
-                  setDraft({});
-                  setSaveErrors([]);
-                }}
-              >
-                Änderungen verwerfen
-              </Button>
-              <Button variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
-                {save.isPending && <Spinner />}
-                {dirty ? `Speichern (${changed.length})` : 'Speichern'}
-              </Button>
-            </>
+            <Button variant="primary" onClick={() => setCreating(true)}>
+              <Plus aria-hidden="true" />
+              Rolle anlegen
+            </Button>
           )
         }
       />
 
       {!canManage && (
         <Notice>
-          Nur lesbar – zum Bearbeiten fehlt dir das Recht <span className="font-mono text-xs text-text">role.manage</span>.
+          Nur lesbar – zum Bearbeiten fehlt dir das Recht <PermissionName permission={PERM.roleManage} />.
         </Notice>
       )}
       {saveErrors.length > 0 && (
-        <Notice tone="danger" role="alert" onDismiss={() => setSaveErrors([])}>
-          <p className="font-semibold">Nicht alle Rollen wurden gespeichert:</p>
-          <ul className="mt-1 list-disc pl-4">
+        <Notice tone="danger" role="alert" title="Nicht alle Rollen wurden gespeichert:" onDismiss={() => setSaveErrors([])}>
+          <ul className="list-disc pl-4">
             {saveErrors.map((e) => (
               <li key={e}>{e}</li>
             ))}
@@ -166,6 +155,32 @@ export function RolesPage() {
         </Notice>
       )}
       <InlineError error={save.error} />
+
+      {canManage && dirty && (
+        <div
+          role="status"
+          className="sticky top-0 z-20 flex flex-wrap items-center gap-3 rounded-md border border-primary/50 bg-surface px-3.5 py-2.5 shadow-overlay"
+        >
+          <span className="text-ui">
+            <b className="font-semibold">{plural(changed.length, 'Rolle', 'Rollen')}</b> mit ungespeicherten Änderungen – geänderte Felder sind markiert.
+          </span>
+          <div className="ml-auto flex items-center gap-2">
+            <Button
+              disabled={save.isPending}
+              onClick={() => {
+                setDraft({});
+                setSaveErrors([]);
+              }}
+            >
+              Änderungen verwerfen
+            </Button>
+            <Button variant="primary" disabled={save.isPending} onClick={() => save.mutate()}>
+              {save.isPending && <Spinner />}
+              Speichern
+            </Button>
+          </div>
+        </div>
+      )}
 
       <div className="overflow-hidden rounded-md border border-line bg-surface">
         {permissions.isPending || roles.isPending ? (
@@ -181,36 +196,39 @@ export function RolesPage() {
         ) : ordered.length === 0 ? (
           <EmptyState icon={<ShieldCheck />} title="Keine Rollen" />
         ) : (
-          <div className="overflow-x-auto">
+          // Scrolls in both directions inside the card, so the role header row and the permission column can stay put.
+          <div className="max-h-[calc(100vh-230px)] min-h-[240px] overflow-auto">
             <div role="table" aria-label="Berechtigungsmatrix" style={{ minWidth }}>
-              <div role="rowgroup">
-                <div role="row" className="grid items-end px-3.5 pt-3 pb-2.5 text-xs" style={columns}>
-                  <span role="columnheader" className="text-[12.5px] font-semibold">
-                    Berechtigung
+              <div role="rowgroup" className="sticky top-0 z-10">
+                <div role="row" className="grid items-end border-b border-line bg-surface text-xs" style={columns}>
+                  <span role="columnheader" className="sticky left-0 z-10 self-stretch bg-surface px-3.5 pt-3 pb-2.5 text-ui font-semibold">
+                    <span className="flex h-full items-end">Berechtigung</span>
                   </span>
                   {ordered.map((r) => {
                     const locked = r.key === 'admin';
+                    const kind = locked ? 'Alle Rechte, fest' : r.is_builtin ? 'Standardrolle' : 'Eigene Rolle';
                     return (
-                      <span role="columnheader" key={r.id} className="flex flex-col items-center gap-0.5 text-center">
+                      <span role="columnheader" key={r.id} className="flex flex-col items-center gap-0.5 px-1 pt-3 pb-2.5 text-center">
                         <RoleBadge role={r} className="max-w-[104px] truncate" />
-                        <span className="text-[11px] text-muted" title={plural(r.assignment_count, 'Zuweisung', 'Zuweisungen')}>
-                          {r.assignment_count}
-                          {locked ? ' · fest' : r.is_builtin ? '' : ' · eigene'}
+                        <span className="text-micro text-muted">{kind}</span>
+                        <span className="text-micro text-muted" title="So oft ist die Rolle Gruppen oder Benutzern zugewiesen.">
+                          {plural(r.assignment_count, 'Zuweisung', 'Zuweisungen')}
                         </span>
                         {canManage && !locked && (
                           <span className="flex gap-0.5">
-                            <Button variant="ghost" size="icon" className="size-6" aria-label={`Rolle ${r.name} umbenennen`} onClick={() => setRenaming(r)}>
-                              <Pencil className="size-3.5!" />
+                            <Button variant="ghost" size="icon-sm" aria-label={`Rolle ${r.name} umbenennen`} title="Umbenennen" onClick={() => setRenaming(r)}>
+                              <Pencil />
                             </Button>
                             {!r.is_builtin && (
                               <Button
-                                variant="danger"
-                                size="icon"
-                                className="size-6"
+                                variant="ghost"
+                                size="icon-sm"
+                                className="text-danger hover:bg-danger-soft"
                                 aria-label={`Rolle ${r.name} löschen`}
+                                title="Löschen"
                                 onClick={() => setDeleting(r)}
                               >
-                                <Trash2 className="size-3.5!" />
+                                <Trash2 />
                               </Button>
                             )}
                           </span>
@@ -220,22 +238,31 @@ export function RolesPage() {
                   })}
                 </div>
               </div>
-              {groups.map((g) => (
+              {groups.map((g, gi) => (
                 <div role="rowgroup" key={g.group}>
-                  <div role="row" className="border-t border-line px-3.5 pt-3 pb-1.5 text-[11px] font-semibold tracking-[0.04em] text-muted uppercase">
-                    <span role="cell">{g.group}</span>
+                  <div role="row" className={cn('bg-surface', gi > 0 && 'border-t border-line')}>
+                    <span
+                      role="cell"
+                      className="sticky left-0 inline-block bg-surface px-3.5 pt-3 pb-1.5 text-micro font-semibold tracking-[0.04em] text-muted uppercase"
+                    >
+                      {g.group}
+                    </span>
                   </div>
                   {g.items.map((p) => (
-                    <div role="row" key={p.key} className="grid items-center border-t border-line px-3.5 py-[5px] text-[12.5px]" style={columns}>
-                      <span role="rowheader" className="min-w-0">
-                        {p.label} <span className="font-mono text-[11px] text-muted">{p.key}</span>
+                    <div role="row" key={p.key} className="group/row grid items-center border-t border-line text-ui" style={columns}>
+                      <span
+                        role="rowheader"
+                        title={p.key}
+                        className="sticky left-0 z-[1] min-w-0 self-stretch border-r border-line bg-surface px-3.5 py-[7px] group-hover/row:bg-surface-raised"
+                      >
+                        {p.label}
                       </span>
                       {ordered.map((r) => {
                         const locked = r.key === 'admin';
                         const on = locked || current(r).includes(p.key);
                         const changedCell = !locked && on !== r.permissions.includes(p.key);
                         return (
-                          <span role="cell" key={r.id} className="flex justify-center">
+                          <span role="cell" key={r.id} className="flex justify-center self-stretch py-[5px] group-hover/row:bg-surface-raised">
                             <span className={cn('grid size-6 place-items-center rounded-sm', changedCell && 'bg-accent-soft')}>
                               <Checkbox
                                 checked={on}
@@ -256,18 +283,9 @@ export function RolesPage() {
         )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-muted">
-          Die Admin-Rolle hat immer alle Rechte und kann nicht geändert werden. Kanal-Beschränkungen setzt man bei der Zuweisung (Gruppe oder
-          Benutzer).
-        </p>
-        {canManage && (
-          <Button onClick={() => setCreating(true)}>
-            <Plus aria-hidden="true" />
-            Neue Rolle
-          </Button>
-        )}
-      </div>
+      <p className="text-xs text-muted">
+        Die Admin-Rolle hat immer alle Rechte und kann nicht geändert werden. Kanal-Beschränkungen setzt man bei der Zuweisung (Gruppe oder Benutzer).
+      </p>
 
       {canManage && (
         <>
@@ -283,19 +301,21 @@ export function RolesPage() {
             }}
             title="Rolle löschen?"
             confirmLabel="Rolle löschen"
+            danger
             pending={remove.isPending}
             error={remove.error}
             onConfirm={() => deleting && remove.mutate(deleting)}
-          >
-            {deleting && (
-              <p>
-                Die Rolle <b className="font-semibold">{deleting.name}</b> wird gelöscht
-                {deleting.assignment_count > 0
-                  ? `; ${plural(deleting.assignment_count, 'Zuweisung entfällt', 'Zuweisungen entfallen')} damit.`
-                  : '.'}
-              </p>
-            )}
-          </ConfirmDialog>
+            description={
+              deleting && (
+                <>
+                  Die Rolle <b>{deleting.name}</b> wird gelöscht
+                  {deleting.assignment_count > 0
+                    ? `; ${plural(deleting.assignment_count, 'Zuweisung entfällt', 'Zuweisungen entfallen')} damit.`
+                    : '.'}
+                </>
+              )
+            }
+          />
         </>
       )}
     </Page>
@@ -358,20 +378,21 @@ function CreateRoleDialog({ open, onClose, roles }: { open: boolean; onClose: ()
     create.mutate();
   }
 
+  /** Cancel, Escape and the close button all drop a previous error. */
+  function close() {
+    onClose();
+    create.reset();
+  }
+
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => {
-        if (!next) {
-          onClose();
-          create.reset();
-        }
-      }}
-      title="Neue Rolle"
+      onOpenChange={(next) => !next && close()}
+      title="Rolle anlegen"
       description="Lege eine eigene Rolle an. Die Rechte setzt du danach in der Matrix."
       footer={
         <>
-          <Button onClick={onClose}>Abbrechen</Button>
+          <Button onClick={close}>Abbrechen</Button>
           <Button type="submit" form={`${id}-form`} variant="primary" disabled={!name.trim() || !effectiveKey || keyInvalid || keyTaken || create.isPending}>
             {create.isPending && <Spinner />}
             Anlegen
@@ -447,19 +468,19 @@ function RenameRoleDialog({ role, onClose }: { role: Role | null; onClose: () =>
     },
   });
 
+  function close() {
+    onClose();
+    rename.reset();
+  }
+
   return (
     <Dialog
       open={role !== null}
-      onOpenChange={(next) => {
-        if (!next) {
-          onClose();
-          rename.reset();
-        }
-      }}
+      onOpenChange={(next) => !next && close()}
       title="Rolle umbenennen"
       footer={
         <>
-          <Button onClick={onClose}>Abbrechen</Button>
+          <Button onClick={close}>Abbrechen</Button>
           <Button
             type="submit"
             form={`${id}-form`}

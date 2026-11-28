@@ -1,7 +1,8 @@
 import { Button } from '@fanout/ui/components/button';
+import { useCopy } from '@fanout/ui/components/copy';
 import { Input } from '@fanout/ui/components/input';
 import { Check, Copy, Eye, EyeOff, Wand2 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { generatePassword } from '../format';
 
 export const MIN_PASSWORD_LENGTH = 12;
@@ -23,29 +24,18 @@ export function PasswordField({
   describedBy?: string;
 }) {
   const [visible, setVisible] = useState(false);
-  const [copied, setCopied] = useState(false);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      setVisible(true);
-    }
-  }
+  const input = useRef<HTMLInputElement>(null);
+  const { copied, copy } = useCopy({ target: input });
 
   return (
     <div className="flex items-center gap-1.5">
       <div className="relative min-w-0 flex-1">
         <Input
+          ref={input}
           id={id}
           type={visible ? 'text' : 'password'}
           value={value}
-          onChange={(e) => {
-            onChange(e.target.value);
-            setCopied(false);
-          }}
+          onChange={(e) => onChange(e.target.value)}
           autoComplete={autoComplete}
           spellCheck={false}
           aria-invalid={invalid || undefined}
@@ -69,7 +59,6 @@ export function PasswordField({
         onClick={() => {
           onChange(generatePassword());
           setVisible(true);
-          setCopied(false);
         }}
       >
         <Wand2 />
@@ -79,7 +68,11 @@ export function PasswordField({
         aria-label={copied ? 'Passwort kopiert' : 'Passwort kopieren'}
         title="Passwort kopieren"
         disabled={!value}
-        onClick={() => void copy()}
+        onClick={() => {
+          // Without the Clipboard API the text may have to be copied by hand, which needs it visible.
+          if (!window.isSecureContext || !navigator.clipboard) setVisible(true);
+          void copy(value);
+        }}
       >
         {copied ? <Check className="text-success" /> : <Copy />}
       </Button>
