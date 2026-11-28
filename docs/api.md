@@ -25,7 +25,8 @@ Global permission keys (also usable per channel, see role assignments):
 |---|---|
 | Posts | `post.view`, `post.create`, `post.edit.own`, `post.edit.any`, `post.submit`, `post.approve`, `post.publish`, `post.visibility`, `post.delete` |
 | Assets | `asset.view`, `asset.upload`, `asset.manage` |
-| Analytics | `analytics.view`, `analytics.export` |
+| Analytics | `analytics.view`, `analytics.export`, `abtest.manage` |
+| Community | `comment.view`, `comment.moderate`, `trend.view`, `trend.manage` |
 | Channels | `channel.view`, `channel.manage` |
 | Admin | `admin.access`, `user.manage`, `role.manage`, `audit.view` |
 
@@ -148,7 +149,7 @@ type PlatformApp = {
 
 ```ts
 type Job = {
-  id: string; kind: 'publish' | 'metrics_sync' | 'media_cleanup';
+  id: string; kind: 'publish' | 'metrics_sync' | 'media_cleanup' | 'first_comment' | 'comment_sync' | 'trend_sync' | 'ab_test' | string;
   status: 'queued' | 'running' | 'done' | 'failed';
   run_at: string; attempts: number; last_error: string | null; updated_at: string;
   post: { id: string; title: string } | null; channel: ChannelRef | null;
@@ -177,14 +178,19 @@ type AuditEntry = { id: number; at: string; actor: UserRef | null; action: strin
 
 | Method & path | Body → Response |
 |---|---|
-| `POST /api/media?filename=&duration_ms=&width=&height=` | **raw file bytes** as body, `Content-Type` = file type → `Media`. Allowed: video (`video/mp4`, `quicktime`, `webm`, `x-m4v`), image (`image/jpeg`, `png`, `webp`, `gif`) or subtitle by extension (`.vtt` → `text/vtt`, `.srt` → `application/x-subrip`, type forced); else `400`. Optional total cap `MEDIA_QUOTA_BYTES` (`409` when full). Max size `MAX_UPLOAD_BYTES` (default 4 GiB). |
+| `POST /api/media?filename=&duration_ms=&width=&height=` | **raw file bytes** as body, `Content-Type` = file type → `Media`. Allowed: video (`video/mp4`, `quicktime`, `webm`, `x-m4v`), image (`image/jpeg`, `png`, `webp`, `gif`) or subtitle by extension (`.vtt` → `text/vtt`, `.srt` → `application/x-subrip`, type forced); else `400`. Optional total cap `MEDIA_QUOTA_BYTES` (`409` when full). Max size `MAX_UPLOAD_BYTES` (default 4 GiB). For images the Hub reads `width`/`height` from the file header itself (the query values are only a fallback); they drive the aspect-ratio checks. |
 | `GET /api/media/:id/content` | → file bytes (`post.view`; only own uploads or media of a post the caller can view, else `404`). Served with `Content-Security-Policy: sandbox; default-src 'none'`; everything except video/image as `attachment`. |
 
 ### Posts
 
 ```ts
 type PostStatus = 'draft' | 'in_review' | 'approved' | 'scheduled' | 'publishing' | 'published' | 'partially_failed' | 'failed';
-type TargetStatus = 'pending' | 'scheduled' | 'uploading' | 'processing' | 'published' | 'failed';
+type TargetStatus = 'pending' | 'scheduled' | 'uploading' | 'processing' | 'manual' | 'published' | 'failed';
+// manual: waits for a person to post it by hand (YouTube community post, see "Manual tasks")
+type PostKind = 'video' | 'gallery' | 'youtube_community';
+// video: one video (media). gallery: ordered images and/or videos (media_items) → Instagram image post /
+// image story / carousel, TikTok photo post. youtube_community: text + optional images (media_items) or a poll,
+// never published automatically (see "Manual tasks").
 
 type YouTubeOptions = {
   description?: string;            // overrides the post description for this platform
@@ -202,16 +208,23 @@ type YouTubeOptions = {
   paid_product_placement: boolean;
   contains_synthetic_media: boolean;
   captions: { media_id: string; language: string; name: string }[];   // .vtt/.srt media ≤ 1 MB
+  first_comment?: string | null;   // posted as the channel right after publishing (≤ 10,000 chars, 50 quota units)
+  poll_options: string[];          // youtube_community only: 2–5 answers, 1–65 chars each; not together with images
 };
 type TikTokOptions = {
   description?: string;
   privacy_level: string;           // one of creator-info privacy_level_options
   disable_comment: boolean; disable_duet: boolean; disable_stitch: boolean;
   brand_content_toggle: boolean; brand_organic_toggle: boolean; is_aigc: boolean;
+  // gallery (photo post) only:
+  title?: string | null;           // ≤ 90 chars, default post.title
+  auto_add_music: boolean;         // default true
+  photo_cover_index: number;       // 0-based index of the cover photo, default 0
+  // first_comment is refused (400): TikTok has no comment API
 };
 type InstagramOptions = {
   description?: string;
-  media_type: 'REELS' | 'STORIES';
+  media_type: 'REELS' | 'STORIES' | 'FEED';   // video: REELS/STORIES; gallery: FEED (image post / carousel) or STORIES (one image)
   share_to_feed: boolean;
   location_id?: string | null;
   collaborators: string[];         // usernames, max 3
@@ -220,6 +233,7 @@ type InstagramOptions = {
   trial_reel: boolean;             // show to non-followers first
   trial_graduation: 'MANUAL' | 'SS_PERFORMANCE';   // default MANUAL; only used with trial_reel
   is_ai_generated: boolean;        // default false
+  first_comment?: string | null;   // ≤ 2,200 chars; needs instagram_manage_comments (see "Plattform-Setup")
 };
 
 type Target = {
@@ -228,11 +242,16 @@ type Target = {
   scheduled_at: string | null;     // per-channel override; effective time = target.scheduled_at ?? post.scheduled_at
   status: TargetStatus; remote_id: string | null; remote_url: string | null;
   error: string | null; published_at: string | null;
+  // Result of the automatic first comment; null when none was asked for.
+  first_comment: { status: 'pending' | 'done' | 'failed'; comment_id?: string; error?: string; at?: string } | null;
 };
+type MediaItem = Media & { alt_text: string };   // alt_text ≤ 1,000 chars (Instagram images)
 type Post = {
   id: string; title: string; description: string; campaign: string | null;
   status: PostStatus;
-  media: Media | null;
+  kind: PostKind;
+  media: Media | null;             // the video of a `video` post
+  media_items: MediaItem[];        // `gallery` / `youtube_community` entries in order (max 35)
   cover: { kind: 'frame'; time_ms: number } | { kind: 'image'; media_id: string } | null;   // image: JPEG/PNG/WebP ≤ 2 MB
   scheduled_at: string | null;
   created_by: UserRef; approved_by: UserRef | null;
@@ -241,6 +260,8 @@ type Post = {
 };
 type PostInput = {                 // POST body; PATCH takes any subset
   title: string; description: string; campaign?: string | null;
+  kind?: PostKind;                 // default 'video'
+  media_items?: { media_id: string; alt_text?: string }[];   // replaces all entries
   media_id?: string | null;
   cover?: Post['cover'];
   scheduled_at?: string | null;
@@ -265,7 +286,169 @@ type PostInput = {                 // POST body; PATCH takes any subset
 | `POST /api/posts/:id/targets/:target_id/retry` | `post.publish` | → `Target` (failed targets only) |
 
 Publishing: YouTube targets upload immediately as `private` with `publishAt` (YouTube releases them); TikTok and
-Instagram targets are published by the Hub's scheduler at the effective time.
+Instagram targets are published by the Hub's scheduler at the effective time. With `first_comment` set, the comment
+is posted right after the target is live (job `first_comment`, retried up to 4 times; the result is in
+`target.first_comment`).
+
+Checks when scheduling (`400`, German message prefixed with the platform):
+
+| Kind | Platform | Rules |
+|---|---|---|
+| `video` | all | as before (YouTube title ≤ 100, description ≤ 5,000, no `<`/`>`; captions ≤ 2,200; Reels ≤ 15 min …) |
+| `gallery` | Instagram | 1 image → image post (`FEED`) or image story (`STORIES`); 2–20 entries → carousel (images and/or videos, cropped to the first item). Images **JPEG only**, ≤ 8 MB, feed images 4:5 … 1.91:1. A single video is refused (post it as `video`). Caption ≤ 2,200 chars, ≤ 30 hashtags, ≤ 20 @mentions, ≤ 3 collaborators |
+| `gallery` | TikTok | photo post: 1–35 photos, **JPEG or WebP**, ≤ 20 MB, ≤ 1080p (short side ≤ 1080, long side ≤ 1920), no videos; title ≤ 90, description ≤ 4,000 |
+| `gallery` | YouTube | refused – use `youtube_community` |
+| `youtube_community` | YouTube only | text or images; ≤ 10 images (≤ 16 MB each) **or** a poll with 2–5 answers |
+
+Instagram: image and carousel containers are created from signed `PUBLIC_BASE_URL/public/media/…` URLs; a carousel
+first creates one item container per entry, waits until all are `FINISHED`, then the `CAROUSEL` container, then
+`media_publish` (status polled once a minute, max. 2 h). TikTok photo posts use `POST /v2/post/publish/content/init/`
+with `media_type: PHOTO`, `post_mode: DIRECT_POST` and `source: PULL_FROM_URL` (the same signed URLs – the domain or
+URL prefix must be verified at TikTok, see "Plattform-Setup").
+
+| Method & path | Permission | Body → Response |
+|---|---|---|
+| `POST /api/posts/:id/targets/:target_id/thumbnail` | `post.publish` | `{ media_id }` (JPEG/PNG ≤ 50 MB) → `204`. Sets a custom thumbnail on a YouTube video that is already uploaded (`thumbnails.set`, 50 units). `409` while an A/B test runs on the video |
+
+### Manual tasks (YouTube community posts)
+
+YouTube has no generally available API for community posts: `posts.insert` exists only as a pilot for selected
+partners (public access planned for 2027), and it cannot schedule. A `youtube_community` post therefore never
+publishes by itself. At its planned time the scheduler creates a task with the prepared content and a deep link to
+the channel's posts tab and sets the target to `manual` (post status `publishing`). Someone posts it on YouTube
+and marks the task done.
+
+```ts
+type ManualTask = {
+  id: string; kind: 'youtube_community'; post_id: string; target_id: string; channel: ChannelRef;
+  title: string;                   // "Jetzt in YouTube Studio posten"
+  payload: { post_title: string; text: string; image_media_ids: string[]; poll_options: string[] };
+  images: Media[];                 // the images, downloadable via /api/media/:id/content
+  deep_link: string;               // https://www.youtube.com/channel/<channel id>/posts
+  status: 'open' | 'done' | 'dismissed';
+  due_at: string; created_at: string; done_at: string | null;
+};
+```
+
+| Method & path | Permission | Body → Response |
+|---|---|---|
+| `GET /api/manual-tasks?status=open\|done\|dismissed\|all` | `post.view` (per channel) | → `ManualTask[]` (default `open`, newest first) |
+| `POST /api/manual-tasks/:id/done` | `post.publish` | `{ remote_url?: string }` (https link to the post) → `ManualTask`; the target becomes `published`. `409` if not open |
+| `POST /api/manual-tasks/:id/dismiss` | `post.publish` | → `ManualTask`; the target becomes `failed` ("Der Community-Post wurde nicht gepostet") |
+
+Unscheduling the post removes open tasks and sets `manual` targets back to `pending`.
+
+### Comment inbox – `comment.view` (read), `comment.moderate` (everything else), per channel
+
+The job `comment_sync` reads new top-level comments every hour: YouTube via `commentThreads.list`
+(`allThreadsRelatedToChannelId`, newest first, at most 3 pages of 100 = 3 quota units per channel and run, stops
+at already known comments), Instagram via `GET /{media-id}/comments` for the 25 newest published posts of the last
+60 days (needs `instagram_manage_comments`; channels without it are skipped). **TikTok** offers no API to read or
+answer comments on one's own videos (only the Research API for academic use) – TikTok is not in the inbox. Stored
+per comment: author name, text, counters, timestamps and the inbox state; comments by the channel itself are left
+out. Comments are deleted after 180 days (done ones after 90).
+
+```ts
+type Comment = {
+  id: string; channel: ChannelRef; remote_id: string; remote_media_id: string;
+  post_id: string | null; target_id: string | null; post_title: string | null;   // when the video/media came from Fanout
+  author_name: string; text: string; like_count: number; reply_count: number; published_at: string;
+  answered: boolean;               // the channel replied (seen in the sync or replied via Fanout)
+  hidden: boolean; done_at: string | null;
+  sentiment: 'positive' | 'neutral' | 'negative' | 'question' | null;
+  url: string | null;              // YouTube: link to the comment; Instagram: link to the post
+};
+```
+
+| Method & path | Body → Response |
+|---|---|
+| `GET /api/comments?status=open\|done\|all&unanswered=true&channel_id=&post_id=&sentiment=<label>\|none&q=&before=&limit=` | → `Comment[]` (newest first; default `status=open` = not done, `limit` 100, max 500; `before` = `published_at` cursor) |
+| `POST /api/comments/:id/reply` | `{ text }` (≤ 2,200) → `Comment` – replies as the channel (YouTube `comments.insert`, 50 units; Instagram `POST /{comment-id}/replies`); marks it answered and done |
+| `POST /api/comments/:id/hide` | `{ hidden?: boolean }` (default true) → `Comment` – YouTube `comments.setModerationStatus` `rejected`/`published` (50 units), Instagram `hide=true/false` |
+| `DELETE /api/comments/:id` | → `204` – Instagram only. YouTube only lets a channel delete its **own** comments, so other people's comments can only be hidden (`409`) |
+| `POST /api/comments/:id/done` | `{ done?: boolean }` (default true) → `Comment` |
+| `POST /api/comments/sentiment` | `{ labels: { id: string; sentiment: Sentiment \| null }[] }` (≤ 500) → `{ updated: number }` – bulk labels computed by the Studio's **local** AI (no cloud AI); comments the caller may not moderate are skipped |
+| `POST /api/comments/sync` | `{ channel_id?: string }` → `202` – queues an immediate sync (one job per channel) |
+
+Instagram calls without the permission answer `502 platform` with "Dem Kanal fehlt die Berechtigung
+„instagram_manage_comments“ …".
+
+### Title & thumbnail A/B tests – `abtest.manage` (create/cancel), `analytics.view` (read)
+
+YouTube's own "Test & Compare" (YouTube Studio) has no API. Fanout rotates the variants itself on a **published**
+YouTube video: variant 1 goes live at `start_at`, every `rotation_minutes` the next one (round robin), each switch
+via `videos.update` (title; the full snippet is sent back) and/or `thumbnails.set`, recording the public view
+counter at each switch. At `ends_at` the variant with the most **views per hour** across its windows wins and stays
+live. It only counts as `clear_winner` with a lead of ≥ 5 % over the second; otherwise variant 1 is restored.
+
+Limits – please show them in the UI: the public view counter lags and is rounded for fresh videos; windows fall on
+different times of day and on an ageing video (round robin only evens this out over many rotations); views per
+hour ignore click-through rate and watch time, which YouTube's own test weighs. Each switch costs about 101 quota
+units (`videos.list` + `videos.update` + `thumbnails.set`) – a 7-day test with 3-hour rotation ≈ 5,700 units.
+
+```ts
+type AbTest = {
+  id: string; target_id: string; post_id: string; channel_id: string; video_id: string;
+  status: 'planned' | 'running' | 'finished' | 'cancelled' | 'failed';
+  rotation_minutes: number; duration_hours: number; start_at: string; ends_at: string;
+  current_variant: number | null; winner_variant: number | null; clear_winner: boolean | null;
+  error: string | null; created_at: string; finished_at: string | null;
+  variants: { position: number; title: string | null; thumbnail_media_id: string | null;
+              windows: number; hours: number; views: number; views_per_hour: number | null }[];
+};
+```
+
+| Method & path | Body → Response |
+|---|---|
+| `GET /api/ab-tests?target_id=&post_id=` | → `AbTest[]` |
+| `GET /api/ab-tests/:id` | → `AbTest` |
+| `POST /api/ab-tests` | `{ target_id, variants: { title?: string; thumbnail_media_id?: string }[], rotation_minutes?: number, duration_hours?: number, start_at?: string }` → `201 AbTest`. 2–3 variants, all with a title (≤ 100, no `<`/`>`) and/or all with a thumbnail (JPEG/PNG ≤ 50 MB, own upload); `rotation_minutes` 60–10,080 (default 180), `duration_hours` 2–720 (default 168) and long enough for two windows per variant; one test per video at a time (`409`) |
+| `POST /api/ab-tests/:id/cancel` | → `AbTest` (`cancelled`; a running test switches back to variant 1) |
+
+### Trend radar – `trend.view` (read), `trend.manage` (watchlists, sync)
+
+The job `trend_sync` runs every 6 h with the token of a connected YouTube channel: the "most popular" chart
+(`videos.list chart=mostPopular`, 1 unit) for every region/category of the watchlists plus `DE` (max. 5), and once
+a day per watchlist a search for each keyword (`search.list` order=viewCount, last 7 days, 100 units + 1 for the
+numbers). At most 10 keywords are searched per day (≈ 1,010 units). Each run stores the sampled videos and their
+terms (tags and #hashtags) weighted by views per hour since publishing. A term is **rising** when its weight in the
+latest run is ≥ 1.2 × its average of the 7 days before, when it is new since then, or – without history yet – when
+several videos use it. Data is kept 30 (videos) / 60 days (terms).
+
+```ts
+type Watchlist = { id: string; name: string; keywords: string[]; region_code: string; category_id: string | null;
+                   created_at: string; last_search_at: string | null };
+type Trends = {
+  scopes: { scope: string; kind: 'chart' | 'search'; region: string | null; category_id: string | null;
+            watchlist_id: string | null; keyword: string | null; last_run_at: string }[];
+  rising: { term: string; scope: string; videos: number; velocity: number; previous_velocity: number | null;
+            growth: number | null; is_new: boolean }[];                         // top 50
+  top_videos: { scope: string; video_id: string; title: string; channel_title: string; tags: string[];
+                views: number; published_at: string | null; rank: number; views_per_hour: number; url: string }[];
+  own_hashtags: { tag: string; posts: number; views_last_7d: number; views_previous_7d: number;
+                  growth: number | null }[];   // from the own published posts (channels with analytics.view)
+};
+```
+
+| Method & path | Body → Response |
+|---|---|
+| `GET /api/trends?scope=&watchlist_id=` | → `Trends` (`scope` e.g. `chart:DE:0` or `search:<watchlist id>:<keyword>`; default: all) |
+| `POST /api/trends/sync` | → `202` – moves the next `trend_sync` run to now |
+| `GET /api/trends/watchlists` | → `Watchlist[]` |
+| `POST /api/trends/watchlists` | `{ name, keywords?: string[] (≤ 10, ≤ 80 chars), region_code?: string (ISO 3166-1 alpha-2, default DE), category_id?: string \| null }` → `201 Watchlist` |
+| `PATCH /api/trends/watchlists/:id` | partial body → `Watchlist` (new keywords are searched in the next run) |
+| `DELETE /api/trends/watchlists/:id` | → `204` (its trend data goes too) |
+
+### Ideas – read `post.view`, create `post.create`, edit/delete: own ideas or `post.edit.any`
+
+```ts
+type Idea = { id: string; title: string; note: string; source_link: string | null; created_by: UserRef | null;
+              created_at: string; updated_at: string };
+```
+
+`GET /api/ideas?q=` → `Idea[]`, `POST /api/ideas` `{ title, note?, source_link? }` (http(s) link, e.g. a trend video)
+→ `201 Idea`, `PATCH /api/ideas/:id` `{ title?, note?, source_link? }`, `DELETE /api/ideas/:id` → `204`.
+"Save a trend as an idea" is a `POST /api/ideas` with the trend's term as title and its video URL as `source_link`.
 
 ### Templates – read `post.view`, write `post.create`
 
@@ -316,7 +499,22 @@ type Metrics = {
 | `GET /api/analytics/posts/:id` | `{ targets: { target_id: string; channel: ChannelRef; latest: Metrics \| null; series: ({ at: string } & Metrics)[] }[] }` |
 | `GET /api/analytics/posts/:id/youtube` | `{ retention: { ratio: number; watch_ratio: number }[]; traffic_sources: { source: string; views: number }[] }` (live from the YouTube Analytics API) |
 | `GET /api/analytics/export?from=&to=` | `analytics.export` → `text/csv` |
+| `GET /api/analytics/targets/:id/retention` | YouTube targets only (`409` otherwise) → `{ target_id; video_id; duration_ms: number \| null; points: { ratio: number; at_ms: number \| null; audience_watch_ratio: number; relative_retention: number \| null }[]; biggest_drop_at: number \| null }` – live from the Analytics API (`dimensions=elapsedVideoTimeRatio`, metrics `audienceWatchRatio,relativeRetentionPerformance`; data lags 1–2 days). `at_ms` maps a point to the video so the Studio can show the frame where viewers drop off; `relative_retention` 0.5 = typical for videos of that length |
+| `GET /api/analytics/posts/:id/compare` | → `{ target_id; channel: ChannelRef; status; published_at; remote_url; snapshot_at; views; views_24h; likes; comments; shares; saves; reach; watch_time_minutes; avg_view_duration_s; avg_view_ratio; engagement; engagement_rate; follower_gain }[]` – all targets of a post side by side from the stored snapshots (null where a platform has no such number). `views_24h` = latest snapshot within 24 h of publishing, `engagement` = likes + comments + shares + saves, `engagement_rate` = engagement / views, `avg_view_ratio` = average view duration / video length, `follower_gain` = followers gained by the **whole channel** since publishing (not attributable to this post alone) |
 
 ### Public
 
-`GET /public/media/:id?exp=&sig=` – time-limited signed download URL that the Hub hands to Instagram. Not for clients.
+`GET /public/media/:id?exp=&sig=` – time-limited signed download URL that the Hub hands to Instagram and TikTok
+(photo posts). Not for clients.
+
+## Plattform-Setup (neue Berechtigungen)
+
+- **Instagram – Kommentare** (erster Kommentar, Kommentar-Postfach): Berechtigung **`instagram_manage_comments`**
+  in der Meta-App aktivieren (für fremde Konten per App Review), in der Facebook-Login-for-Business-Konfiguration
+  auswählen und den Kanal **neu verbinden**. Bild-/Karussell-Posts brauchen nur `instagram_content_publish`.
+- **TikTok – Foto-Posts** (`PULL_FROM_URL`): im TikTok-Developer-Portal unter *URL properties* die Domain von
+  `PUBLIC_BASE_URL` (DNS-Signatur) oder den URL-Präfix `https://<hub-domain>/public/media/` verifizieren. HTTPS
+  Pflicht, keine Weiterleitungen. Sonst Fehler `url_ownership_unverified`.
+- **YouTube**: nichts Neues – `youtube.force-ssl` deckt Kommentare, Titel- und Thumbnail-Wechsel ab. Eigene
+  Thumbnails brauchen einen verifizierten Kanal. Quota beachten: Trend-Suchen 101 Einheiten je Begriff und Tag,
+  A/B-Tests ~101 je Wechsel, jede Antwort/Moderation 50.
