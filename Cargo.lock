@@ -1656,6 +1656,7 @@ dependencies = [
  "fanout-connect",
  "fanout-localai",
  "fanout-media",
+ "fanout-synth",
  "fanout-transcribe",
  "futures-util",
  "hex",

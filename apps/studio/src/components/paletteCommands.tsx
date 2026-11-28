@@ -4,7 +4,7 @@
  * with the same shape.
  */
 import { formatDate } from '@fanout/ui/format';
-import { CalendarDays, CalendarRange, ChartLine, Cpu, FileText, Hash, LayoutGrid, Library, Moon, Plus, User } from 'lucide-react';
+import { CalendarDays, CalendarRange, ChartLine, Clapperboard, Cpu, FileText, Hash, LayoutGrid, Library, Moon, Plus, User } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { isoDate } from '../lib/format';
 import type { Channel, Me } from '../lib/hub';
@@ -58,6 +58,7 @@ export function localCommands({ me, channels, navigate, newPost, query }: Contex
   if (canCreate) {
     list.push(
       { id: 'a-new-post', group: 'Aktionen', title: 'Neuer Post – Video auswählen', keywords: 'upload hochladen entwurf', icon: <Plus />, run: newPost },
+      { id: 'a-make-video', group: 'Aktionen', title: 'Video aus Clips erstellen', keywords: 'musik schnitt automatisch mach mir ein video', icon: <Clapperboard />, run: () => navigate({ name: 'make-video' }) },
       {
         id: 'a-new-template',
         group: 'Aktionen',
