@@ -5,6 +5,7 @@ pub mod audit;
 pub mod auth;
 pub mod config;
 pub mod crypto;
+pub mod engage;
 pub mod error;
 pub mod legal;
 pub mod platforms;
@@ -21,7 +22,7 @@ use axum::routing::{delete, get, patch, post, put};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
-use crate::api::{admin as a, analytics, assets, channels, media, posts, system, templates};
+use crate::api::{abtests, admin as a, analytics, assets, channels, community, insights, media, posts, system, templates, trends};
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -98,6 +99,29 @@ pub fn router(state: AppState) -> Router {
         .route("/analytics/export", get(analytics::export))
         .route("/analytics/posts/{id}", get(analytics::post))
         .route("/analytics/posts/{id}/youtube", get(analytics::youtube))
+        // platforms & community (H3)
+        .route("/analytics/posts/{id}/compare", get(insights::compare))
+        .route("/analytics/targets/{id}/retention", get(insights::retention))
+        .route("/posts/{id}/targets/{target_id}/thumbnail", post(abtests::set_thumbnail))
+        .route("/manual-tasks", get(community::list_tasks))
+        .route("/manual-tasks/{id}/done", post(community::task_done))
+        .route("/manual-tasks/{id}/dismiss", post(community::task_dismiss))
+        .route("/comments", get(community::list_comments))
+        .route("/comments/sync", post(community::sync))
+        .route("/comments/sentiment", post(community::sentiment))
+        .route("/comments/{id}", delete(community::delete))
+        .route("/comments/{id}/reply", post(community::reply))
+        .route("/comments/{id}/hide", post(community::hide))
+        .route("/comments/{id}/done", post(community::done))
+        .route("/ab-tests", get(abtests::list).post(abtests::create))
+        .route("/ab-tests/{id}", get(abtests::get))
+        .route("/ab-tests/{id}/cancel", post(abtests::cancel))
+        .route("/trends", get(trends::list))
+        .route("/trends/sync", post(trends::sync))
+        .route("/trends/watchlists", get(trends::list_watchlists).post(trends::create_watchlist))
+        .route("/trends/watchlists/{id}", patch(trends::update_watchlist).delete(trends::delete_watchlist))
+        .route("/ideas", get(trends::list_ideas).post(trends::create_idea))
+        .route("/ideas/{id}", patch(trends::update_idea).delete(trends::delete_idea))
         .merge(uploads)
         .fallback(api_not_found);
 

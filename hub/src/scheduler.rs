@@ -42,10 +42,10 @@ async fn recover(state: &AppState) -> AppResult<()> {
     sqlx::query("update jobs set status = 'queued', attempts = greatest(attempts - 1, 0), updated_at = now() where status = 'running'")
         .execute(&state.db)
         .await?;
-    for kind in ["metrics_sync", "media_cleanup"] {
+    for kind in ["metrics_sync", "media_cleanup", "comment_sync", "trend_sync"] {
         sqlx::query(
             "insert into jobs (kind, run_at) select $1, now() + interval '5 minutes'
-             where not exists (select 1 from jobs where kind = $1 and status = 'queued')",
+             where not exists (select 1 from jobs where kind = $1 and status = 'queued' and ref_id is null)",
         )
         .bind(kind)
         .execute(&state.db)
@@ -61,6 +61,7 @@ struct Job {
     attempts: i32,
     max_attempts: i32,
     target_id: Option<Uuid>,
+    ref_id: Option<Uuid>,
 }
 
 /// Runs one due job. Returns whether there was one.
@@ -69,7 +70,7 @@ pub async fn tick(state: &AppState) -> AppResult<bool> {
         "update jobs set status = 'running', attempts = attempts + 1, updated_at = now()
          where id = (select id from jobs where status = 'queued' and run_at <= now()
                      order by run_at for update skip locked limit 1)
-         returning id, kind, attempts, max_attempts, target_id",
+         returning id, kind, attempts, max_attempts, target_id, ref_id",
     )
     .fetch_optional(&state.db)
     .await?;
@@ -83,6 +84,10 @@ pub async fn tick(state: &AppState) -> AppResult<bool> {
             "publish" => publish_job(state, &job).await,
             "metrics_sync" => metrics_job(state).await.map(|()| None),
             "media_cleanup" => cleanup_job(state).await.map(|()| None),
+            "first_comment" => crate::engage::first_comment_job(state, job.target_id).await,
+            "comment_sync" => crate::engage::comment_sync_job(state, job.ref_id).await,
+            "trend_sync" => crate::engage::trend_sync_job(state).await,
+            "ab_test" => crate::engage::ab_test_job(state, job.ref_id).await,
             other => Err(JobError::Fatal(format!("unknown job kind {other}"))),
         }
     };
@@ -122,7 +127,19 @@ pub async fn tick(state: &AppState) -> AppResult<bool> {
                 .bind(&message)
                 .execute(&state.db)
                 .await?;
-            if let Some(target) = job.target_id {
+            if job.kind == "ab_test"
+                && let Some(test) = job.ref_id
+            {
+                crate::engage::ab_test_failed(state, test, &message).await?;
+            }
+            if job.kind == "first_comment"
+                && let Some(target) = job.target_id
+            {
+                crate::engage::first_comment_failed(state, target, &message).await?;
+            }
+            if job.kind == "publish"
+                && let Some(target) = job.target_id
+            {
                 sqlx::query("update post_targets set status = 'failed', error = $2 where id = $1")
                     .bind(target)
                     .bind(&message)
@@ -135,7 +152,7 @@ pub async fn tick(state: &AppState) -> AppResult<bool> {
     Ok(true)
 }
 
-enum JobError {
+pub enum JobError {
     Retry(String),
     Fatal(String),
 }
@@ -169,6 +186,7 @@ pub async fn save_progress(state: &AppState, input: &PublishInput, progress: &Va
 struct TargetRow {
     post_id: Uuid,
     channel_id: Uuid,
+    kind: String,
     options: Value,
     target_scheduled_at: Option<DateTime<Utc>>,
     status: String,
@@ -187,7 +205,7 @@ struct TargetRow {
 async fn publish_job(state: &AppState, job: &Job) -> Result<Option<DateTime<Utc>>, JobError> {
     let target_id = job.target_id.ok_or_else(|| JobError::Fatal("publish job without target".into()))?;
     let row: Option<TargetRow> = sqlx::query_as(
-        "select t.post_id, t.channel_id, t.options, t.scheduled_at as target_scheduled_at, t.status, t.progress,
+        "select t.post_id, t.channel_id, p.kind, t.options, t.scheduled_at as target_scheduled_at, t.status, t.progress,
                 p.title, p.description, p.cover, p.scheduled_at as post_scheduled_at,
                 m.id as media_id, m.storage_key, m.size, m.content_type, (m.deleted_at is not null) as media_deleted
          from post_targets t join posts p on p.id = t.post_id left join media m on m.id = p.media_id
@@ -198,15 +216,29 @@ async fn publish_job(state: &AppState, job: &Job) -> Result<Option<DateTime<Utc>
     .await
     .map_err(AppError::from)?;
     let Some(t) = row else { return Ok(None) };
-    if t.status == "published" {
+    if t.status == "published" || t.status == "manual" {
         return Ok(None);
     }
-    let (Some(media_id), Some(media_key), Some(size), Some(media_type)) = (t.media_id, t.storage_key, t.size, t.content_type) else {
-        return Err(JobError::Fatal("Der Post hat kein Video".into()));
-    };
-    if t.media_deleted == Some(true) {
-        return Err(JobError::Fatal("Die Videodatei wurde bereits gelöscht".into()));
+    if t.kind == "youtube_community" {
+        // No public API to create community posts: hand the prepared post to a person at the planned time.
+        crate::engage::create_community_task(state, target_id).await?;
+        return Ok(None);
     }
+    let items = crate::engage::publish_items(state, t.post_id).await?;
+    let first = items.first();
+    let (media_id, media_key, size, media_type) = match (t.kind.as_str(), first) {
+        ("gallery", Some(i)) => (i.media_id, i.key.clone(), i.size as i64, i.content_type.clone()),
+        ("gallery", None) => return Err(JobError::Fatal("Der Post hat keine Bilder".into())),
+        _ => {
+            let (Some(media_id), Some(media_key), Some(size), Some(media_type)) = (t.media_id, t.storage_key, t.size, t.content_type) else {
+                return Err(JobError::Fatal("Der Post hat kein Video".into()));
+            };
+            if t.media_deleted == Some(true) {
+                return Err(JobError::Fatal("Die Videodatei wurde bereits gelöscht".into()));
+            }
+            (media_id, media_key, size, media_type)
+        }
+    };
 
     let cover_image = match t.cover.as_ref().filter(|c| c["kind"] == "image").and_then(|c| c["media_id"].as_str()) {
         Some(id) => sqlx::query_as::<_, (String, String)>("select storage_key, content_type from media where id = $1::uuid and deleted_at is null")
@@ -240,6 +272,8 @@ async fn publish_job(state: &AppState, job: &Job) -> Result<Option<DateTime<Utc>
         cover_image,
         publish_at,
         progress: t.progress,
+        kind: t.kind,
+        items,
     };
     match platforms::publish(state, &auth, &input).await {
         Ok(Outcome::Done { remote_id, remote_url }) => {
@@ -265,6 +299,7 @@ async fn publish_job(state: &AppState, job: &Job) -> Result<Option<DateTime<Utc>
             .map_err(AppError::from)?;
             refresh_post_status(state, t.post_id).await?;
             crate::audit::record(&state.db, None, "target.published", Some(target_id.to_string()), json!({ "platform": auth.platform.as_str() })).await;
+            crate::engage::queue_first_comment(state, target_id, &input.options).await?;
             Ok(None)
         }
         Ok(Outcome::Pending { progress, status, at, remote_id, remote_url }) => {
@@ -310,7 +345,8 @@ pub async fn refresh_post_status(state: &AppState, post_id: Uuid) -> AppResult<(
     let count = |s: &str| statuses.iter().filter(|(x,)| x == s).count();
     let total = statuses.len();
     let (published, failed) = (count("published"), count("failed"));
-    let busy = count("uploading") + count("processing");
+    // A manual target (community post) waits for a person: the post is still being published.
+    let busy = count("uploading") + count("processing") + count("manual");
     let status = if total == 0 {
         return Ok(());
     } else if published == total {
@@ -425,12 +461,16 @@ async fn cleanup_job(state: &AppState) -> Result<(), JobError> {
            and not exists (
              select 1 from posts p
              where (p.media_id = m.id
+                    or exists (select 1 from post_media_items i where i.post_id = p.id and i.media_id = m.id)
                     or p.cover ->> 'media_id' = m.id::text
                     or exists (select 1 from post_targets t
                                where t.post_id = p.id
                                  and t.options -> 'captions' @> jsonb_build_array(jsonb_build_object('media_id', m.id::text))))
                and (p.status not in ('published', 'partially_failed', 'failed')
-                    or p.updated_at > now() - make_interval(days => $1)))",
+                    or p.updated_at > now() - make_interval(days => $1)))
+           and not exists (
+             select 1 from ab_test_variants v join ab_tests a on a.id = v.test_id
+             where v.thumbnail_media_id = m.id and (a.status in ('planned', 'running') or a.finished_at > now() - interval '2 days'))",
     )
     .bind(state.cfg.media_retention_days as i32)
     .fetch_all(&state.db)
@@ -442,6 +482,7 @@ async fn cleanup_job(state: &AppState) -> Result<(), JobError> {
     }
     sqlx::query("delete from oauth_states where created_at < now() - interval '1 hour'").execute(&state.db).await.map_err(AppError::from)?;
     sqlx::query("delete from sessions where expires_at < now()").execute(&state.db).await.map_err(AppError::from)?;
+    crate::engage::cleanup(state).await?;
     sqlx::query("delete from jobs where status = 'done' and updated_at < now() - interval '30 days'")
         .execute(&state.db)
         .await

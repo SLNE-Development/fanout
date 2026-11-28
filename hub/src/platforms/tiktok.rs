@@ -22,6 +22,9 @@ const CHUNK: u64 = 10 * 1024 * 1024;
 const MAX_SINGLE: u64 = 64 * 1024 * 1024;
 /// TikTok caption limit, counted in UTF-16 code units.
 const MAX_TITLE_UTF16: usize = 2200;
+/// Photo post limits, in UTF-16 code units.
+const MAX_PHOTO_TITLE_UTF16: usize = 90;
+const MAX_PHOTO_DESCRIPTION_UTF16: usize = 4000;
 /// Attempts per chunk on 5xx / network errors (TikTok: "retry the same chunk").
 const CHUNK_ATTEMPTS: u32 = 3;
 
@@ -35,7 +38,9 @@ pub fn hint(code: &str) -> Option<&'static str> {
         "spam_risk_too_many_posts" => "Das tägliche Post-Limit dieses TikTok-Kontos ist erreicht",
         "spam_risk_user_banned_from_posting" => "Dieses TikTok-Konto ist für das Posten gesperrt",
         "reached_active_user_cap" => "Das tägliche Nutzerlimit der TikTok-App ist erreicht",
-        "url_ownership_unverified" => "Die Video-URL gehört zu keiner bei TikTok verifizierten Domain",
+        "url_ownership_unverified" => {
+            "Die Medien-URL gehört zu keiner bei TikTok verifizierten Domain – im TikTok-Developer-Portal die Domain oder den URL-Präfix der Hub-Adresse verifizieren (siehe Plattform-Setup)"
+        }
         "access_token_invalid" => "Das TikTok-Token ist ungültig oder abgelaufen – bitte den Kanal neu verbinden",
         "scope_not_authorized" => "Dem TikTok-Kanal fehlt eine Berechtigung – bitte den Kanal neu verbinden",
         _ => return None,
@@ -229,11 +234,49 @@ async fn upload(state: &AppState, auth: &ChannelAuth, input: &PublishInput, prog
     Ok(())
 }
 
+/// Photo post (photo carousel) via `/post/publish/content/init/` with `media_type: PHOTO`. TikTok only pulls
+/// photos from URLs whose domain or URL prefix is verified for the app (`url_ownership_unverified` otherwise):
+/// the Hub hands out its signed `PUBLIC_BASE_URL/public/media/…` URLs.
+async fn init_photo(state: &AppState, auth: &ChannelAuth, input: &PublishInput, progress: &mut Value) -> PResult<()> {
+    let o = &input.options;
+    let title = truncate_utf16(opt_str(o, "title").unwrap_or(&input.title), MAX_PHOTO_TITLE_UTF16);
+    let description = truncate_utf16(&caption(input), MAX_PHOTO_DESCRIPTION_UTF16);
+    let images: Vec<String> = input.items.iter().map(|i| super::public_media_url(state, &i.media_id.to_string())).collect();
+    let cover = o["photo_cover_index"].as_u64().unwrap_or(0).min(images.len().saturating_sub(1) as u64);
+    let body = json!({
+        "media_type": "PHOTO",
+        "post_mode": "DIRECT_POST",
+        "is_aigc": opt_bool(o, "is_aigc", false),
+        "post_info": {
+            "title": title,
+            "description": description,
+            "privacy_level": opt_str(o, "privacy_level").unwrap_or("SELF_ONLY"),
+            "disable_comment": opt_bool(o, "disable_comment", false),
+            "auto_add_music": opt_bool(o, "auto_add_music", true),
+            "brand_content_toggle": opt_bool(o, "brand_content_toggle", false),
+            "brand_organic_toggle": opt_bool(o, "brand_organic_toggle", false),
+        },
+        "source_info": { "source": "PULL_FROM_URL", "photo_cover_index": cover, "photo_images": images },
+    });
+    let v = super::json(P, state.http.post(api(state, "post/publish/content/init/")).bearer_auth(&auth.access_token).json(&body).send().await?)
+        .await?;
+    let publish_id = v["data"]["publish_id"].as_str().ok_or_else(|| PlatformError::retry("TikTok: keine publish_id"))?;
+    progress["publish_id"] = json!(publish_id);
+    progress["uploaded"] = json!(true);
+    crate::scheduler::save_progress(state, input, progress).await?;
+    Ok(())
+}
+
 pub async fn publish(state: &AppState, auth: &ChannelAuth, input: &PublishInput) -> PResult<Outcome> {
     let mut progress = if input.progress.is_object() { input.progress.clone() } else { json!({}) };
+    let photo = input.kind == "gallery";
     if progress["uploaded"].is_null() {
         clear_upload(&mut progress);
-        upload(state, auth, input, &mut progress).await?;
+        if photo {
+            init_photo(state, auth, input, &mut progress).await?;
+        } else {
+            upload(state, auth, input, &mut progress).await?;
+        }
     }
     let publish_id = progress["publish_id"].as_str().unwrap_or_default().to_owned();
     let v = super::json(
@@ -259,7 +302,7 @@ pub async fn publish(state: &AppState, auth: &ChannelAuth, input: &PublishInput)
             let url = post_id
                 .as_ref()
                 .filter(|_| auth.display_name.starts_with('@'))
-                .map(|id| format!("https://www.tiktok.com/{}/video/{id}", auth.display_name));
+                .map(|id| format!("https://www.tiktok.com/{}/{}/{id}", auth.display_name, if photo { "photo" } else { "video" }));
             Ok(Outcome::Done { remote_id: post_id.unwrap_or(publish_id), remote_url: url })
         }
         "FAILED" => {

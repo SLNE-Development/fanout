@@ -30,6 +30,16 @@ pub struct Target {
     remote_url: Option<String>,
     error: Option<String>,
     published_at: Option<DateTime<Utc>>,
+    /// Result of the automatic first comment (`{ status: 'pending' | 'done' | 'failed', comment_id?, error? }`).
+    first_comment: Option<Value>,
+}
+
+/// One entry of a gallery post (or the images of a community post), in order.
+#[derive(Serialize)]
+pub struct MediaItem {
+    #[serde(flatten)]
+    media: Media,
+    alt_text: String,
 }
 
 #[derive(Serialize)]
@@ -39,7 +49,9 @@ pub struct Post {
     description: String,
     campaign: Option<String>,
     status: String,
+    kind: String,
     media: Option<Media>,
+    media_items: Vec<MediaItem>,
     cover: Option<Value>,
     scheduled_at: Option<DateTime<Utc>>,
     created_by: UserRef,
@@ -56,6 +68,7 @@ struct PostRow {
     description: String,
     campaign: Option<String>,
     status: String,
+    kind: String,
     media_id: Option<Uuid>,
     cover: Option<Value>,
     scheduled_at: Option<DateTime<Utc>>,
@@ -79,10 +92,11 @@ struct TargetRow {
     remote_url: Option<String>,
     error: Option<String>,
     published_at: Option<DateTime<Utc>>,
+    first_comment: Option<Value>,
 }
 
 const POST_COLUMNS: &str =
-    "p.id, p.title, p.description, p.campaign, p.status, p.media_id, p.cover, p.scheduled_at, p.created_by, p.approved_by, p.created_at, p.updated_at";
+    "p.id, p.title, p.description, p.campaign, p.status, p.kind, p.media_id, p.cover, p.scheduled_at, p.created_by, p.approved_by, p.created_at, p.updated_at";
 
 async fn assemble(state: &AppState, rows: Vec<PostRow>) -> AppResult<Vec<Post>> {
     if rows.is_empty() {
@@ -91,14 +105,20 @@ async fn assemble(state: &AppState, rows: Vec<PostRow>) -> AppResult<Vec<Post>> 
     let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
     let targets: Vec<TargetRow> = sqlx::query_as(
         "select t.id, t.post_id, t.channel_id, c.platform, c.display_name, t.options, t.scheduled_at, t.status,
-                t.remote_id, t.remote_url, t.error, t.published_at
+                t.remote_id, t.remote_url, t.error, t.published_at, t.progress -> 'first_comment' as first_comment
          from post_targets t join channels c on c.id = t.channel_id
          where t.post_id = any($1) order by c.platform",
     )
     .bind(&ids)
     .fetch_all(&state.db)
     .await?;
-    let media_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.media_id).collect();
+    let items: Vec<(Uuid, Uuid, String)> =
+        sqlx::query_as("select post_id, media_id, alt_text from post_media_items where post_id = any($1) order by post_id, position")
+            .bind(&ids)
+            .fetch_all(&state.db)
+            .await?;
+    let mut media_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.media_id).collect();
+    media_ids.extend(items.iter().map(|(_, m, _)| *m));
     let media: Vec<Media> = sqlx::query_as(sqlx::AssertSqlSafe(format!("select {MEDIA_COLUMNS} from media where id = any($1)")))
         .bind(&media_ids)
         .fetch_all(&state.db)
@@ -118,10 +138,17 @@ async fn assemble(state: &AppState, rows: Vec<PostRow>) -> AppResult<Vec<Post>> 
             remote_url: t.remote_url,
             error: t.error,
             published_at: t.published_at,
+            first_comment: t.first_comment,
         });
     }
-    let mut media: HashMap<Uuid, Media> = media.into_iter().map(|m| (m.id, m)).collect();
+    let media: HashMap<Uuid, Media> = media.into_iter().map(|m| (m.id, m)).collect();
     let users: HashMap<Uuid, UserRef> = users.into_iter().map(|u| (u.id, u)).collect();
+    let mut items_by_post: HashMap<Uuid, Vec<MediaItem>> = HashMap::new();
+    for (post_id, media_id, alt_text) in items {
+        if let Some(m) = media.get(&media_id) {
+            items_by_post.entry(post_id).or_default().push(MediaItem { media: m.clone(), alt_text });
+        }
+    }
     let unknown = |id: Uuid| UserRef { id, name: "Unbekannt".into(), email: String::new() };
     Ok(rows
         .into_iter()
@@ -131,7 +158,9 @@ async fn assemble(state: &AppState, rows: Vec<PostRow>) -> AppResult<Vec<Post>> 
             description: r.description,
             campaign: r.campaign,
             status: r.status,
-            media: r.media_id.and_then(|m| media.remove(&m)),
+            kind: r.kind,
+            media: r.media_id.and_then(|m| media.get(&m).cloned()),
+            media_items: items_by_post.remove(&r.id).unwrap_or_default(),
             cover: r.cover,
             scheduled_at: r.scheduled_at,
             created_by: users.get(&r.created_by).cloned().unwrap_or_else(|| unknown(r.created_by)),
@@ -277,9 +306,18 @@ pub struct TargetInput {
 }
 
 #[derive(Deserialize)]
+pub struct MediaItemInput {
+    media_id: Uuid,
+    #[serde(default)]
+    alt_text: String,
+}
+
+#[derive(Deserialize)]
 pub struct PostInput {
     title: Option<String>,
     description: Option<String>,
+    kind: Option<String>,
+    media_items: Option<Vec<MediaItemInput>>,
     #[serde(default, deserialize_with = "double_option")]
     campaign: Option<Option<String>>,
     #[serde(default, deserialize_with = "double_option")]
@@ -313,7 +351,13 @@ enum MediaRole {
     Video,
     Cover,
     Caption,
+    /// Gallery / community post entry: image or video.
+    Item,
 }
+
+pub const POST_KINDS: [&str; 3] = ["video", "gallery", "youtube_community"];
+/// Instagram carousels take up to 20 items, TikTok photo posts up to 35; this is the overall cap.
+const MAX_ITEMS: usize = 35;
 
 const MAX_COVER_BYTES: i64 = 2 * 1024 * 1024;
 const MAX_CAPTION_BYTES: i64 = 1024 * 1024;
@@ -325,6 +369,7 @@ async fn check_media(state: &AppState, user: &CurrentUser, id: Uuid, role: Media
         MediaRole::Video => "Video",
         MediaRole::Cover => "Cover-Bild",
         MediaRole::Caption => "Untertitel",
+        MediaRole::Item => "Bild oder Video",
     };
     let row: Option<(String, i64, Option<Uuid>)> =
         sqlx::query_as("select content_type, size, uploaded_by from media where id = $1 and deleted_at is null")
@@ -347,6 +392,8 @@ async fn check_media(state: &AppState, user: &CurrentUser, id: Uuid, role: Media
             Err(AppError::Validation("Untertitel müssen .vtt- oder .srt-Dateien sein".into()))
         }
         MediaRole::Caption if size > MAX_CAPTION_BYTES => Err(AppError::Validation("Untertitel dürfen höchstens 1 MB groß sein".into())),
+        MediaRole::Item if ct.starts_with("video/") || ct.starts_with("image/") => Ok(()),
+        MediaRole::Item => Err(AppError::Validation("Ein Galerie-Eintrag muss ein Bild oder Video sein".into())),
         MediaRole::Cover | MediaRole::Caption => Ok(()),
     }
 }
@@ -366,16 +413,23 @@ fn caption_media(options: &Value) -> Vec<Uuid> {
         .unwrap_or_default()
 }
 
-/// Checks every media file referenced by video, cover and the targets' captions.
+/// Checks every media file referenced by video, gallery items, cover and the targets' captions.
 async fn check_references<'a>(
     state: &AppState,
     user: &CurrentUser,
     video: Option<Uuid>,
+    items: &[Uuid],
     cover: Option<&Value>,
     target_options: impl IntoIterator<Item = &'a Value>,
 ) -> AppResult<()> {
     if let Some(m) = video {
         check_media(state, user, m, MediaRole::Video).await?;
+    }
+    if items.len() > MAX_ITEMS {
+        return Err(AppError::Validation(format!("Höchstens {MAX_ITEMS} Bilder oder Videos pro Post")));
+    }
+    for m in items {
+        check_media(state, user, *m, MediaRole::Item).await?;
     }
     if let Some(c) = cover {
         validate_cover(c)?;
@@ -396,6 +450,31 @@ fn validate_cover(cover: &Value) -> AppResult<()> {
         Some("image") if cover["media_id"].as_str().is_some_and(|m| Uuid::parse_str(m).is_ok()) => Ok(()),
         _ => Err(AppError::Validation("Ungültiges Cover".into())),
     }
+}
+
+fn parse_kind(kind: Option<&str>) -> AppResult<Option<String>> {
+    match kind {
+        None => Ok(None),
+        Some(k) if POST_KINDS.contains(&k) => Ok(Some(k.to_owned())),
+        Some(_) => Err(AppError::Validation("Unbekannte Post-Art".into())),
+    }
+}
+
+async fn write_items(tx: &mut Tx<'_>, post_id: Uuid, items: &[MediaItemInput]) -> AppResult<()> {
+    sqlx::query("delete from post_media_items where post_id = $1").bind(post_id).execute(&mut **tx).await?;
+    for (i, item) in items.iter().enumerate() {
+        if item.alt_text.chars().count() > 1000 {
+            return Err(AppError::Validation("Der Alternativtext darf höchstens 1.000 Zeichen haben".into()));
+        }
+        sqlx::query("insert into post_media_items (post_id, position, media_id, alt_text) values ($1, $2, $3, $4)")
+            .bind(post_id)
+            .bind(i as i32)
+            .bind(item.media_id)
+            .bind(item.alt_text.trim())
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
 }
 
 async fn write_targets(state: &AppState, tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, post_id: Uuid, targets: &[TargetInput]) -> AppResult<()> {
@@ -431,13 +510,16 @@ pub async fn create(State(state): State<AppState>, user: CurrentUser, Json(input
     let description = input.description.unwrap_or_default();
     let media_id = input.media_id.flatten();
     let cover = input.cover.flatten();
-    check_references(&state, &user, media_id, cover.as_ref(), targets.iter().map(|t| &t.options)).await?;
+    let kind = parse_kind(input.kind.as_deref())?.unwrap_or_else(|| "video".into());
+    let items = input.media_items.unwrap_or_default();
+    let item_ids: Vec<Uuid> = items.iter().map(|i| i.media_id).collect();
+    check_references(&state, &user, media_id, &item_ids, cover.as_ref(), targets.iter().map(|t| &t.options)).await?;
     let campaign = input.campaign.flatten().map(|c| c.trim().to_owned()).filter(|c| !c.is_empty());
 
     let mut tx = state.db.begin().await?;
     let (id,): (Uuid,) = sqlx::query_as(
-        "insert into posts (title, description, campaign, media_id, cover, scheduled_at, created_by)
-         values ($1, $2, $3, $4, $5, $6, $7) returning id",
+        "insert into posts (title, description, campaign, media_id, cover, scheduled_at, created_by, kind)
+         values ($1, $2, $3, $4, $5, $6, $7, $8) returning id",
     )
     .bind(&title)
     .bind(&description)
@@ -446,8 +528,10 @@ pub async fn create(State(state): State<AppState>, user: CurrentUser, Json(input
     .bind(&cover)
     .bind(input.scheduled_at.flatten())
     .bind(user.id)
+    .bind(&kind)
     .fetch_one(&mut *tx)
     .await?;
+    write_items(&mut tx, id, &items).await?;
     write_targets(&state, &mut tx, id, &targets).await?;
     tx.commit().await?;
     audit::record(&state.db, Some(user.id), "post.create", Some(title), json!({ "post_id": id })).await;
@@ -480,10 +564,13 @@ pub async fn update(
         require_all(&user, "post.create", &t.iter().map(|t| t.channel_id).collect::<Vec<_>>())?;
     }
     let title = input.title.as_deref().map(|t| trimmed(t, "Titel", 200)).transpose()?;
+    let kind = parse_kind(input.kind.as_deref())?;
+    let item_ids: Vec<Uuid> = input.media_items.iter().flatten().map(|i| i.media_id).collect();
     check_references(
         &state,
         &user,
         input.media_id.flatten(),
+        &item_ids,
         input.cover.as_ref().and_then(Option::as_ref),
         input.targets.iter().flatten().map(|t| &t.options),
     )
@@ -498,6 +585,7 @@ pub async fn update(
            media_id = case when $6 then $7 else media_id end,
            cover = case when $8 then $9 else cover end,
            scheduled_at = case when $10 then $11 else scheduled_at end,
+           kind = coalesce($12, kind),
            status = case when status = 'approved' then 'draft' else status end,
            approved_by = case when status = 'approved' then null else approved_by end,
            updated_at = now()
@@ -514,10 +602,14 @@ pub async fn update(
     .bind(input.cover.flatten())
     .bind(input.scheduled_at.is_some())
     .bind(input.scheduled_at.flatten())
+    .bind(&kind)
     .execute(&mut *tx)
     .await?;
     if updated.rows_affected() == 0 {
         return Err(changed_meanwhile());
+    }
+    if let Some(items) = &input.media_items {
+        write_items(&mut tx, id, items).await?;
     }
     if let Some(targets) = &input.targets {
         write_targets(&state, &mut tx, id, targets).await?;
@@ -661,10 +753,15 @@ pub async fn schedule(
         "draft" | "in_review" => return Err(AppError::Conflict("Der Post muss erst freigegeben werden".into())),
         _ => return Err(AppError::Conflict("Der Post ist schon geplant oder veröffentlicht".into())),
     }
-    let media = post.media.as_ref().ok_or_else(|| AppError::Validation("Lade zuerst ein Video hoch".into()))?;
-    check_references(&state, &user, Some(media.id), post.cover.as_ref(), post.targets.iter().map(|t| &t.options)).await?;
+    let video = match post.kind.as_str() {
+        "video" => Some(post.media.as_ref().ok_or_else(|| AppError::Validation("Lade zuerst ein Video hoch".into()))?.id),
+        _ => None,
+    };
+    let item_ids: Vec<Uuid> = post.media_items.iter().map(|i| i.media.id).collect();
+    let cover = if post.kind == "video" { post.cover.as_ref() } else { None };
+    check_references(&state, &user, video, &item_ids, cover, post.targets.iter().map(|t| &t.options)).await?;
     for t in &post.targets {
-        check_publishable(Platform::parse(&t.channel.platform)?, &post, media, &t.options)?;
+        check_publishable(Platform::parse(&t.channel.platform)?, &post, &t.options)?;
     }
     let now = Utc::now();
     let scheduled_at = input.and_then(|i| i.0.scheduled_at).filter(|t| *t > now).unwrap_or(now);
@@ -682,8 +779,9 @@ pub async fn schedule(
     .await?;
     for t in &post.targets {
         let at = t.scheduled_at.filter(|s| *s > now).unwrap_or(scheduled_at);
-        // YouTube gets the video right away (private + publishAt); the others are posted at the release time.
-        let run_at = if t.channel.platform == "youtube" { now } else { at };
+        // YouTube gets the video right away (private + publishAt); the others are posted at the release time,
+        // and so is the reminder for a community post.
+        let run_at = if t.channel.platform == "youtube" && post.kind == "video" { now } else { at };
         sqlx::query("update post_targets set status = 'scheduled', progress = '{}', error = null, remote_id = null, remote_url = null where id = $1")
             .bind(t.id)
             .execute(&mut *tx)
@@ -710,8 +808,11 @@ pub async fn unschedule(State(state): State<AppState>, user: CurrentUser, Path(i
     }
     // Targets still waiting for their job, plus YouTube videos that are uploaded but not released yet
     // (those are deleted on YouTube). Uploads on the other platforms cannot be taken back.
-    let waiting: Vec<&Target> =
-        post.targets.iter().filter(|t| t.status == "scheduled" && (t.remote_id.is_none() || youtube_uploaded(t))).collect();
+    let waiting: Vec<&Target> = post
+        .targets
+        .iter()
+        .filter(|t| t.status == "manual" || (t.status == "scheduled" && (t.remote_id.is_none() || youtube_uploaded(t))))
+        .collect();
     if waiting.is_empty() {
         return Err(AppError::Conflict("Es gibt nichts mehr, dessen Planung aufgehoben werden kann".into()));
     }
@@ -722,11 +823,12 @@ pub async fn unschedule(State(state): State<AppState>, user: CurrentUser, Path(i
     }
     let r = sqlx::query(
         "update post_targets set status = 'pending', remote_id = null, remote_url = null, progress = '{}', error = null
-         where id = any($1) and status = 'scheduled'",
+         where id = any($1) and status in ('scheduled', 'manual')",
     )
     .bind(&ids)
     .execute(&mut *tx)
     .await?;
+    sqlx::query("delete from manual_tasks where target_id = any($1) and status = 'open'").bind(&ids).execute(&mut *tx).await?;
     if r.rows_affected() != ids.len() as u64 {
         return Err(changed_meanwhile());
     }
@@ -875,21 +977,41 @@ pub fn normalize_options(platform: Platform, v: &Value) -> AppResult<Value> {
                 "paid_product_placement": bool_or(&v, "paid_product_placement", false)?,
                 "contains_synthetic_media": bool_or(&v, "contains_synthetic_media", false)?,
                 "captions": captions,
+                // YouTube allows 10,000 characters per comment.
+                "first_comment": opt_string(&v, "first_comment", 10_000)?,
+                // Community posts only: 2–5 answers of a poll (checked when scheduling).
+                "poll_options": string_list(&v, "poll_options")?,
             })
         }
-        Platform::TikTok => json!({
-            "description": description,
-            "privacy_level": opt_string(&v, "privacy_level", 40)?.as_str().map_or(json!("PUBLIC_TO_EVERYONE"), |p| json!(p)),
-            "disable_comment": bool_or(&v, "disable_comment", false)?,
-            "disable_duet": bool_or(&v, "disable_duet", false)?,
-            "disable_stitch": bool_or(&v, "disable_stitch", false)?,
-            "brand_content_toggle": bool_or(&v, "brand_content_toggle", false)?,
-            "brand_organic_toggle": bool_or(&v, "brand_organic_toggle", false)?,
-            "is_aigc": bool_or(&v, "is_aigc", false)?,
-        }),
+        Platform::TikTok => {
+            if v.get("first_comment").and_then(Value::as_str).is_some_and(|c| !c.trim().is_empty()) {
+                return Err(AppError::Validation(
+                    "TikTok: Ein erster Kommentar kann nicht automatisch gepostet werden – TikTok bietet dafür keine Schnittstelle".into(),
+                ));
+            }
+            json!({
+                "description": description,
+                "privacy_level": opt_string(&v, "privacy_level", 40)?.as_str().map_or(json!("PUBLIC_TO_EVERYONE"), |p| json!(p)),
+                "disable_comment": bool_or(&v, "disable_comment", false)?,
+                "disable_duet": bool_or(&v, "disable_duet", false)?,
+                "disable_stitch": bool_or(&v, "disable_stitch", false)?,
+                "brand_content_toggle": bool_or(&v, "brand_content_toggle", false)?,
+                "brand_organic_toggle": bool_or(&v, "brand_organic_toggle", false)?,
+                "is_aigc": bool_or(&v, "is_aigc", false)?,
+                // Photo posts only: own title (max. 90 characters, default: post title) and automatic music.
+                "title": opt_string(&v, "title", 90)?,
+                "auto_add_music": bool_or(&v, "auto_add_music", true)?,
+                "photo_cover_index": match v.get("photo_cover_index") {
+                    None | Some(Value::Null) => json!(0),
+                    Some(Value::Number(n)) if n.as_u64().is_some_and(|i| i < 35) => json!(n),
+                    Some(_) => return Err(AppError::Validation("photo_cover_index muss eine Zahl von 0 bis 34 sein".into())),
+                },
+            })
+        }
         Platform::Instagram => json!({
             "description": description,
-            "media_type": one_of(&v, "media_type", &["REELS", "STORIES"], "REELS")?,
+            // FEED: image / carousel post of a gallery. Videos are REELS or STORIES.
+            "media_type": one_of(&v, "media_type", &["REELS", "STORIES", "FEED"], "REELS")?,
             "share_to_feed": bool_or(&v, "share_to_feed", true)?,
             "location_id": opt_string(&v, "location_id", 64)?,
             "collaborators": string_list(&v, "collaborators")?,
@@ -898,17 +1020,27 @@ pub fn normalize_options(platform: Platform, v: &Value) -> AppResult<Value> {
             "trial_reel": bool_or(&v, "trial_reel", false)?,
             "trial_graduation": one_of(&v, "trial_graduation", &["MANUAL", "SS_PERFORMANCE"], "MANUAL")?,
             "is_ai_generated": bool_or(&v, "is_ai_generated", false)?,
+            "first_comment": opt_string(&v, "first_comment", 2200)?,
         }),
     })
 }
 
+fn is_image(m: &Media) -> bool {
+    media::essence(&m.content_type).starts_with("image/")
+}
+
+fn mb(bytes: i64) -> i64 {
+    bytes / (1024 * 1024)
+}
+
 /// Final checks before anything is sent to a platform.
-fn check_publishable(platform: Platform, post: &Post, media: &Media, options: &Value) -> AppResult<()> {
+fn check_publishable(platform: Platform, post: &Post, options: &Value) -> AppResult<()> {
     let text = options["description"].as_str().unwrap_or(&post.description);
     let len = text.chars().count();
     let fail = |m: String| Err(AppError::Validation(format!("{}: {m}", platform.label())));
-    match platform {
-        Platform::YouTube => {
+    let items = &post.media_items;
+    match (platform, post.kind.as_str()) {
+        (Platform::YouTube, "video") => {
             let title = options["title"].as_str().unwrap_or(&post.title);
             if title.chars().count() > 100 {
                 return fail("Der Titel darf höchstens 100 Zeichen haben".into());
@@ -920,25 +1052,131 @@ fn check_publishable(platform: Platform, post: &Post, media: &Media, options: &V
                 return fail("Titel und Beschreibung dürfen kein < oder > enthalten".into());
             }
         }
-        Platform::TikTok => {
+        (Platform::YouTube, "youtube_community") => {
+            let polls = options["poll_options"].as_array().map_or(0, Vec::len);
+            if text.trim().is_empty() && items.is_empty() {
+                return fail("Ein Community-Post braucht Text oder Bilder".into());
+            }
+            if polls > 0 && !items.is_empty() {
+                return fail("Ein Community-Post hat entweder Bilder oder eine Umfrage, nicht beides".into());
+            }
+            if polls == 1 || polls > 5 {
+                return fail("Eine Umfrage braucht 2 bis 5 Antworten".into());
+            }
+            if options["poll_options"].as_array().into_iter().flatten().any(|o| o.as_str().is_none_or(|s| s.trim().is_empty() || s.chars().count() > 65)) {
+                return fail("Jede Umfrage-Antwort braucht 1 bis 65 Zeichen".into());
+            }
+            if items.len() > 10 {
+                return fail("Höchstens 10 Bilder pro Community-Post".into());
+            }
+            if items.iter().any(|i| !is_image(&i.media)) {
+                return fail("Community-Posts können nur Bilder enthalten".into());
+            }
+            if items.iter().any(|i| i.media.size > 16 * 1024 * 1024) {
+                return fail("Bilder für Community-Posts dürfen höchstens 16 MB groß sein".into());
+            }
+        }
+        (Platform::YouTube, _) => return fail("Galerien lassen sich auf YouTube nicht posten – nutze einen Community-Post".into()),
+        (_, "youtube_community") => return fail("Community-Posts gibt es nur auf YouTube".into()),
+        (Platform::TikTok, "video") => {
             if len > 2200 {
                 return fail("Die Caption darf höchstens 2.200 Zeichen haben".into());
             }
         }
-        Platform::Instagram => {
+        (Platform::TikTok, _) => {
+            // Photo post (Content Posting API, media_type PHOTO): JPEG/WebP, ≤ 20 MB, ≤ 1080p, 1–35 photos.
+            if items.is_empty() {
+                return fail("Füge mindestens ein Foto hinzu".into());
+            }
+            if items.len() > 35 {
+                return fail("Höchstens 35 Fotos pro Post".into());
+            }
+            if len > 4000 {
+                return fail("Die Beschreibung eines Foto-Posts darf höchstens 4.000 Zeichen haben".into());
+            }
+            let title = options["title"].as_str().unwrap_or(&post.title);
+            if title.encode_utf16().count() > 90 {
+                return fail("Der Titel eines Foto-Posts darf höchstens 90 Zeichen haben".into());
+            }
+            if options["photo_cover_index"].as_u64().is_some_and(|i| i as usize >= items.len()) {
+                return fail("Das gewählte Titelbild gibt es nicht".into());
+            }
+            for (n, i) in items.iter().enumerate() {
+                let ct = media::essence(&i.media.content_type);
+                if !is_image(&i.media) {
+                    return fail("Foto-Posts können keine Videos enthalten".into());
+                }
+                if ct != "image/jpeg" && ct != "image/webp" {
+                    return fail(format!("Foto {}: TikTok akzeptiert nur JPEG- und WebP-Bilder", n + 1));
+                }
+                if i.media.size > 20 * 1024 * 1024 {
+                    return fail(format!("Foto {}: höchstens 20 MB (ist {} MB)", n + 1, mb(i.media.size)));
+                }
+                if let (Some(w), Some(h)) = (i.media.width, i.media.height)
+                    && (w.min(h) > 1080 || w.max(h) > 1920)
+                {
+                    return fail(format!("Foto {}: höchstens 1080p (z. B. 1080 × 1920), ist {w} × {h}", n + 1));
+                }
+            }
+        }
+        (Platform::Instagram, kind) => {
             if len > 2200 {
                 return fail("Die Caption darf höchstens 2.200 Zeichen haben".into());
             }
             if text.matches('#').count() > 30 {
                 return fail("Höchstens 30 Hashtags".into());
             }
+            if text.matches('@').count() > 20 {
+                return fail("Höchstens 20 Erwähnungen (@)".into());
+            }
             if options["collaborators"].as_array().is_some_and(|c| c.len() > 3) {
                 return fail("Höchstens 3 Collaborators".into());
             }
-            if let Some(ms) = media.duration_ms
-                && ms > 15 * 60 * 1000
-            {
-                return fail("Reels dürfen höchstens 15 Minuten lang sein".into());
+            if kind == "video" {
+                if options["media_type"] == "FEED" {
+                    return fail("Videos werden als Reel oder Story gepostet".into());
+                }
+                if let Some(ms) = post.media.as_ref().and_then(|m| m.duration_ms)
+                    && ms > 15 * 60 * 1000
+                {
+                    return fail("Reels dürfen höchstens 15 Minuten lang sein".into());
+                }
+                return Ok(());
+            }
+            check_instagram_gallery(items, options["media_type"] == "STORIES").or_else(fail)?;
+        }
+    }
+    Ok(())
+}
+
+/// Instagram image post (1 image), image story (1 image) or carousel (2–20 images and/or videos).
+/// Images: JPEG only, ≤ 8 MB; feed images 4:5 to 1.91:1 (carousels are cropped to the first item).
+fn check_instagram_gallery(items: &[MediaItem], story: bool) -> Result<(), String> {
+    match items.len() {
+        0 => return Err("Füge mindestens ein Bild hinzu".into()),
+        1 if !is_image(&items[0].media) => return Err("Ein einzelnes Video bitte als Reel oder Story posten (Post-Art Video)".into()),
+        n if story && n > 1 => return Err("Eine Story enthält genau ein Bild".into()),
+        n if n > 20 => return Err("Ein Karussell hat höchstens 20 Bilder oder Videos".into()),
+        _ => {}
+    }
+    for (n, i) in items.iter().enumerate() {
+        let m = &i.media;
+        if !is_image(m) {
+            if m.duration_ms.is_some_and(|d| d > 15 * 60 * 1000) {
+                return Err(format!("Eintrag {}: Videos dürfen höchstens 15 Minuten lang sein", n + 1));
+            }
+            continue;
+        }
+        if media::essence(&m.content_type) != "image/jpeg" {
+            return Err(format!("Bild {}: Instagram akzeptiert nur JPEG-Bilder", n + 1));
+        }
+        if m.size > 8 * 1024 * 1024 {
+            return Err(format!("Bild {}: höchstens 8 MB (ist {} MB)", n + 1, mb(m.size)));
+        }
+        if let (Some(w), Some(h), false) = (m.width, m.height, story) {
+            let ratio = f64::from(w) / f64::from(h);
+            if !(0.8 - 1e-3..=1.91 + 1e-3).contains(&ratio) {
+                return Err(format!("Bild {}: Seitenverhältnis muss zwischen 4:5 (Hochformat) und 1,91:1 (Querformat) liegen, ist {w} × {h}", n + 1));
             }
         }
     }

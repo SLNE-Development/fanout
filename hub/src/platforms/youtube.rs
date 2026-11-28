@@ -617,6 +617,265 @@ pub async fn details(state: &AppState, auth: &ChannelAuth, video_id: &str, since
     Ok((retention, traffic))
 }
 
+// ---------- comments (first comment, inbox) – each write costs 50 quota units, each list page 1 ----------
+
+/// Posts a top-level comment as the channel (commentThreads.insert, 50 units). Returns the thread id.
+pub async fn insert_comment(state: &AppState, auth: &ChannelAuth, video_id: &str, text: &str) -> PResult<String> {
+    let body = json!({ "snippet": {
+        "channelId": auth.external_id,
+        "videoId": video_id,
+        "topLevelComment": { "snippet": { "textOriginal": text.chars().take(10_000).collect::<String>() } },
+    }});
+    let v = super::json(P, state.http.post(api(state, "commentThreads")).query(&[("part", "snippet")]).bearer_auth(&auth.access_token).json(&body).send().await?)
+        .await?;
+    v["id"].as_str().map(str::to_owned).ok_or_else(|| PlatformError::retry("YouTube: keine Kommentar-ID"))
+}
+
+/// Replies to a top-level comment (comments.insert with parentId, 50 units).
+pub async fn reply(state: &AppState, auth: &ChannelAuth, parent_id: &str, text: &str) -> PResult<String> {
+    let body = json!({ "snippet": { "parentId": parent_id, "textOriginal": text.chars().take(10_000).collect::<String>() } });
+    let v = super::json(P, state.http.post(api(state, "comments")).query(&[("part", "snippet")]).bearer_auth(&auth.access_token).json(&body).send().await?)
+        .await?;
+    v["id"].as_str().map(str::to_owned).ok_or_else(|| PlatformError::retry("YouTube: keine Kommentar-ID"))
+}
+
+/// Hides (`rejected`) or shows (`published`) a comment on the channel's videos (comments.setModerationStatus, 50 units).
+pub async fn moderate(state: &AppState, auth: &ChannelAuth, comment_id: &str, hidden: bool) -> PResult<()> {
+    let status = if hidden { "rejected" } else { "published" };
+    let resp = state
+        .http
+        .post(api(state, "comments/setModerationStatus"))
+        .query(&[("id", comment_id), ("moderationStatus", status)])
+        .bearer_auth(&auth.access_token)
+        .header("Content-Length", "0")
+        .send()
+        .await?;
+    check(P, resp).await?;
+    Ok(())
+}
+
+/// Deletes a comment (comments.delete, 50 units). YouTube only allows this for the channel's own comments;
+/// other people's comments can only be hidden.
+pub async fn delete_comment(state: &AppState, auth: &ChannelAuth, comment_id: &str) -> PResult<()> {
+    let resp = state.http.delete(api(state, "comments")).query(&[("id", comment_id)]).bearer_auth(&auth.access_token).send().await?;
+    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(());
+    }
+    check(P, resp).await?;
+    Ok(())
+}
+
+/// One page (≤ 100) of the newest comment threads on all of the channel's videos
+/// (commentThreads.list with allThreadsRelatedToChannelId, 1 unit).
+pub async fn comment_threads(state: &AppState, auth: &ChannelAuth, page: Option<&str>) -> PResult<(Vec<super::RemoteComment>, Option<String>)> {
+    let mut query = vec![
+        ("part", "snippet,replies".to_owned()),
+        ("allThreadsRelatedToChannelId", auth.external_id.clone()),
+        ("maxResults", "100".to_owned()),
+        ("order", "time".to_owned()),
+        ("textFormat", "plainText".to_owned()),
+    ];
+    if let Some(p) = page {
+        query.push(("pageToken", p.to_owned()));
+    }
+    let v = super::json(P, state.http.get(api(state, "commentThreads")).query(&query).bearer_auth(&auth.access_token).send().await?).await?;
+    let own = auth.external_id.as_str();
+    let list = v["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| {
+            let top = &t["snippet"]["topLevelComment"]["snippet"];
+            let replies = t["replies"]["comments"].as_array();
+            Some(super::RemoteComment {
+                remote_id: t["id"].as_str()?.to_owned(),
+                media_id: t["snippet"]["videoId"].as_str().or_else(|| top["videoId"].as_str())?.to_owned(),
+                author_name: top["authorDisplayName"].as_str().unwrap_or("").to_owned(),
+                own: top["authorChannelId"]["value"].as_str() == Some(own),
+                text: top["textDisplay"].as_str().unwrap_or("").to_owned(),
+                like_count: top["likeCount"].as_i64().unwrap_or(0),
+                reply_count: t["snippet"]["totalReplyCount"].as_i64().unwrap_or(0),
+                published_at: top["publishedAt"].as_str().and_then(super::parse_time).unwrap_or_else(Utc::now),
+                answered: replies.is_some_and(|r| r.iter().any(|c| c["snippet"]["authorChannelId"]["value"].as_str() == Some(own))),
+                hidden: false,
+            })
+        })
+        .collect();
+    Ok((list, v["nextPageToken"].as_str().map(str::to_owned)))
+}
+
+// ---------- A/B tests: title and thumbnail ----------
+
+/// Public view counters (videos.list statistics, 1 unit per 50 videos).
+pub async fn view_counts(state: &AppState, auth: &ChannelAuth, ids: &[String]) -> PResult<HashMap<String, i64>> {
+    let mut out = HashMap::new();
+    for chunk in ids.chunks(50) {
+        let v = super::json(
+            P,
+            state.http.get(api(state, "videos")).query(&[("part", "statistics"), ("id", &chunk.join(","))]).bearer_auth(&auth.access_token).send().await?,
+        )
+        .await?;
+        for item in v["items"].as_array().into_iter().flatten() {
+            if let Some(id) = item["id"].as_str() {
+                out.insert(id.to_owned(), num(&item["statistics"]["viewCount"]));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The current title of a video.
+pub async fn title(state: &AppState, auth: &ChannelAuth, video_id: &str) -> PResult<String> {
+    let v = super::json(P, state.http.get(api(state, "videos")).query(&[("part", "snippet"), ("id", video_id)]).bearer_auth(&auth.access_token).send().await?)
+        .await?;
+    v["items"][0]["snippet"]["title"].as_str().map(str::to_owned).ok_or_else(|| PlatformError::fatal("YouTube: Video nicht gefunden"))
+}
+
+/// Changes only the title (videos.update part=snippet, 50 units + 1 for reading). The snippet is sent back
+/// complete, because videos.update clears omitted snippet fields (description, tags, category).
+pub async fn set_title(state: &AppState, auth: &ChannelAuth, video_id: &str, title: &str) -> PResult<()> {
+    let v = super::json(P, state.http.get(api(state, "videos")).query(&[("part", "snippet"), ("id", video_id)]).bearer_auth(&auth.access_token).send().await?)
+        .await?;
+    let mut snippet = v["items"].get(0).map(|i| i["snippet"].clone()).ok_or_else(|| PlatformError::fatal("YouTube: Video nicht gefunden"))?;
+    snippet["title"] = json!(clean(title).chars().take(100).collect::<String>());
+    if let Some(o) = snippet.as_object_mut() {
+        for read_only in ["thumbnails", "channelId", "channelTitle", "publishedAt", "liveBroadcastContent", "localized"] {
+            o.remove(read_only);
+        }
+    }
+    let resp = state
+        .http
+        .put(api(state, "videos"))
+        .query(&[("part", "snippet")])
+        .bearer_auth(&auth.access_token)
+        .json(&json!({ "id": video_id, "snippet": snippet }))
+        .send()
+        .await?;
+    check(P, resp).await?;
+    Ok(())
+}
+
+/// Uploads a custom thumbnail (thumbnails.set, 50 units). YouTube takes JPEG or PNG up to 50 MB, and the
+/// channel needs custom thumbnails enabled (verified account).
+pub async fn set_thumbnail(state: &AppState, auth: &ChannelAuth, video_id: &str, key: &str) -> PResult<()> {
+    let (size, content_type) =
+        media_meta(state, key).await?.ok_or_else(|| PlatformError::fatal("Thumbnail nicht gesetzt: Bilddatei nicht gefunden"))?;
+    if size > MAX_THUMBNAIL_BYTES || !matches!(content_type.as_str(), "image/jpeg" | "image/png") {
+        return Err(PlatformError::fatal("Thumbnail nicht gesetzt: nur JPEG oder PNG bis 50 MB erlaubt"));
+    }
+    let stream = crate::storage::stream_from(state.store.as_ref(), key, 0).await?;
+    let resp = state
+        .http
+        .post(upload_api(state, "thumbnails/set"))
+        .timeout(super::upload_timeout(size as u64))
+        .query(&[("videoId", video_id), ("uploadType", "media")])
+        .bearer_auth(&auth.access_token)
+        .header("Content-Type", content_type)
+        .header("Content-Length", size.to_string())
+        .body(reqwest::Body::wrap_stream(stream))
+        .send()
+        .await?;
+    check(P, resp).await?;
+    Ok(())
+}
+
+// ---------- trend radar ----------
+
+/// A video sampled for the trend radar.
+#[derive(Debug, Clone)]
+pub struct TrendVideo {
+    pub video_id: String,
+    pub title: String,
+    pub channel_title: String,
+    pub tags: Vec<String>,
+    pub views: i64,
+    pub published_at: Option<DateTime<Utc>>,
+}
+
+fn trend_videos(v: &Value) -> Vec<TrendVideo> {
+    v["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|i| {
+            let s = &i["snippet"];
+            Some(TrendVideo {
+                video_id: i["id"].as_str()?.to_owned(),
+                title: s["title"].as_str().unwrap_or("").to_owned(),
+                channel_title: s["channelTitle"].as_str().unwrap_or("").to_owned(),
+                tags: s["tags"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),
+                views: num(&i["statistics"]["viewCount"]),
+                published_at: s["publishedAt"].as_str().and_then(super::parse_time),
+            })
+        })
+        .collect()
+}
+
+/// The "most popular" chart of a region, optionally of one category (videos.list chart=mostPopular, 1 unit).
+pub async fn most_popular(state: &AppState, auth: &ChannelAuth, region: &str, category: Option<&str>) -> PResult<Vec<TrendVideo>> {
+    let mut query = vec![("part", "snippet,statistics"), ("chart", "mostPopular"), ("regionCode", region), ("maxResults", "50")];
+    if let Some(c) = category {
+        query.push(("videoCategoryId", c));
+    }
+    let v = super::json(P, state.http.get(api(state, "videos")).query(&query).bearer_auth(&auth.access_token).send().await?).await?;
+    Ok(trend_videos(&v))
+}
+
+/// The most viewed recent videos for a keyword: search.list (100 units!) plus videos.list for the numbers (1 unit).
+pub async fn search_recent(state: &AppState, auth: &ChannelAuth, keyword: &str, region: &str, since: DateTime<Utc>) -> PResult<Vec<TrendVideo>> {
+    let after = since.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let v = super::json(
+        P,
+        state
+            .http
+            .get(api(state, "search"))
+            .query(&[
+                ("part", "id"),
+                ("type", "video"),
+                ("q", keyword),
+                ("regionCode", region),
+                ("order", "viewCount"),
+                ("publishedAfter", after.as_str()),
+                ("maxResults", "25"),
+            ])
+            .bearer_auth(&auth.access_token)
+            .send()
+            .await?,
+    )
+    .await?;
+    let ids: Vec<&str> = v["items"].as_array().into_iter().flatten().filter_map(|i| i["id"]["videoId"].as_str()).collect();
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let details = super::json(
+        P,
+        state.http.get(api(state, "videos")).query(&[("part", "snippet,statistics"), ("id", &ids.join(","))]).bearer_auth(&auth.access_token).send().await?,
+    )
+    .await?;
+    Ok(trend_videos(&details))
+}
+
+/// Audience retention of one video: for each point of the video (ratio 0.01 … 1.0) the share of views still
+/// watching (`audienceWatchRatio`, can exceed 1 on rewatched parts) and how that compares to similar
+/// YouTube videos (`relativeRetentionPerformance`, 0 … 1, 0.5 = typical).
+pub async fn retention(state: &AppState, auth: &ChannelAuth, video_id: &str, since: DateTime<Utc>) -> PResult<Vec<(f64, f64, Option<f64>)>> {
+    let r = report(
+        state,
+        auth,
+        &[
+            ("ids", "channel==MINE".to_owned()),
+            ("startDate", since.format("%Y-%m-%d").to_string()),
+            ("endDate", Utc::now().format("%Y-%m-%d").to_string()),
+            ("metrics", "audienceWatchRatio,relativeRetentionPerformance".to_owned()),
+            ("dimensions", "elapsedVideoTimeRatio".to_owned()),
+            ("filters", format!("video=={video_id}")),
+            ("sort", "elapsedVideoTimeRatio".to_owned()),
+        ],
+    )
+    .await?;
+    Ok(r["rows"].as_array().into_iter().flatten().filter_map(|row| Some((row[0].as_f64()?, row[1].as_f64()?, row[2].as_f64()))).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{clean, limit_tags, truncate_bytes};

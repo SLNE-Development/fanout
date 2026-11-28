@@ -1,11 +1,15 @@
 pub mod admin;
 pub mod analytics;
 pub mod assets;
+pub mod abtests;
 pub mod channels;
+pub mod community;
+pub mod insights;
 pub mod media;
 pub mod posts;
 pub mod system;
 pub mod templates;
+pub mod trends;
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
