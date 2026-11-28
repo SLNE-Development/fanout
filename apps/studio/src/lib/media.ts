@@ -21,9 +21,12 @@ export function baseName(path: string): string {
   return dot > 0 ? name.slice(0, dot) : name;
 }
 
-/** Allows the file in the asset protocol scope and returns a URL the webview can load. */
+/**
+ * Allows a file the user picked on this computer (or the local original of their own upload) in the asset
+ * protocol scope and returns a URL the webview can load. Never use it for paths taken from a project.
+ */
 export async function localSrc(path: string): Promise<string> {
-  await files.registerLocal(path);
+  await files.registerLocal(path, 'trusted');
   return convertFileSrc(path);
 }
 

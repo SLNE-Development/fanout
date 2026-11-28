@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { media as engineMedia, settings as engineSettings, type Trust } from '../../../lib/engine';
 import type { Media, Post } from '../../../lib/hub';
 import type { Project } from '../../../lib/project';
-import { applyDefaults, defaultsFor, projectFromMedia } from './defaults';
+import { applyDefaults, defaultsFor, projectFromMedia, sanitizeDefaults } from './defaults';
 import { hubStoresProjects, loadProject, rememberSaved } from './persistence';
 import { rememberName, resolveSource } from './resolve';
 import { useProjectStore, type ProjectStore } from './store';
@@ -59,7 +59,9 @@ export function useEditorProject(post: Post): EditorProject {
       let project = projectFromMedia(media, fps);
       const s = settings.data ?? (await engineSettings.get().catch(() => undefined));
       const d = defaultsFor(s, channelIds);
-      if (d) project = applyDefaults(project, d.defaults);
+      // Only safe sources (asset/media ids, files the user picked) from the defaults – so the new project can
+      // stay trusted. Anything else (e.g. an old entry with a foreign path) is left out.
+      if (d) project = applyDefaults(project, sanitizeDefaults(d.defaults, s?.picked_files ?? []).defaults);
       // Frame rate from the file when the engine can read it (best effort, the default works too).
       try {
         const info = await engineMedia.probe(await resolveSource({ kind: 'media', id: media.id }, 'trusted'), 'trusted');

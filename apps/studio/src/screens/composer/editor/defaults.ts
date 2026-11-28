@@ -5,7 +5,7 @@
  */
 import type { MediaSettings } from '../../../lib/engine';
 import type { Media, Platform } from '../../../lib/hub';
-import { newProject, type ClipRef, type Project, type Watermark } from '../../../lib/project';
+import { newProject, type ClipRef, type MediaSource, type Project, type Watermark } from '../../../lib/project';
 import { newId } from './ops';
 
 export type ChannelDefaults = {
@@ -28,6 +28,29 @@ export function defaultsFor(settings: MediaSettings | undefined, channelIds: str
     if (d && (d.intro || d.outro || d.watermark || d.loudness_lufs !== undefined)) return { channelId: id, defaults: d };
   }
   return null;
+}
+
+/**
+ * Defaults are applied to new, trusted projects automatically, so they may only point at sources that are
+ * safe everywhere: asset/media ids (downloaded into the cache) or files the user picked on this computer.
+ * A local path from a (possibly shared) project is never accepted.
+ */
+export function isSafeDefaultSource(source: MediaSource, pickedFiles: string[]): boolean {
+  if (source.kind !== 'path') return true;
+  // Exact match: the path must be the one the file dialog returned (the engine enforces the same rule).
+  return pickedFiles.includes(source.path);
+}
+
+/** Drops intro/outro/watermark entries whose source is not safe (see `isSafeDefaultSource`). */
+export function sanitizeDefaults(d: ChannelDefaults, pickedFiles: string[]): { defaults: ChannelDefaults; dropped: number } {
+  let dropped = 0;
+  const keep = <T extends { source: MediaSource }>(v: T | null | undefined): T | null => {
+    if (!v) return null;
+    if (isSafeDefaultSource(v.source, pickedFiles)) return v;
+    dropped++;
+    return null;
+  };
+  return { defaults: { ...d, intro: keep(d.intro), outro: keep(d.outro), watermark: keep(d.watermark) }, dropped };
 }
 
 export function applyDefaults(p: Project, d: ChannelDefaults): Project {

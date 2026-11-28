@@ -244,6 +244,32 @@ pub fn validate_settings(mut s: MediaSettings) -> AppResult<MediaSettings> {
     Ok(s)
 }
 
+/// Channel defaults are applied to new (trusted) projects automatically, so every local path in them must be a
+/// file the user picked on this computer; asset/media ids are fine. This keeps a shared project from planting
+/// arbitrary paths into the defaults.
+pub fn check_channel_defaults(defaults: &Map<String, Value>, picked: &[String]) -> AppResult<()> {
+    fn walk(v: &Value, picked: &[String]) -> bool {
+        match v {
+            Value::Object(o) => {
+                if o.get("kind").and_then(Value::as_str) == Some("path") {
+                    let ok = o.get("path").and_then(Value::as_str).is_some_and(|p| check_local_path(p).is_ok() && picked.iter().any(|f| f == p));
+                    if !ok {
+                        return false;
+                    }
+                }
+                o.values().all(|x| walk(x, picked))
+            }
+            Value::Array(a) => a.iter().all(|x| walk(x, picked)),
+            _ => true,
+        }
+    }
+    if defaults.values().all(|v| walk(v, picked)) {
+        Ok(())
+    } else {
+        Err(AppError::invalid("Standards dürfen nur Dateien aus der Bibliothek oder selbst ausgewählte Dateien enthalten."))
+    }
+}
+
 fn problem_message(file: &str, problem: PathProblem) -> AppError {
     let name = Path::new(file).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| file.to_owned());
     let message = match problem {
@@ -385,6 +411,7 @@ pub fn engine_save_settings(app: AppHandle, state: State<'_, EngineState>, setti
     let mut next = validate_settings(settings)?;
     // The list of picked files is only ever extended by `engine_allow_file`, never by the settings form.
     next.picked_files = state.settings(&app).picked_files;
+    check_channel_defaults(&next.channel_defaults, &next.picked_files)?;
     state.set_ffmpeg(None);
     state.store_settings(&app, next)
 }
@@ -476,6 +503,30 @@ mod tests {
         let trusted = PathGate::from_parts(SourcePolicy::trusted(), HashSet::new());
         assert!(trusted.check(&outside.to_string_lossy()).is_ok());
         assert!(trusted.check("-i").is_err());
+    }
+
+    #[test]
+    fn trust_defaults_to_restricted() {
+        assert_eq!(Trust::default(), Trust::Restricted);
+        let t: Option<Trust> = serde_json::from_str("null").unwrap();
+        assert_eq!(t.unwrap_or_default(), Trust::Restricted);
+    }
+
+    #[test]
+    fn channel_defaults_only_allow_assets_and_picked_files() {
+        let picked = vec![r"C:\Users\u\logo.png".to_string()];
+        let ok: Map<String, Value> = serde_json::from_value(serde_json::json!({
+            "ch1": { "intro": { "source": { "kind": "asset", "id": "a1" } }, "watermark": { "source": { "kind": "path", "path": r"C:\Users\u\logo.png" } } }
+        }))
+        .unwrap();
+        assert!(check_channel_defaults(&ok, &picked).is_ok());
+        let planted: Map<String, Value> = serde_json::from_value(serde_json::json!({
+            "ch1": { "outro": { "source": { "kind": "path", "path": r"C:\Users\u\.ssh\id_rsa" } } }
+        }))
+        .unwrap();
+        assert!(check_channel_defaults(&planted, &picked).is_err());
+        let unc: Map<String, Value> = serde_json::from_value(serde_json::json!({ "c": { "watermark": { "source": { "kind": "path", "path": r"\\host\share\x.png" } } } })).unwrap();
+        assert!(check_channel_defaults(&unc, &[r"\\host\share\x.png".to_string()]).is_err());
     }
 
     #[test]

@@ -17,6 +17,7 @@ use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
 use url::Url;
 
+use crate::engine::{EngineState, PathGate, Trust};
 use crate::error::{AppError, AppResult};
 use crate::session::{self, Session};
 
@@ -425,9 +426,15 @@ pub async fn cache_media(app: AppHandle, state: State<'_, AppState>, path: Strin
     Ok(target.to_string_lossy().into_owned())
 }
 
-/// Lets the webview read a file the user picked or dropped (video preview, metadata, cover frames).
+/// Lets the webview read a local file (video preview, metadata, cover frames, editor sources).
+///
+/// `trusted`: a file the user picked or dropped on this computer - it only has to be a plain local path.
+/// `restricted` (the default): a path that came from a project of the Hub or an agent - it must also lie in an
+/// allowed media folder, the Fanout cache or be a file the user picked (same gate as the media engine), so a
+/// shared project cannot expose arbitrary files to the webview.
 #[tauri::command]
-pub async fn register_local_file(app: AppHandle, path: String) -> AppResult<()> {
+pub async fn register_local_file(app: AppHandle, engine: State<'_, EngineState>, path: String, trust: Option<Trust>) -> AppResult<()> {
+    PathGate::new(&app, &engine, trust.unwrap_or_default())?.check(&path)?;
     let meta = tokio::fs::metadata(&path).await?;
     if !meta.is_file() {
         return Err(AppError::invalid("Das ist keine Datei."));

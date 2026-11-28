@@ -8,7 +8,7 @@ import { formatDuration } from '../../../../lib/format';
 import type { ClipRef, Corner, MediaSource, Project } from '../../../../lib/project';
 import { useEngineSettings } from '../../../MediaSettings';
 import { AssetPicker, type PickedFile } from '../AssetPicker';
-import { channelDefaults, type ChannelDefaults } from '../defaults';
+import { channelDefaults, sanitizeDefaults, type ChannelDefaults } from '../defaults';
 import { useEditor } from '../EditorContext';
 import { Hint, PanelSection, SliderRow, formatPercent } from './common';
 
@@ -71,10 +71,19 @@ export function BrandingPanel() {
   const channels = post.targets.map((t) => t.channel);
   const saveDefaults = async (channelId: string) => {
     if (!settings.data) return;
-    const d: ChannelDefaults = { intro: project.intro ?? null, outro: project.outro ?? null, watermark: project.watermark ?? null, loudness_lufs: project.audio_fx?.loudness_lufs ?? -14 };
+    const raw: ChannelDefaults = { intro: project.intro ?? null, outro: project.outro ?? null, watermark: project.watermark ?? null, loudness_lufs: project.audio_fx?.loudness_lufs ?? -14 };
+    // Defaults may only reference library files or files picked on this computer – never a local path that
+    // arrived with a shared project.
+    const { defaults: d, dropped } = sanitizeDefaults(raw, settings.data.picked_files);
     try {
       await settings.save({ channel_defaults: { ...settings.data.channel_defaults, [channelId]: d } });
-      toast({ tone: 'success', title: 'Als Standard gespeichert', description: 'Neue Projekte für diesen Kanal bekommen Intro, Outro, Logo und Lautstärke automatisch.' });
+      toast({
+        tone: 'success',
+        title: 'Als Standard gespeichert',
+        description: dropped
+          ? 'Dateien, die nicht aus der Bibliothek stammen und hier nicht ausgewählt wurden, wurden nicht übernommen – bitte neu wählen.'
+          : 'Neue Projekte für diesen Kanal bekommen Intro, Outro, Logo und Lautstärke automatisch.',
+      });
     } catch (err) {
       fail('Standard konnte nicht gespeichert werden', err);
     }

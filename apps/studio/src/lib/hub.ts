@@ -328,7 +328,11 @@ export const files = {
   cancelUpload: (uploadId: string) => call<void>('cancel_upload', { uploadId }),
   saveDownload: (path: string, targetFile: string) => call<number>('save_download', { path, targetFile }),
   cacheMedia: (path: string, cacheKey: string) => call<string>('cache_media', { path, cacheKey }),
-  registerLocal: (path: string) => call<void>('register_local_file', { path }),
+  /**
+   * Lets the webview read a local file. `trusted` only for files the user picked on this computer; paths from a
+   * project of the Hub or an agent pass `restricted` and must lie in an allowed media folder or the cache.
+   */
+  registerLocal: (path: string, trust: 'trusted' | 'restricted') => call<void>('register_local_file', { path, trust }),
   size: (path: string) => call<number>('file_size', { path }),
 };
 

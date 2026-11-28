@@ -77,10 +77,10 @@ export function resolveSource(source: MediaSource, trust: Trust): Promise<string
   return entry;
 }
 
-/** A URL the webview can play/show for a source. */
+/** A URL the webview can play/show for a source (the Rust side applies the project's source policy). */
 export async function playableSrc(source: MediaSource, trust: Trust): Promise<string> {
   const path = await resolveSource(source, trust);
-  await files.registerLocal(path);
+  await files.registerLocal(path, trust);
   return convertFileSrc(path);
 }
 
