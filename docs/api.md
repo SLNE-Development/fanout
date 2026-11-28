@@ -27,7 +27,8 @@ Global permission keys (also usable per channel, see role assignments):
 | Assets | `asset.view`, `asset.upload`, `asset.manage` |
 | Analytics | `analytics.view`, `analytics.export` |
 | Channels | `channel.view`, `channel.manage` |
-| Admin | `admin.access`, `user.manage`, `role.manage`, `audit.view` |
+| Planning | `planning.manage` (series and calendar entries; seeded for `publisher` and `editor`) |
+| Admin | `admin.access`, `user.manage`, `role.manage`, `audit.view`, `integration.manage` (Discord/Slack webhooks; only `admin` by default) |
 
 The built-in role `admin` always has every permission. Built-in roles: `admin`, `publisher`, `editor`, `analyst`, `viewer`.
 
@@ -144,11 +145,45 @@ type PlatformApp = {
 | `GET /oauth/:platform/callback` | platform redirect target; finally redirects to `/channels?connected=<platform>&name=<names>` or `/channels?error=<message>`. Instagram: the token is a business integration system user token that covers every Instagram account the business shared; one channel is created (or reconnected) per account (`external_id` = Instagram professional account id, `display_name` = `@username`), `name` lists them comma-separated. These tokens do not expire (`token_expires_at: null`) and are never refreshed |
 | `DELETE /api/admin/channels/:id` | → `204` |
 
+### Notifications (Discord & Slack) – `integration.manage`
+
+```ts
+type WebhookEvent = 'post_published' | 'post_failed' | 'review_requested' | 'proposal_created' | 'reminder';
+type Webhook = {
+  id: string; name: string; kind: 'discord' | 'slack';
+  url_hint: string;                 // e.g. "discord.com/…" – the URL itself is write-only and stored encrypted
+  events: WebhookEvent[]; active: boolean; created_at: string; updated_at: string;
+  last_status: 'queued' | 'sent' | 'failed' | null; last_error: string | null; last_at: string | null;
+};
+type Delivery = {
+  id: string; event: WebhookEvent; status: 'queued' | 'sent' | 'failed'; attempts: number;
+  last_error: string | null; created_at: string; sent_at: string | null; next_attempt_at: string;
+};
+```
+
+| Method & path | Body → Response |
+|---|---|
+| `GET /api/admin/webhooks` | → `Webhook[]` |
+| `GET /api/admin/webhooks/events` | → `{ key: WebhookEvent; label: string }[]` (German labels) |
+| `POST /api/admin/webhooks` | `{ name, kind, url, events?, active? }` → `201 Webhook`. `url` must be `https://discord.com/api/webhooks/…` (also `discordapp.com`, `ptb.`/`canary.discord.com`) or `https://hooks.slack.com/services\|workflows\|triggers/…`, else `400`. `events` defaults to all |
+| `PATCH /api/admin/webhooks/:id` | any of `{ name, kind, url, events, active }` → `Webhook`; changing `kind` needs a new `url` |
+| `DELETE /api/admin/webhooks/:id` | → `204` (its delivery log goes too) |
+| `POST /api/admin/webhooks/:id/test` | → `{ ok: true }` – sends a test message right away; `502 platform` with a German reason if the service refuses or is unreachable |
+| `GET /api/admin/webhooks/:id/deliveries` | → `Delivery[]` (newest 50) |
+
+Delivery: events are queued in `notification_log` (one row per subscribed active webhook) and sent by the `notify`
+job – 10 s timeout, no redirects, up to 5 attempts with backoff 1, 2, 4, 8 min for timeouts, connection errors,
+`429` and `5xx`; other `4xx` fail at once. Errors and logs never contain the URL. Discord messages are embeds with
+`allowed_mentions: { parse: [] }` (no pings). Events are raised when a target is published (`post_published`) or
+finally fails (`post_failed`), when a post is submitted for review (`review_requested`), for calendar reminders
+(`reminder`) and by the agent approval gate (`proposal_created`, via `fanout_hub::notify::proposal_created`).
+Sent/failed rows are deleted after 30 days.
+
 ### System – `audit.view`
 
 ```ts
 type Job = {
-  id: string; kind: 'publish' | 'metrics_sync' | 'media_cleanup';
+  id: string; kind: 'publish' | 'metrics_sync' | 'media_cleanup' | 'notify' | 'calendar_reminders';
   status: 'queued' | 'running' | 'done' | 'failed';
   run_at: string; attempts: number; last_error: string | null; updated_at: string;
   post: { id: string; title: string } | null; channel: ChannelRef | null;
@@ -238,12 +273,23 @@ type Post = {
   created_by: UserRef; approved_by: UserRef | null;
   created_at: string; updated_at: string;
   targets: Target[];
+  series_id: string | null; episode: number | null;
+  comment_count: number;           // all comments incl. replies
+  open_comment_count: number;      // unresolved top-level comments
+  has_project: boolean;
+  project?: Project | null;        // only in single-post responses (GET/POST/PATCH /api/posts/:id), not in lists
 };
+// Edit decision list, shape in docs/roadmap/ARCHITECTURE.md. The Hub stores it as opaque JSON: it must be an
+// object with an integer `version` ≤ 1 and at most 512 KB serialized (else 400).
+type Project = { version: number; [key: string]: unknown };
 type PostInput = {                 // POST body; PATCH takes any subset
   title: string; description: string; campaign?: string | null;
   media_id?: string | null;
   cover?: Post['cover'];
   scheduled_at?: string | null;
+  project?: Project | null;        // null clears
+  series_id?: string | null;       // must exist (400)
+  episode?: number | null;         // 1 … 100000
   targets: { channel_id: string; options: Target['options']; scheduled_at?: string | null }[];
 };
 ```
@@ -266,6 +312,85 @@ type PostInput = {                 // POST body; PATCH takes any subset
 
 Publishing: YouTube targets upload immediately as `private` with `publishAt` (YouTube releases them); TikTok and
 Instagram targets are published by the Hub's scheduler at the effective time.
+
+### Comments – anyone who can view the post
+
+Review feedback, optionally pinned to a video position. Replies are one level deep (answering a reply attaches
+to its thread).
+
+```ts
+type Comment = {
+  id: string; post_id: string; parent_id: string | null; author: UserRef | null; body: string;
+  timecode_ms: number | null;      // 0 … 86 400 000
+  resolved: boolean; resolved_at: string | null; resolved_by: UserRef | null;
+  created_at: string; edited_at: string | null;
+  replies?: Comment[];             // top-level comments only
+};
+```
+
+| Method & path | Permission | Body → Response |
+|---|---|---|
+| `GET /api/posts/:id/comments` | view the post | → `Comment[]` threads, by `timecode_ms` (none last), then time; replies by time |
+| `POST /api/posts/:id/comments` | view the post | `{ body, timecode_ms?, parent_id? }` (body ≤ 5000 chars) → `201 Comment` |
+| `PATCH /api/posts/:id/comments/:comment_id` | author | `{ body?, timecode_ms? }` (`null` removes the timecode) → `Comment` |
+| `DELETE /api/posts/:id/comments/:comment_id` | author, or `post.edit.any` on the post's channels | → `204`; deleting a thread removes its replies |
+| `POST /api/posts/:id/comments/:comment_id/resolve` | edit rights on the post (`post.edit.own` as creator / `post.edit.any`) | `{ resolved?: boolean }` (default `true`; `false` reopens) → `Comment` |
+
+### Series – read `post.view`, write `planning.manage` (on every channel of the series)
+
+Times are **Europe/Berlin local time** (summer time handled).
+
+```ts
+type Cadence =
+  | { kind: 'weekly'; weekdays: number[]; time: string; every_weeks?: number; start?: string }  // weekdays 1 = Mon … 7 = Sun; time "HH:MM"; every_weeks 1…52 (> 1 needs start)
+  | { kind: 'interval'; every_days: number; start: string; time: string };                     // every_days 1…365
+type Series = {
+  id: string; name: string; description: string; channels: ChannelRef[]; cadence: Cadence;
+  template_id: string | null; checklist: { label: string }[]; color: string | null;   // "#rrggbb"
+  active: boolean; post_count: number; created_at: string; updated_at: string;
+};
+type SlotPost = { id: string; title: string; status: PostStatus; episode: number | null; at: string | null };
+```
+
+| Method & path | Body → Response |
+|---|---|
+| `GET /api/series?active=` | → `Series[]` (series with channels only if the caller sees one of them) |
+| `GET /api/series/:id` | → `Series` |
+| `POST /api/series` | `{ name, description?, channel_ids?, cadence, template_id?, checklist?, color?, active? }` → `201 Series`; `checklist` also accepts plain strings (≤ 50 items, ≤ 200 chars) |
+| `PATCH /api/series/:id` | any subset → `Series` |
+| `DELETE /api/series/:id` | → `204`; posts stay and lose their `series_id` |
+| `GET /api/series/:id/slots?from=&to=` | dates, default today ± 28 days, ≤ 400 days → `{ series_id, from, to, slots: { at: string; date: string; status: 'filled' \| 'missing' \| 'open'; post: SlotPost \| null }[]; unassigned: SlotPost[] }`. A post's time is its first publish time, else its schedule; each post fills the nearest free slot within half the distance to the neighbouring slots (max. 3 days). `missing` = past slot without post, `open` = future slot without post; `unassigned` = series posts in the range (or without date) that fill no slot |
+
+Posts join a series through `series_id` / `episode` in `PostInput`.
+
+### Calendar – read `post.view`, write `planning.manage` (on the channel when one is set)
+
+```ts
+type CalendarEvent = {
+  id: string; title: string; description: string; kind: 'holiday' | 'event' | 'campaign' | 'reminder';
+  starts_on: string; ends_on: string | null;      // dates, inclusive, ≤ 366 days
+  channel: ChannelRef | null; series_id: string | null;
+  reminder_days_before: number | null;            // 0 … 365; a `reminder` notification goes out that many days before
+  created_by: UserRef | null; created_at: string; updated_at: string;
+};
+type Holiday = {
+  date: string; name: string;                     // German name
+  nationwide: boolean; states: string[];          // state codes (BW, BY, BE, BB, HB, HH, HE, MV, NI, NW, RP, SL, SN, ST, SH, TH)
+  note: string | null;                            // e.g. only in parts of a state
+};
+```
+
+| Method & path | Body → Response |
+|---|---|
+| `GET /api/calendar?from=&to=&holidays=&channel_id=` | → `{ from, to, events: CalendarEvent[]; holidays: Holiday[] }` (default: first of this month + 41 days, ≤ 400 days; `holidays=false` leaves them out; `channel_id` keeps events of that channel and those without channel) |
+| `GET /api/calendar/holidays?year=` or `?from=&to=` | any signed-in user → `Holiday[]` |
+| `POST /api/calendar/events` | `{ title, description?, kind?, starts_on, ends_on?, channel_id?, series_id?, reminder_days_before? }` (`kind` default `event`) → `201 CalendarEvent` |
+| `PATCH /api/calendar/events/:id` | any subset → `CalendarEvent`; changing the date or lead time re-arms the reminder |
+| `DELETE /api/calendar/events/:id` | → `204` |
+
+Public holidays are computed (Easter-based ones included), never stored. Reminders: the hourly
+`calendar_reminders` job sends one `reminder` notification per event once `starts_on − reminder_days_before` is
+reached (Berlin date) and the event has not started yet.
 
 ### Templates – read `post.view`, write `post.create`
 
@@ -316,6 +441,25 @@ type Metrics = {
 | `GET /api/analytics/posts/:id` | `{ targets: { target_id: string; channel: ChannelRef; latest: Metrics \| null; series: ({ at: string } & Metrics)[] }[] }` |
 | `GET /api/analytics/posts/:id/youtube` | `{ retention: { ratio: number; watch_ratio: number }[]; traffic_sources: { source: string; views: number }[] }` (live from the YouTube Analytics API) |
 | `GET /api/analytics/export?from=&to=` | `analytics.export` → `text/csv` |
+
+### Insights – `analytics.view` (on the channel)
+
+Computed from the Hub's own metric snapshots of the last 12 months. A published target's metrics are taken at
+about 7 days after publishing (latest snapshot within 7 days, else the first one after), views scaled to a 7-day
+age; targets younger than 48 h or without snapshots have no score. `score = 0.7 × views / channel median +
+0.3 × engagement rate / channel median` (engagement = (likes + comments + shares) / views), so 1.0 is a typical
+post of the channel. Weekdays are ISO (1 = Monday), hours Berlin local time.
+
+```ts
+type Confidence = 'low' | 'medium' | 'high';      // < 3, 3–5, ≥ 6 supporting posts
+type Recommendation = { weekday: number; hour: number; score: number; confidence: Confidence; posts: number; source: 'own_data' | 'default' };
+```
+
+| Method & path | Response |
+|---|---|
+| `GET /api/insights/best-times/:channel_id` | → `{ channel: ChannelRef; source: 'own_data' \| 'mixed' \| 'defaults'; note: string; sample_size: number; published: number; buckets: { weekday; hour; posts; score; confidence }[]; recommendations: Recommendation[] }` – up to 5 recommendations. ≥ 12 scored posts: own data only; 4–11: own data topped up with platform defaults (`mixed`); fewer: platform defaults (`note` says so in German). Own recommendations smooth over neighbouring hours and are shrunk towards 1.0 |
+| `GET /api/insights/best-times/:channel_id/next?after=&min_gap_hours=` | → `{ at: string; local: string; weekday; hour; score; confidence; source; note }` – the earliest hour after `after` (default now) among the recommendations within 10 % of the best score, at least `min_gap_hours` (default 3) away from other planned posts on the channel; `409` if nothing fits within 14 days |
+| `GET /api/insights/hashtags?channel_id=&platform=&q=&limit=` | → `{ sample_size: number; note: string; tags: { tag: string; uses: number; scored_uses: number; score: number \| null; avg_engagement_rate: number \| null; total_views: number; channels: number; last_used_at: string }[] }` – hashtags from published texts (per-platform description, else the post description), `q` = prefix (with or without `#`), `limit` 1–100 (default 20). Sorted by `score`, shrunk towards 1.0 for rarely used tags |
 
 ### Public
 
