@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{ChannelRef, UserRef, admin, channel_status};
+use super::{ChannelRef, UserRef, admin, channel_status, trimmed};
 use crate::audit;
 use crate::auth::CurrentUser;
 use crate::crypto::random_token;
@@ -17,21 +17,99 @@ use crate::error::{AppError, AppResult};
 use crate::platforms::{self, Platform};
 use crate::state::AppState;
 
+/// One platform app as the admin UI sees it. Client id and secret are write-only and never returned.
 #[derive(Serialize)]
 pub struct PlatformInfo {
     platform: &'static str,
     configured: bool,
     redirect_uri: String,
+    updated_at: Option<DateTime<Utc>>,
+    updated_by: Option<UserRef>,
 }
 
 pub async fn list_platforms(State(state): State<AppState>, user: CurrentUser) -> AppResult<Json<Vec<PlatformInfo>>> {
     user.require("admin.access")?;
+    let rows: Vec<(String, DateTime<Utc>, Option<Uuid>, Option<String>, Option<String>)> = sqlx::query_as(
+        "select a.platform, a.updated_at, u.id, u.name, u.email
+         from platform_apps a left join users u on u.id = a.updated_by",
+    )
+    .fetch_all(&state.db)
+    .await?;
     Ok(Json(
         Platform::ALL
             .iter()
-            .map(|p| PlatformInfo { platform: p.as_str(), configured: p.app(&state).is_some(), redirect_uri: state.cfg.redirect_uri(p.as_str()) })
+            .map(|p| {
+                let row = rows.iter().find(|r| r.0 == p.as_str());
+                PlatformInfo {
+                    platform: p.as_str(),
+                    configured: row.is_some(),
+                    redirect_uri: state.cfg.redirect_uri(p.as_str()),
+                    updated_at: row.map(|r| r.1),
+                    updated_by: row.and_then(|r| {
+                        r.2.map(|id| UserRef { id, name: r.3.clone().unwrap_or_default(), email: r.4.clone().unwrap_or_default() })
+                    }),
+                }
+            })
             .collect(),
     ))
+}
+
+#[derive(Deserialize)]
+pub struct PlatformAppInput {
+    client_id: String,
+    client_secret: String,
+}
+
+/// Stores (or replaces) the OAuth app credentials of a platform, encrypted. Connected channels keep working.
+pub async fn save_platform_app(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(platform): Path<String>,
+    Json(input): Json<PlatformAppInput>,
+) -> AppResult<StatusCode> {
+    admin(&user, "channel.manage")?;
+    let platform = Platform::parse(&platform)?;
+    let client_id = trimmed(&input.client_id, "Client-ID", 512)?;
+    let client_secret = trimmed(&input.client_secret, "Client-Secret", 512)?;
+    let id_enc = state.crypto.encrypt(&client_id)?;
+    let secret_enc = state.crypto.encrypt(&client_secret)?;
+    sqlx::query(
+        "insert into platform_apps (platform, client_id_enc, client_secret_enc, updated_by, updated_at)
+         values ($1, $2, $3, $4, now())
+         on conflict (platform) do update set client_id_enc = excluded.client_id_enc,
+             client_secret_enc = excluded.client_secret_enc, updated_by = excluded.updated_by, updated_at = now()",
+    )
+    .bind(platform.as_str())
+    .bind(id_enc)
+    .bind(secret_enc)
+    .bind(user.id)
+    .execute(&state.db)
+    .await?;
+    // Never log the values themselves.
+    audit::record(&state.db, Some(user.id), "platform_app.save", Some(platform.label().to_owned()), json!({ "platform": platform.as_str() }))
+        .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Removes the credentials of a platform. Connected channels stay; connecting new ones fails until new credentials are stored.
+pub async fn delete_platform_app(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(platform): Path<String>,
+) -> AppResult<StatusCode> {
+    admin(&user, "channel.manage")?;
+    let platform = Platform::parse(&platform)?;
+    let deleted = sqlx::query("delete from platform_apps where platform = $1")
+        .bind(platform.as_str())
+        .execute(&state.db)
+        .await?
+        .rows_affected();
+    if deleted == 0 {
+        return Err(AppError::NotFound);
+    }
+    audit::record(&state.db, Some(user.id), "platform_app.delete", Some(platform.label().to_owned()), json!({ "platform": platform.as_str() }))
+        .await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Serialize)]
@@ -127,7 +205,7 @@ pub async fn oauth_start(
 ) -> AppResult<Json<StartOutput>> {
     admin(&user, "channel.manage")?;
     let platform = Platform::parse(&platform)?;
-    let app = platform.require_app(&state)?;
+    let app = platforms::require_app(&state, platform).await?;
     let token = random_token();
     sqlx::query("insert into oauth_states (state, platform, user_id) values ($1, $2, $3)")
         .bind(&token)
@@ -135,7 +213,7 @@ pub async fn oauth_start(
         .bind(user.id)
         .execute(&state.db)
         .await?;
-    let url = platforms::authorize_url(platform, app, &state.cfg.redirect_uri(platform.as_str()), &token);
+    let url = platforms::authorize_url(platform, &app, &state.cfg.redirect_uri(platform.as_str()), &token);
     Ok(Json(StartOutput { url }))
 }
 

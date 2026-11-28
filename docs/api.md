@@ -116,7 +116,7 @@ type Role = { id: string; key: string; name: string; is_builtin: boolean; permis
 | `PATCH /api/admin/roles/:id` | `{ name?, permissions? }` → `Role` (`admin` cannot be changed → `409`) |
 | `DELETE /api/admin/roles/:id` | → `204` (built-in roles → `409`) |
 
-### Channels – read: `admin.access`, connect/disconnect: `channel.manage`
+### Channels – read: `admin.access`, connect/disconnect and platform apps: `channel.manage`
 
 ```ts
 type Channel = ChannelRef & {
@@ -124,13 +124,21 @@ type Channel = ChannelRef & {
   token_expires_at: string | null; scopes: string[];
   status: 'connected' | 'expiring' | 'expired';   // expiring = < 7 days left without a refresh token
 };
+
+// OAuth app of a platform. Client id and secret are write-only: no endpoint ever returns them.
+type PlatformApp = {
+  platform: Platform; configured: boolean; redirect_uri: string;
+  updated_at: string | null; updated_by: UserRef | null;   // null while not configured
+};
 ```
 
 | Method & path | Body → Response |
 |---|---|
-| `GET /api/admin/platforms` | → `{ platform: Platform; configured: boolean; redirect_uri: string }[]` (configured = credentials present in the Hub's ENV) |
+| `GET /api/admin/platforms` | → `PlatformApp[]` (one per platform; configured = credentials stored) |
+| `PUT /api/admin/platforms/:platform` | `{ client_id: string; client_secret: string }` (both required, trimmed, non-empty, ≤ 512 chars; for TikTok the client key, for Instagram the app id/secret) → `204` – stores or replaces them, encrypted with `TOKEN_ENC_KEY`; audit `platform_app.save` (without the values) |
+| `DELETE /api/admin/platforms/:platform` | → `204` (`404` if none stored) – connected channels stay, but connecting new ones (and refreshing YouTube/TikTok tokens) fails with `409 conflict` until new credentials are stored; audit `platform_app.delete` |
 | `GET /api/admin/channels` | → `Channel[]` |
-| `POST /api/admin/oauth/:platform/start` | → `{ url: string }` – open it in the browser |
+| `POST /api/admin/oauth/:platform/start` | → `{ url: string }` – open it in the browser; `409 conflict` if no credentials are stored for the platform |
 | `GET /oauth/:platform/callback` | platform redirect target; finally redirects to `/channels?connected=<platform>` or `/channels?error=<message>` |
 | `DELETE /api/admin/channels/:id` | → `204` |
 

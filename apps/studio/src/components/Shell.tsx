@@ -30,7 +30,7 @@ export function Shell({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <div className="grid h-screen grid-rows-[40px_minmax(0,1fr)] overflow-hidden bg-canvas text-text">
+    <div className="grid h-screen grid-rows-[40px_minmax(0,1fr)] overflow-clip bg-canvas text-text">
       <TopBar onSearch={() => setPaletteOpen(true)} />
       <div className="flex min-h-0 min-w-0">
         <ActivityBar />

@@ -1,23 +1,25 @@
 import { Badge } from '@fanout/ui/components/badge';
 import { Button } from '@fanout/ui/components/button';
+import { Input, Label } from '@fanout/ui/components/input';
 import { EmptyState, PLATFORM_LABEL, PlatformDot } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown, Copy, Link2 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { api, type Channel, type Group, keys, type Platform, type PlatformApp, PLATFORMS } from '../api';
 import { PERM, useCan } from '../auth';
 import { Page } from '../components/AppShell';
-import { Chip, ConfirmDialog, ErrorState, LoadingState, Notice, PageHeader, Spinner } from '../components/common';
+import { Chip, ConfirmDialog, ErrorState, InlineError, LoadingState, Notice, PageHeader, Spinner } from '../components/common';
 import { Menu, MenuItem } from '../components/menu';
 import { useToast } from '../components/toast';
 import { formatDate, formatDateTime, formatDistance } from '../format';
 import { setSearchParam, useLocation } from '../router';
 
-const ENV_VARS: Record<Platform, [string, string]> = {
-  youtube: ['YOUTUBE_CLIENT_ID', 'YOUTUBE_CLIENT_SECRET'],
-  tiktok: ['TIKTOK_CLIENT_KEY', 'TIKTOK_CLIENT_SECRET'],
-  instagram: ['INSTAGRAM_APP_ID', 'INSTAGRAM_APP_SECRET'],
+/** What each developer console calls the two values. */
+const CREDENTIAL_LABELS: Record<Platform, [string, string]> = {
+  youtube: ['Client-ID', 'Client-Secret'],
+  tiktok: ['Client-Key', 'Client-Secret'],
+  instagram: ['App-ID', 'App-Secret'],
 };
 
 const STATUS: Record<Channel['status'], { label: string; tone: 'success' | 'warning' | 'danger' }> = {
@@ -68,7 +70,7 @@ export function ChannelsPage() {
     <Page>
       <PageHeader
         title="Kanäle & API-Zugänge"
-        description="Ein Kanal ist ein verbundenes Konto. Die App-Zugänge kommen aus der ENV des Hubs, die Konto-Tokens liegen verschlüsselt in der Datenbank."
+        description="Ein Kanal ist ein verbundenes Konto. App-Zugänge und Konto-Tokens liegen verschlüsselt in der Datenbank des Hubs."
         actions={
           canManage && (
             <Menu
@@ -112,14 +114,14 @@ export function ChannelsPage() {
           <h2 id="platform-apps" className="text-[15px] font-semibold">
             Plattform-Apps
           </h2>
-          <span className="text-xs text-muted">nur lesbar – geändert wird in der ENV, dann Neustart</span>
+          <span className="text-xs text-muted">aus der Entwicklerkonsole der Plattform – verschlüsselt gespeichert, nie wieder angezeigt</span>
         </div>
         {platforms.isPending ? (
           <LoadingState className="border-t border-line py-6" />
         ) : platforms.isError ? (
           <ErrorState className="border-t border-line" error={platforms.error} onRetry={() => void platforms.refetch()} />
         ) : (
-          apps.map((app) => <PlatformAppRow key={app.platform} app={app} />)
+          apps.map((app) => <PlatformAppRow key={app.platform} app={app} canManage={canManage} />)
         )}
       </section>
 
@@ -173,30 +175,159 @@ function CopyButton({ value, label }: { value: string; label: string }) {
   );
 }
 
-function PlatformAppRow({ app }: { app: PlatformApp }) {
-  const [idVar, secretVar] = ENV_VARS[app.platform];
+function PlatformAppRow({ app, canManage }: { app: PlatformApp; canManage: boolean }) {
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const label = PLATFORM_LABEL[app.platform];
+
+  const remove = useMutation({
+    mutationFn: () => api.deletePlatformApp(app.platform),
+    onSuccess: async () => {
+      setConfirming(false);
+      setEditing(false);
+      await queryClient.invalidateQueries({ queryKey: keys.platforms });
+      toast.success(`Zugangsdaten für ${label} wurden entfernt.`);
+    },
+  });
+
+  const showForm = canManage && (!app.configured || editing);
+
   return (
-    <div className="flex flex-col gap-1.5 border-t border-line px-3.5 py-2.5">
+    <div className="flex flex-col gap-2 border-t border-line px-3.5 py-2.5">
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         <PlatformDot platform={app.platform} className="w-[120px] font-semibold" />
-        <span className="w-[300px] max-w-full font-mono text-xs text-muted">
-          {idVar} · {secretVar}
-        </span>
-        {app.configured ? <Badge tone="success">Konfiguriert</Badge> : <Badge tone="warning">Zugangsdaten fehlen in der ENV</Badge>}
+        {app.configured ? <Badge tone="success">Hinterlegt</Badge> : <Badge tone="warning">Zugangsdaten fehlen</Badge>}
+        {app.configured && app.updated_at && (
+          <span className="text-xs text-muted">
+            Hinterlegt am {formatDateTime(app.updated_at)} von {app.updated_by ? app.updated_by.name : 'unbekannt'}
+          </span>
+        )}
         <div className="ml-auto flex min-w-0 items-center gap-1">
           <span className="truncate font-mono text-xs text-muted" title={app.redirect_uri}>
             Redirect: {app.redirect_uri}
           </span>
-          <CopyButton value={app.redirect_uri} label={`Redirect-URI für ${PLATFORM_LABEL[app.platform]} kopieren`} />
+          <CopyButton value={app.redirect_uri} label={`Redirect-URI für ${label} kopieren`} />
+          {canManage && app.configured && (
+            <>
+              {!editing && (
+                <Button size="sm" onClick={() => setEditing(true)}>
+                  Ändern
+                </Button>
+              )}
+              <Button size="sm" variant="danger" onClick={() => setConfirming(true)}>
+                Entfernen
+              </Button>
+            </>
+          )}
         </div>
       </div>
       {!app.configured && (
         <p className="pl-[132px] text-xs text-muted max-md:pl-0">
-          Setze <span className="font-mono text-text">{idVar}</span> und <span className="font-mono text-text">{secretVar}</span> in der ENV des Hubs,
-          trage die Redirect-URI in der Entwicklerkonsole von {PLATFORM_LABEL[app.platform]} ein und starte den Hub neu.
+          {canManage
+            ? `Lege in der Entwicklerkonsole von ${label} eine App an, trage dort die Redirect-URI ein und hinterlege hier ${CREDENTIAL_LABELS[app.platform].join(' und ')}.`
+            : `Noch keine Zugangsdaten hinterlegt – dazu fehlt dir das Recht channel.manage.`}
         </p>
       )}
+      {showForm && <PlatformAppForm app={app} onDone={() => setEditing(false)} onCancel={app.configured ? () => setEditing(false) : undefined} />}
+
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={(next) => {
+          setConfirming(next);
+          if (!next) remove.reset();
+        }}
+        title="Zugangsdaten entfernen?"
+        confirmLabel="Entfernen"
+        pending={remove.isPending}
+        error={remove.error}
+        onConfirm={() => remove.mutate()}
+      >
+        <p>
+          Die Zugangsdaten der <b className="font-semibold">{label}</b>-App werden gelöscht. Verbundene Kanäle bleiben erhalten, aber neue Konten
+          lassen sich erst wieder verbinden{app.platform === 'instagram' ? '' : ' und Tokens erst wieder erneuern'}, wenn neue Zugangsdaten
+          hinterlegt sind.
+        </p>
+      </ConfirmDialog>
     </div>
+  );
+}
+
+/** Write-only form: the stored values are never sent back, so the fields always start empty. */
+function PlatformAppForm({ app, onDone, onCancel }: { app: PlatformApp; onDone: () => void; onCancel?: () => void }) {
+  const id = useId();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const [clientId, setClientId] = useState('');
+  const [clientSecret, setClientSecret] = useState('');
+  const [idLabel, secretLabel] = CREDENTIAL_LABELS[app.platform];
+  const label = PLATFORM_LABEL[app.platform];
+  const complete = clientId.trim() !== '' && clientSecret.trim() !== '';
+
+  const save = useMutation({
+    mutationFn: () => api.savePlatformApp(app.platform, { client_id: clientId.trim(), client_secret: clientSecret.trim() }),
+    onSuccess: async () => {
+      setClientId('');
+      setClientSecret('');
+      await queryClient.invalidateQueries({ queryKey: keys.platforms });
+      toast.success(`Zugangsdaten für ${label} wurden gespeichert.`);
+      onDone();
+    },
+  });
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (complete) save.mutate();
+  }
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-1.5 pl-[132px] max-md:pl-0" aria-label={`Zugangsdaten für ${label}`}>
+      <div className="flex flex-wrap items-end gap-2.5">
+        <div className="flex w-[260px] max-w-full flex-col gap-1">
+          <Label htmlFor={`${id}-id`}>{idLabel}</Label>
+          <Input
+            id={`${id}-id`}
+            value={clientId}
+            onChange={(e) => setClientId(e.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={512}
+            className="font-mono text-xs"
+            required
+          />
+        </div>
+        <div className="flex w-[260px] max-w-full flex-col gap-1">
+          <Label htmlFor={`${id}-secret`}>{secretLabel}</Label>
+          <Input
+            id={`${id}-secret`}
+            type="password"
+            value={clientSecret}
+            onChange={(e) => setClientSecret(e.target.value)}
+            autoComplete="new-password"
+            spellCheck={false}
+            maxLength={512}
+            className="font-mono text-xs"
+            required
+          />
+        </div>
+        <Button type="submit" variant="primary" disabled={!complete || save.isPending}>
+          {save.isPending && <Spinner />}
+          Speichern
+        </Button>
+        {onCancel && (
+          <Button
+            onClick={() => {
+              save.reset();
+              onCancel();
+            }}
+          >
+            Abbrechen
+          </Button>
+        )}
+      </div>
+      <InlineError error={save.error} />
+    </form>
   );
 }
 

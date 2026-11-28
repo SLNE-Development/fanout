@@ -9,7 +9,6 @@ use serde::Serialize;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::config::OAuthApp;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
@@ -47,20 +46,34 @@ impl Platform {
             _ => Err(AppError::NotFound),
         }
     }
+}
 
-    pub fn app(self, state: &AppState) -> Option<&OAuthApp> {
-        match self {
-            Platform::YouTube => state.cfg.youtube.as_ref(),
-            Platform::TikTok => state.cfg.tiktok.as_ref(),
-            Platform::Instagram => state.cfg.instagram.as_ref(),
-        }
-    }
+/// OAuth client of one platform app, as entered by an admin (stored encrypted in `platform_apps`).
+#[derive(Clone, Debug)]
+pub struct OAuthApp {
+    pub client_id: String,
+    pub client_secret: String,
+}
 
-    pub fn require_app(self, state: &AppState) -> AppResult<&OAuthApp> {
-        self.app(state).ok_or_else(|| {
-            AppError::Conflict(format!("Für {} sind keine Zugangsdaten in der ENV des Hubs hinterlegt", self.label()))
-        })
-    }
+/// The OAuth app credentials of `platform`, decrypted from `platform_apps`; `None` when an admin has not entered any.
+pub async fn app(state: &AppState, platform: Platform) -> AppResult<Option<OAuthApp>> {
+    let row: Option<(Vec<u8>, Vec<u8>)> =
+        sqlx::query_as("select client_id_enc, client_secret_enc from platform_apps where platform = $1")
+            .bind(platform.as_str())
+            .fetch_optional(&state.db)
+            .await?;
+    row.map(|(id, secret)| Ok(OAuthApp { client_id: state.crypto.decrypt(&id)?, client_secret: state.crypto.decrypt(&secret)? }))
+        .transpose()
+}
+
+/// Like [`app`], but a missing configuration is a conflict with a hint where to enter it.
+pub async fn require_app(state: &AppState, platform: Platform) -> AppResult<OAuthApp> {
+    app(state, platform).await?.ok_or_else(|| {
+        AppError::Conflict(format!(
+            "Für {} sind keine Zugangsdaten hinterlegt – bitte im Admin-Bereich unter Kanäle hinterlegen",
+            platform.label()
+        ))
+    })
 }
 
 /// A failed platform call. `retryable` errors (network, 429, 5xx) are retried by the scheduler.
@@ -193,12 +206,12 @@ pub async fn exchange_code(
     platform: Platform,
     code: &str,
 ) -> PResult<(TokenSet, Account)> {
-    let app = platform.require_app(state)?;
+    let app = require_app(state, platform).await?;
     let redirect = state.cfg.redirect_uri(platform.as_str());
     match platform {
-        Platform::YouTube => youtube::exchange(&state.http, app, &redirect, code).await,
-        Platform::TikTok => tiktok::exchange(&state.http, app, &redirect, code).await,
-        Platform::Instagram => instagram::exchange(&state.http, app, &redirect, code).await,
+        Platform::YouTube => youtube::exchange(&state.http, &app, &redirect, code).await,
+        Platform::TikTok => tiktok::exchange(&state.http, &app, &redirect, code).await,
+        Platform::Instagram => instagram::exchange(&state.http, &app, &redirect, code).await,
     }
 }
 
@@ -258,15 +271,17 @@ pub async fn channel_auth(state: &AppState, channel_id: Uuid) -> PResult<Channel
         return Ok(auth(access_token));
     }
 
-    let app = platform.require_app(state)?;
+    // Instagram refreshes with the token itself; YouTube and TikTok need the app credentials.
     let refreshed = match platform {
         Platform::YouTube => {
             let rt = refresh_token.as_deref().ok_or_else(|| PlatformError::fatal("Kein Refresh-Token – bitte neu verbinden"))?;
-            youtube::refresh(&state.http, app, rt).await
+            let app = require_app(state, platform).await?;
+            youtube::refresh(&state.http, &app, rt).await
         }
         Platform::TikTok => {
             let rt = refresh_token.as_deref().ok_or_else(|| PlatformError::fatal("Kein Refresh-Token – bitte neu verbinden"))?;
-            tiktok::refresh(&state.http, app, rt).await
+            let app = require_app(state, platform).await?;
+            tiktok::refresh(&state.http, &app, rt).await
         }
         Platform::Instagram => instagram::refresh(&state.http, &access_token).await,
     };

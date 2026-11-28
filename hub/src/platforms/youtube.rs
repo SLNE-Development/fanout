@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::{Account, ChannelAuth, Metrics, Outcome, PResult, Platform, PlatformError, PublishInput, TokenSet, caption, check};
 use super::{expires_in, opt_bool, opt_str, opt_strings};
-use crate::config::OAuthApp;
+use super::OAuthApp;
 use crate::state::AppState;
 
 const P: Platform = Platform::YouTube;

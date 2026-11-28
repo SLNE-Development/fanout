@@ -75,7 +75,15 @@ export type Channel = ChannelRef & {
   status: ChannelStatus;
 };
 
-export type PlatformApp = { platform: Platform; configured: boolean; redirect_uri: string };
+/** OAuth app of a platform. Client id and secret are write-only: the API never returns them. */
+export type PlatformApp = {
+  platform: Platform;
+  configured: boolean;
+  redirect_uri: string;
+  updated_at: string | null;
+  updated_by: UserRef | null;
+};
+export type PlatformAppInput = { client_id: string; client_secret: string };
 
 export type JobKind = 'publish' | 'metrics_sync' | 'media_cleanup';
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed';
@@ -229,6 +237,9 @@ export const api = {
 
   // Channels
   platforms: () => request<PlatformApp[]>('/api/admin/platforms'),
+  savePlatformApp: (platform: Platform, input: PlatformAppInput) =>
+    request<void>(`/api/admin/platforms/${enc(platform)}`, { method: 'PUT', body: input }),
+  deletePlatformApp: (platform: Platform) => request<void>(`/api/admin/platforms/${enc(platform)}`, { method: 'DELETE' }),
   channels: () => request<Channel[]>('/api/admin/channels'),
   startOAuth: (platform: Platform) => request<{ url: string }>(`/api/admin/oauth/${enc(platform)}/start`, { method: 'POST' }),
   deleteChannel: (id: string) => request<void>(`/api/admin/channels/${enc(id)}`, { method: 'DELETE' }),

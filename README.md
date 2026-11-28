@@ -28,7 +28,8 @@ auf alle verbundenen Kanäle hoch.
 - **S3-kompatibler Objektspeicher** (SeaweedFS) – hochgeladene Videos, Cover, Untertitel und Assets.
   Der Bucket muss existieren; der Hub legt ihn nicht selbst an (in den Compose-Dateien erledigt das der
   One-Shot-Service `seaweedfs-init`).
-- **Plattform-Tokens** werden mit AES-256-GCM (`TOKEN_ENC_KEY`) verschlüsselt gespeichert.
+- **Plattform-Tokens** und die **Zugangsdaten der Plattform-Apps** werden mit AES-256-GCM (`TOKEN_ENC_KEY`)
+  verschlüsselt in Postgres gespeichert.
 - Die HTTP-API ist in [`docs/api.md`](docs/api.md) beschrieben.
 
 ## Lokale Entwicklung
@@ -58,16 +59,16 @@ Voraussetzungen: Rust (stable, Edition 2024), Node 24 + pnpm, Docker. Für das S
    ```powershell
    # PowerShell
    $env:DATABASE_URL = "postgres://fanout:fanout@localhost:5432/fanout"
-   $env:TOKEN_ENC_KEY = "<32 Byte base64>"
+   $env:TOKEN_ENC_KEY = "<32 Byte base64 oder ≥ 32 Zeichen>"
    $env:S3_ENDPOINT = "http://localhost:8333"
    $env:S3_ACCESS_KEY = "fanout-dev"; $env:S3_SECRET_KEY = "fanout-dev-secret"
    $env:BOOTSTRAP_ADMIN_EMAIL = "admin@example.com"; $env:BOOTSTRAP_ADMIN_PASSWORD = "admin-passwort-123"
    cargo run -p fanout-hub
    ```
 
-   Optional: `PUBLIC_BASE_URL` (Standard `http://localhost:8080`), Plattform-Credentials
-   (`YOUTUBE_CLIENT_ID` …), `ADMIN_DIR=apps/admin/dist` um die gebaute Admin-UI direkt vom Hub
-   auszuliefern. Alle Variablen sind in [`deploy/.env.example`](deploy/.env.example) dokumentiert.
+   Optional: `PUBLIC_BASE_URL` (Standard `http://localhost:8080`), `ADMIN_DIR=apps/admin/dist` um die
+   gebaute Admin-UI direkt vom Hub auszuliefern. Die Zugangsdaten der Plattform-Apps werden nicht per ENV
+   gesetzt, sondern in der Admin-UI unter „Kanäle“ hinterlegt. Alle Variablen sind in [`deploy/.env.example`](deploy/.env.example) dokumentiert.
    Der Bootstrap-Admin wird nur angelegt, solange es noch keine Benutzer gibt (Passwort ≥ 12 Zeichen).
 
 3. **Admin-UI** (Vite-Dev-Server auf `http://localhost:5173`, proxyt `/api`, `/oauth`, `/health`,
@@ -107,7 +108,7 @@ Nginx/Caddy/Traefik, Load Balancer, Cloudflare Tunnel) und leitet auf den veröf
 ```sh
 cp deploy/.env.example deploy/.env
 # deploy/.env ausfüllen: PUBLIC_BASE_URL, TOKEN_ENC_KEY, POSTGRES_PASSWORD, S3_ACCESS_KEY, S3_SECRET_KEY,
-# Plattform-Credentials, ggf. BOOTSTRAP_ADMIN_*
+# ggf. BOOTSTRAP_ADMIN_* (Plattform-Apps danach in der Admin-UI hinterlegen)
 docker compose -f deploy/compose.yml up -d --build
 docker compose -f deploy/compose.yml logs -f hub
 ```
@@ -119,8 +120,10 @@ docker compose -f deploy/compose.yml logs -f hub
 - **`PUBLIC_BASE_URL` muss öffentlich per HTTPS erreichbar sein.** Daraus werden die OAuth-Redirect-URIs
   gebildet, und Instagram lädt die Videos beim Veröffentlichen selbst von
   `{PUBLIC_BASE_URL}/public/media/…` (signierte, zeitlich begrenzte URLs) herunter.
-- `TOKEN_ENC_KEY` erzeugen mit `openssl rand -base64 32` und sicher aufbewahren – geht er verloren,
-  müssen alle Kanäle neu verbunden werden.
+- `TOKEN_ENC_KEY` erzeugen mit `openssl rand -base64 32` (oder ein beliebiger String mit mindestens
+  32 Zeichen, z. B. ein von Coolify generiertes Passwort – daraus wird der Schlüssel per SHA-256 abgeleitet)
+  und sicher aufbewahren – geht er verloren, müssen alle Kanäle neu verbunden und die Zugangsdaten der
+  Plattform-Apps neu hinterlegt werden.
 - Ressourcenlimits: Postgres 512 MB / 1 CPU, SeaweedFS 512 MB / 0,5 CPU, Hub 256 MB / 0,5 CPU
   (`deploy.resources.limits` und `mem_limit`/`cpus`).
 - Daten liegen in den Volumes `fanout_pg-data` und `fanout_weed-data` – diese sichern
@@ -131,21 +134,25 @@ docker compose -f deploy/compose.yml logs -f hub
 
 Für jede Plattform braucht der Hub eine eigene Entwickler-App. Als Redirect-URI jeweils exakt eintragen:
 
-| Plattform | Redirect-URI | ENV |
+| Plattform | Redirect-URI | Zugangsdaten |
 |---|---|---|
-| YouTube | `{PUBLIC_BASE_URL}/oauth/youtube/callback` | `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` |
-| TikTok | `{PUBLIC_BASE_URL}/oauth/tiktok/callback` | `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET` |
-| Instagram | `{PUBLIC_BASE_URL}/oauth/instagram/callback` | `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET` |
+| YouTube | `{PUBLIC_BASE_URL}/oauth/youtube/callback` | Client-ID, Client-Secret |
+| TikTok | `{PUBLIC_BASE_URL}/oauth/tiktok/callback` | Client-Key, Client-Secret |
+| Instagram | `{PUBLIC_BASE_URL}/oauth/instagram/callback` | Instagram-App-ID, Instagram-App-Secret |
 
-Plattformen ohne Credentials bleiben deaktiviert (der Hub warnt beim Start). Verbunden werden Kanäle in
-der Admin-UI unter „Kanäle“.
+Die Zugangsdaten trägt ein Admin (Rechte `admin.access` + `channel.manage`) in der Admin-UI unter
+„Kanäle“ → „Plattform-Apps“ ein; dort steht auch die Redirect-URI zum Kopieren. Sie werden verschlüsselt
+gespeichert und nie wieder angezeigt (nur ersetzen oder entfernen). Ein Neustart ist nicht nötig.
+Plattformen ohne Zugangsdaten lassen sich nicht verbinden; werden sie entfernt, bleiben verbundene Kanäle
+erhalten, neue Verbindungen (und bei YouTube/TikTok das Erneuern der Tokens) schlagen aber fehl.
+Verbunden werden Kanäle ebenfalls unter „Kanäle“.
 
 ### YouTube
 
 1. In der Google Cloud Console ein Projekt anlegen und die **YouTube Data API v3** aktivieren.
 2. **OAuth-Zustimmungsbildschirm** konfigurieren (Typ „Extern“), Scopes `youtube.upload`, `youtube` und
    `yt-analytics.readonly` eintragen; solange die App im Testmodus ist, die Google-Konten als Testnutzer hinzufügen.
-3. OAuth-Client vom Typ **Webanwendung** anlegen, Redirect-URI eintragen, Client-ID/Secret übernehmen.
+3. OAuth-Client vom Typ **Webanwendung** anlegen, Redirect-URI eintragen, Client-ID/Secret in der Admin-UI hinterlegen.
 4. Wichtig: Ohne bestandenes **YouTube API Audit** (Compliance-Prüfung für API-Projekte) werden per API
    hochgeladene Videos zwangsweise **privat** gesetzt. Für öffentliche Uploads das Audit beantragen;
    ggf. auch eine höhere Kontingent-Quota (Standard 10.000 Einheiten/Tag, ein Upload kostet viel davon).
@@ -155,7 +162,7 @@ der Admin-UI unter „Kanäle“.
 1. Auf [developers.tiktok.com](https://developers.tiktok.com) eine App anlegen, **Login Kit** und die
    **Content Posting API** (Direct Post) hinzufügen, Redirect-URI eintragen. Benötigte Scopes:
    `user.info.basic`, `user.info.profile`, `user.info.stats`, `video.publish`, `video.upload`, `video.list`.
-2. Client Key/Secret übernehmen; die App muss den Review durchlaufen, um live zu gehen.
+2. Client Key/Secret in der Admin-UI hinterlegen; die App muss den Review durchlaufen, um live zu gehen.
 3. Ohne bestandenes **Audit** der Content Posting API können Posts nur mit Sichtbarkeit
    **`SELF_ONLY`** (privat) veröffentlicht werden, und nur auf privaten Konten. Erst nach dem Audit sind
    öffentliche Posts möglich.
@@ -164,7 +171,7 @@ der Admin-UI unter „Kanäle“.
 
 1. Voraussetzung ist ein **Instagram-Business- oder Creator-Konto** (kein privates Konto).
 2. Im Meta-Developer-Portal eine App anlegen und das Produkt **„Instagram API with Instagram Login“**
-   hinzufügen; Redirect-URI eintragen; Instagram-App-ID und -Secret (nicht die Facebook-App-ID) übernehmen.
+   hinzufügen; Redirect-URI eintragen; Instagram-App-ID und -Secret (nicht die Facebook-App-ID) in der Admin-UI hinterlegen.
 3. Für fremde Konten braucht die App den **App Review** für die Berechtigung zum Veröffentlichen von
    Inhalten (`instagram_business_content_publish`, dazu `instagram_business_basic` und
    `instagram_business_manage_insights`) sowie eine
@@ -198,3 +205,47 @@ der Admin-UI unter „Kanäle“.
     ├── api.md              HTTP-API des Hubs
     └── design/             UI-Entwürfe
 ```
+
+## Studio veröffentlichen
+
+Fanout Studio wird über GitHub Releases verteilt. Der Workflow
+[`.github/workflows/release-studio.yml`](.github/workflows/release-studio.yml) baut die App für Windows
+(NSIS-Setup `.exe`, Installation pro Benutzer, Deutsch/Englisch), macOS (Apple Silicon und Intel,
+unsigniert) und Linux (`.deb`, `.AppImage`) und lädt Installer, signierte Updater-Pakete und
+`latest.json` in ein Release „Fanout Studio vX.Y.Z“. Installierte Apps prüfen beim Start und alle
+6 Stunden `https://github.com/SLNE-Development/fanout/releases/latest/download/latest.json` und bieten das
+Update an (Einstellungen → Konto & Hub → „Nach Updates suchen“).
+
+1. Version in `apps/studio/package.json` erhöhen (die App liest ihre Version von dort, siehe
+   `"version": "../package.json"` in `apps/studio/src-tauri/tauri.conf.json`) und committen.
+2. Tag anlegen und pushen – er muss zur Version passen:
+   ```sh
+   git tag studio-v0.2.0
+   git push origin studio-v0.2.0
+   ```
+3. Der Workflow legt einen Release-Entwurf an, baut alle Plattformen und veröffentlicht das Release
+   erst, wenn alle Builds durch sind. Alternativ manuell über „Run workflow“ (nimmt die Version aus
+   `apps/studio/package.json`).
+
+Voraussetzung sind die Repository-Secrets `TAURI_SIGNING_PRIVATE_KEY` (Inhalt der privaten
+Updater-Schlüsseldatei) und `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (leer, wenn der Schlüssel kein Passwort hat).
+Der öffentliche Schlüssel steht in `tauri.conf.json` unter `plugins.updater.pubkey`; geht der private
+Schlüssel verloren, können bestehende Installationen keine Updates mehr annehmen.
+
+Lokal bauen: `TAURI_SIGNING_PRIVATE_KEY=<Pfad zur Schlüsseldatei> pnpm build:studio` – das Setup liegt
+danach unter `target/release/bundle/nsis/`.
+
+## Deployment mit Coolify
+
+1. In Coolify eine neue Ressource **Docker Compose Empty** anlegen und den Inhalt von
+   [`deploy/coolify.compose.yml`](deploy/coolify.compose.yml) einfügen.
+2. Beim Service `hub` die Domain setzen (Coolify übernimmt TLS, Port 8080).
+3. Unter *Environment Variables* `BOOTSTRAP_ADMIN_EMAIL` eintragen. Alle Passwörter und Schlüssel
+   (`SERVICE_PASSWORD_*`, `SERVICE_USER_S3`, `SERVICE_PASSWORD_64_TOKENKEY`) erzeugt Coolify selbst; das Passwort
+   des ersten Admins steht in `SERVICE_PASSWORD_ADMIN`.
+4. Deployen. Das Image `ghcr.io/slne-development/fanout-hub:latest` baut GitHub Actions bei jedem Push auf `main`.
+5. In der Admin-Oberfläche unter **Kanäle** die App-Zugangsdaten für YouTube, TikTok und Instagram hinterlegen und
+   die angezeigten Redirect-URIs in den Entwicklerkonsolen der Plattformen eintragen.
+
+`SERVICE_PASSWORD_64_TOKENKEY` verschlüsselt die Plattform-Tokens in der Datenbank – nach dem ersten Start nicht mehr
+ändern.

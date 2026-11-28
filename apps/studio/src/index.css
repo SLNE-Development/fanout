@@ -9,7 +9,8 @@
   body,
   #root {
     height: 100%;
-    overflow: hidden;
+    /* clip, not hidden: hidden boxes can still be scrolled by focus/scrollIntoView, which shifted the whole window. */
+    overflow: clip;
   }
   button,
   input,

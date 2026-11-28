@@ -5,7 +5,7 @@ import { Field, Input, Textarea } from '@fanout/ui/components/input';
 import { EmptyState, PlatformDot, Segmented } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { FileText, Hash, LoaderCircle, LogOut, Moon, Pencil, Plus, Server, Sun, Trash2 } from 'lucide-react';
+import { Download, FileText, Hash, LoaderCircle, LogOut, Moon, Pencil, Plus, RefreshCw, Server, Sun, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Main, Sidebar } from '../components/Shell';
 import { ChipTag, ErrorState, KeyValue, LoadingState, NavRow, PanelHeader } from '../components/ui';
@@ -18,6 +18,7 @@ import { useRouter, type SettingsSection } from '../lib/router';
 import { useSession } from '../lib/session';
 import { useTheme } from '../lib/theme';
 import { useToast } from '../lib/toast';
+import { useUpdater } from '../lib/updater';
 
 const SECTIONS: { id: SettingsSection; label: string }[] = [
   { id: 'account', label: 'Konto & Hub' },
@@ -163,7 +164,61 @@ function AccountSection() {
           </CardRow>
         ))}
       </Card>
+
+      <AboutCard />
     </>
+  );
+}
+
+function AboutCard() {
+  const { currentVersion, status, checkNow, install } = useUpdater();
+  const checking = status.kind === 'checking';
+  const busy = status.kind === 'downloading' || status.kind === 'installing';
+
+  const state =
+    status.kind === 'checking' ? (
+      <span className="text-muted">Suche nach Updates…</span>
+    ) : status.kind === 'up-to-date' ? (
+      <span className="text-muted">Aktuell · geprüft {formatDateTime(status.checkedAt)}</span>
+    ) : status.kind === 'available' ? (
+      <span className="flex items-center gap-2">
+        <Badge tone="accent">Version {status.version} verfügbar</Badge>
+      </span>
+    ) : status.kind === 'downloading' ? (
+      <span className="text-muted">Version {status.version} wird geladen…</span>
+    ) : status.kind === 'installing' ? (
+      <span className="text-muted">Version {status.version} wird installiert…</span>
+    ) : status.kind === 'error' ? (
+      <span className="text-danger">Suche fehlgeschlagen: {status.message}</span>
+    ) : (
+      <span className="text-muted">Automatische Suche beim Start und alle 6 Stunden</span>
+    );
+
+  return (
+    <Card>
+      <CardHeader title="Über Fanout Studio" />
+      <CardBody className="flex flex-col gap-3.5">
+        <KeyValue
+          labelWidth={140}
+          items={[
+            ['Version', <span className="font-mono">{currentVersion ?? '–'}</span>],
+            ['Updates', state],
+          ]}
+        />
+        <div className="flex gap-2">
+          <Button onClick={() => void checkNow(true)} disabled={checking || busy}>
+            {checking ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
+            Nach Updates suchen
+          </Button>
+          {status.kind === 'available' && (
+            <Button variant="primary" onClick={() => void install()}>
+              <Download />
+              Jetzt aktualisieren
+            </Button>
+          )}
+        </div>
+      </CardBody>
+    </Card>
   );
 }
 

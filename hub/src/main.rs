@@ -36,16 +36,6 @@ async fn run() -> Result<(), String> {
     let bind = cfg.bind_addr;
     let state = AppState::new(db, cfg, store);
     auth::bootstrap_admin(&state).await.map_err(|e| format!("bootstrap admin: {e}"))?;
-    for (name, configured) in [
-        ("YouTube", state.cfg.youtube.is_some()),
-        ("TikTok", state.cfg.tiktok.is_some()),
-        ("Instagram", state.cfg.instagram.is_some()),
-    ] {
-        if !configured {
-            tracing::warn!("{name}: no credentials in ENV – connecting this platform is disabled");
-        }
-    }
-
     let worker = scheduler::spawn(state.clone());
     let listener = tokio::net::TcpListener::bind(bind).await.map_err(|e| format!("bind {bind}: {e}"))?;
     tracing::info!(%bind, "Fanout Hub listening");

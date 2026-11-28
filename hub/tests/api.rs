@@ -799,3 +799,107 @@ async fn review_scope_checks(pool: PgPool) {
     let (status, _) = call(&app, Method::POST, &format!("/api/admin/jobs/{job}/retry"), Some(&admin), None).await;
     assert_eq!(status, StatusCode::OK);
 }
+
+// ---------- platform apps: OAuth credentials entered in the admin UI (write-only, encrypted) ----------
+
+#[sqlx::test(migrations = "./migrations")]
+async fn platform_app_credentials_are_write_only(pool: PgPool) {
+    let (app, state) = setup(pool).await;
+    let admin = login(&app, ADMIN_EMAIL, ADMIN_PASSWORD).await;
+    let client_id = "1234-yt-client.apps.googleusercontent.com";
+    let secret = "GOCSPX-super-geheim-987";
+
+    // not configured: GET says so, OAuth start is a conflict pointing at the admin UI
+    let (status, list) = call(&app, Method::GET, "/api/admin/platforms", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let yt = list.as_array().unwrap().iter().find(|p| p["platform"] == "youtube").unwrap().clone();
+    assert_eq!(yt["configured"], false);
+    assert!(yt["updated_at"].is_null() && yt["updated_by"].is_null());
+    let (status, body) = call(&app, Method::POST, "/api/admin/oauth/youtube/start", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(body["error"]["message"].as_str().unwrap().contains("Admin-Bereich unter Kanäle"), "{body}");
+
+    // validation: both required, non-empty, at most 512 characters; unknown platform is 404
+    let (status, _) = call(&app, Method::PUT, "/api/admin/platforms/youtube", Some(&admin), Some(json!({ "client_id": "  ", "client_secret": secret }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) =
+        call(&app, Method::PUT, "/api/admin/platforms/youtube", Some(&admin), Some(json!({ "client_id": client_id, "client_secret": "x".repeat(513) }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(&app, Method::PUT, "/api/admin/platforms/youtube", Some(&admin), Some(json!({ "client_id": client_id }))).await;
+    assert!(status.is_client_error());
+    let (status, _) = call(&app, Method::PUT, "/api/admin/platforms/myspace", Some(&admin), Some(json!({ "client_id": "a", "client_secret": "b" }))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // non-admins and admins without channel.manage cannot write
+    let editor = create_user(&app, &admin, "editor@fanout.test", "editor").await;
+    sec_create_role(&app, &admin, "viewer_admin", &["admin.access", "channel.view"]).await;
+    let viewer = create_user(&app, &admin, "viewer@fanout.test", "viewer_admin").await;
+    for token in [&editor, &viewer] {
+        let (status, _) =
+            call(&app, Method::PUT, "/api/admin/platforms/youtube", Some(token), Some(json!({ "client_id": client_id, "client_secret": secret }))).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _) = call(&app, Method::DELETE, "/api/admin/platforms/youtube", Some(token), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+
+    // saving (trimmed)
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        "/api/admin/platforms/youtube",
+        Some(&admin),
+        Some(json!({ "client_id": format!("  {client_id} "), "client_secret": format!("{secret}\n") })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // stored encrypted, decryptable with the Hub key
+    let (id_enc, secret_enc): (Vec<u8>, Vec<u8>) =
+        sqlx::query_as("select client_id_enc, client_secret_enc from platform_apps where platform = 'youtube'").fetch_one(&state.db).await.unwrap();
+    assert!(!String::from_utf8_lossy(&secret_enc).contains(secret));
+    assert_eq!(state.crypto.decrypt(&id_enc).unwrap(), client_id);
+    assert_eq!(state.crypto.decrypt(&secret_enc).unwrap(), secret);
+
+    // GET never contains the values, but who and when
+    for token in [&admin, &viewer] {
+        let (status, list) = call(&app, Method::GET, "/api/admin/platforms", Some(token), None).await;
+        assert_eq!(status, StatusCode::OK);
+        let text = list.to_string();
+        assert!(!text.contains(secret) && !text.contains(client_id), "{text}");
+        let yt = list.as_array().unwrap().iter().find(|p| p["platform"] == "youtube").unwrap().clone();
+        assert_eq!(yt["configured"], true);
+        assert!(yt["updated_at"].is_string());
+        assert_eq!(yt["updated_by"]["email"], ADMIN_EMAIL);
+        assert!(yt["redirect_uri"].as_str().unwrap().ends_with("/oauth/youtube/callback"));
+        let tt = list.as_array().unwrap().iter().find(|p| p["platform"] == "tiktok").unwrap().clone();
+        assert_eq!(tt["configured"], false);
+    }
+
+    // audit-logged without the values
+    let (_, audit) = call(&app, Method::GET, "/api/admin/audit", Some(&admin), None).await;
+    let text = audit.to_string();
+    assert!(text.contains("platform_app.save"), "{text}");
+    assert!(!text.contains(secret) && !text.contains(client_id), "{text}");
+
+    // OAuth start now works and uses the stored client id
+    let (status, body) = call(&app, Method::POST, "/api/admin/oauth/youtube/start", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let url = body["url"].as_str().unwrap();
+    assert!(url.contains(&format!("client_id={client_id}")), "{url}");
+    assert!(!url.contains(secret));
+
+    // deleting keeps channels, but connecting new ones fails again
+    let channel = insert_channel(&state, "youtube").await;
+    let (status, _) = call(&app, Method::DELETE, "/api/admin/platforms/youtube", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call(&app, Method::DELETE, "/api/admin/platforms/youtube", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, channels) = call(&app, Method::GET, "/api/admin/channels", Some(&admin), None).await;
+    assert!(channels.as_array().unwrap().iter().any(|c| c["id"] == channel.to_string()));
+    let (status, _) = call(&app, Method::POST, "/api/admin/oauth/youtube/start", Some(&admin), None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (_, list) = call(&app, Method::GET, "/api/admin/platforms", Some(&admin), None).await;
+    assert_eq!(list.as_array().unwrap().iter().find(|p| p["platform"] == "youtube").unwrap()["configured"], false);
+    let (_, audit) = call(&app, Method::GET, "/api/admin/audit", Some(&admin), None).await;
+    assert!(audit.to_string().contains("platform_app.delete"));
+}

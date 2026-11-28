@@ -7,12 +7,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Shell } from './components/Shell';
 import { LoadingState } from './components/ui';
+import { UpdateBanner } from './components/UpdateBanner';
 import { ConfirmProvider } from './lib/confirm';
 import { errorMessage, onUnauthenticated, session, type Me } from './lib/hub';
 import { queryClient } from './lib/query';
 import { RouterProvider, useRouter } from './lib/router';
 import { SessionProvider, type SessionValue } from './lib/session';
 import { ToastProvider } from './lib/toast';
+import { UpdaterProvider } from './lib/updater';
 import { UploadsProvider } from './lib/uploads';
 import { Analytics } from './screens/Analytics';
 import { Assets } from './screens/Assets';
@@ -34,7 +36,10 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
         <ConfirmProvider>
-          <Root />
+          <UpdaterProvider>
+            <Root />
+            <UpdateBanner />
+          </UpdaterProvider>
         </ConfirmProvider>
       </ToastProvider>
     </QueryClientProvider>

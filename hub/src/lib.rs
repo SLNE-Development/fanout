@@ -63,6 +63,7 @@ pub fn router(state: AppState) -> Router {
         .route("/admin/roles", get(a::list_roles).post(a::create_role))
         .route("/admin/roles/{id}", patch(a::update_role).delete(a::delete_role))
         .route("/admin/platforms", get(channels::list_platforms))
+        .route("/admin/platforms/{platform}", put(channels::save_platform_app).delete(channels::delete_platform_app))
         .route("/admin/channels", get(channels::admin_channels))
         .route("/admin/channels/{id}", delete(channels::disconnect))
         .route("/admin/oauth/{platform}/start", post(channels::oauth_start))
