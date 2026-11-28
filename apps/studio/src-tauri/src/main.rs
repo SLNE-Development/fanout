@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod engine;
+mod claude;
 mod error;
 mod hub;
 mod localai;
@@ -59,6 +60,8 @@ fn main() {
             localai::localai_classify_comments,
             localai::localai_highlights,
             localai::localai_broll_keywords,
+            claude::claude_setup_status,
+            claude::claude_desktop_install,
         ])
         .run(tauri::generate_context!())
         .expect("Fanout Studio konnte nicht gestartet werden");

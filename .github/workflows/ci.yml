@@ -45,6 +45,32 @@ jobs:
       - name: Test
         run: cargo test -p fanout-hub --locked
 
+  crates:
+    name: CLI & media crates (Tests)
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+      # The CLI tests must never touch a real credential store or Hub.
+      FANOUT_NO_KEYRING: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: crates
+      # whisper.cpp (fanout-transcribe) needs cmake + libclang; keyring's Secret Service backend needs dbus headers;
+      # ffmpeg lets the media integration tests run instead of skipping.
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake libclang-dev libdbus-1-dev pkg-config ffmpeg
+      - name: Clippy
+        run: cargo clippy --locked -p fanout-connect -p fanout-media -p fanout-transcribe -p fanout-localai -p fanout-synth -p fanout-cli --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked -p fanout-connect -p fanout-media -p fanout-transcribe -p fanout-localai -p fanout-synth -p fanout-cli
+      # Release artifacts for the `fanout` CLI are built together with the Studio release later.
+
   web:
     name: Web (Typecheck & Build)
     runs-on: ubuntu-latest

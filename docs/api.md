@@ -607,6 +607,17 @@ consent page, you log in with your Fanout account and allow access. The connecti
 `GET /api/me/tokens` (`oauth_client`) and can be revoked there. For clients without OAuth (scripts, Claude Code
 with a header), create an agent token and send it as `Authorization: Bearer fanout_agt_…`.
 
+### Local MCP server and CLI (`fanout`)
+
+`crates/cli` builds the `fanout` binary (see its README). It uses only the endpoints above: `fanout login <hub>` runs
+the OAuth flow below as a public client with a loopback redirect (`http://127.0.0.1:<port>/callback`) and keeps the
+resulting **agent token** (plus refresh token) in the OS keyring; `fanout login <hub> --token` stores a pasted PAT
+instead. Hub subcommands come from `GET /api/commands` and run through `POST /api/commands/:name`; uploads use
+`POST /api/media` / `POST /api/assets`. `fanout mcp` is a stdio MCP server for Claude Desktop / Claude Code that
+offers the same tool names as `/mcp` (only with an agent token, so the approval gate applies) plus local media tools
+limited to folders allowed with `fanout config allow-folder`. The Studio lists tokens, creates them (shown once) and
+decides proposals with the endpoints of this section.
+
 ### OAuth 2.1 for MCP connectors
 
 The Hub is its own authorization server (paths under `/oauth2/`; `/oauth/:platform/callback` stays the platform login).

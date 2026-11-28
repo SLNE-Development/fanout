@@ -13,6 +13,7 @@ bytes = "1.12.2"
 fanout-localai = { path = "../../../crates/localai" }
 fanout-media = { path = "../../../crates/media" }
 fanout-transcribe = { path = "../../../crates/transcribe" }
+fanout-connect = { path = "../../../crates/connect" }
 futures-util = "0.3.34"
 keyring = { version = "3.6.3", features = ["apple-native", "windows-native", "linux-native-sync-persistent", "crypto-rust"] }
 mime_guess = "2.0.5"
