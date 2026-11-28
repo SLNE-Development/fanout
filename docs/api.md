@@ -361,7 +361,9 @@ type SlotPost = { id: string; title: string; status: PostStatus; episode: number
 | `DELETE /api/series/:id` | → `204`; posts stay and lose their `series_id` |
 | `GET /api/series/:id/slots?from=&to=` | dates, default today ± 28 days, ≤ 400 days → `{ series_id, from, to, slots: { at: string; date: string; status: 'filled' \| 'missing' \| 'open'; post: SlotPost \| null }[]; unassigned: SlotPost[] }`. A post's time is its first publish time, else its schedule; each post fills the nearest free slot within half the distance to the neighbouring slots (max. 3 days). `missing` = past slot without post, `open` = future slot without post; `unassigned` = series posts in the range (or without date) that fill no slot |
 
-Posts join a series through `series_id` / `episode` in `PostInput`.
+Posts join a series through `series_id` / `episode` in `PostInput`; the caller needs edit rights on the post and
+must be able to see the series (else `400`). `post_count` and the posts in `slots`/`unassigned` only include
+posts the caller can view (global `post.view`, or `post.view` on one of the post's channels).
 
 ### Calendar – read `post.view`, write `planning.manage` (on the channel when one is set)
 
@@ -442,7 +444,10 @@ type Metrics = {
 | `GET /api/analytics/posts/:id/youtube` | `{ retention: { ratio: number; watch_ratio: number }[]; traffic_sources: { source: string; views: number }[] }` (live from the YouTube Analytics API) |
 | `GET /api/analytics/export?from=&to=` | `analytics.export` → `text/csv` |
 
-### Insights – `analytics.view` (on the channel)
+### Insights – `analytics.view` and `post.view` (on the channel)
+
+Both endpoints are derived from post data, so they only use channels where the caller holds both permissions
+(best-times: `403` otherwise; hashtags: such channels are left out).
 
 Computed from the Hub's own metric snapshots of the last 12 months. A published target's metrics are taken at
 about 7 days after publishing (latest snapshot within 7 days, else the first one after), views scaled to a 7-day

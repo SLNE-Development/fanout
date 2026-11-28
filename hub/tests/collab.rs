@@ -484,3 +484,99 @@ async fn best_time_and_hashtags_from_own_data(pool: PgPool) {
     let (status, _) = call(&app, Method::GET, "/api/insights/hashtags", Some(&analyst_less), None).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+/// A user without global roles who holds `role` only on `channel`.
+async fn scoped_user(app: &Router, admin: &str, email: &str, role: &str, channel: Uuid) -> String {
+    let (status, body) = call(
+        app,
+        Method::POST,
+        "/api/admin/users",
+        Some(admin),
+        Some(json!({ "name": email, "email": email, "password": "sicheres-passwort-1", "role_ids": [] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let token = login(app, email, "sicheres-passwort-1").await;
+    let (_, roles) = call(app, Method::GET, "/api/admin/roles", Some(admin), None).await;
+    let role_id = roles.as_array().unwrap().iter().find(|r| r["key"] == role).unwrap()["id"].as_str().unwrap().to_owned();
+    let user_id = me_id(app, &token).await;
+    let (status, body) =
+        call(app, Method::POST, "/api/admin/assignments", Some(admin), Some(json!({ "role_id": role_id, "user_id": user_id, "channel_id": channel }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    token
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn series_and_insights_respect_post_visibility(pool: PgPool) {
+    let (app, state) = setup(pool).await;
+    let admin = login(&app, ADMIN_EMAIL, ADMIN_PASSWORD).await;
+    let a = insert_channel(&state, "tiktok").await;
+    let b = insert_channel(&state, "youtube").await;
+    let scoped = scoped_user(&app, &admin, "agentur@fanout.test", "editor", a).await;
+
+    // A series without channels is visible to the scoped user, but only with the posts it may see.
+    let cadence = json!({ "kind": "weekly", "weekdays": [1], "time": "18:00" });
+    let (_, open) = call(&app, Method::POST, "/api/series", Some(&admin), Some(json!({ "name": "Offen", "cadence": cadence }))).await;
+    let open_id = open["id"].as_str().unwrap().to_owned();
+    let (status, _) =
+        call(&app, Method::POST, "/api/posts", Some(&admin), Some(json!({ "title": "Geheim auf B", "targets": [{ "channel_id": b }], "series_id": open_id }))).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, mine) =
+        call(&app, Method::POST, "/api/posts", Some(&scoped), Some(json!({ "title": "Auf A", "targets": [{ "channel_id": a }], "series_id": open_id }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{mine}");
+    call(&app, Method::POST, "/api/posts", Some(&admin), Some(json!({ "title": "Ohne Kanal", "series_id": open_id }))).await;
+
+    let (_, as_admin) = call(&app, Method::GET, &format!("/api/series/{open_id}"), Some(&admin), None).await;
+    assert_eq!(as_admin["post_count"], 3);
+    let (_, as_scoped) = call(&app, Method::GET, &format!("/api/series/{open_id}"), Some(&scoped), None).await;
+    assert_eq!(as_scoped["post_count"], 1);
+    let (_, listed) = call(&app, Method::GET, "/api/series", Some(&scoped), None).await;
+    assert_eq!(listed[0]["post_count"], 1);
+    let (status, slots) = call(&app, Method::GET, &format!("/api/series/{open_id}/slots"), Some(&scoped), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let titles: Vec<&str> = slots["unassigned"].as_array().unwrap().iter().filter_map(|p| p["title"].as_str()).collect();
+    assert_eq!(titles, ["Auf A"]);
+    assert!(!slots.to_string().contains("Geheim"));
+    let (_, admin_slots) = call(&app, Method::GET, &format!("/api/series/{open_id}/slots"), Some(&admin), None).await;
+    assert_eq!(admin_slots["unassigned"].as_array().unwrap().len(), 3);
+
+    // A series on channel B is invisible to the scoped user and cannot be assigned by it.
+    let cadence = json!({ "kind": "weekly", "weekdays": [2], "time": "12:00" });
+    let (_, hidden) = call(&app, Method::POST, "/api/series", Some(&admin), Some(json!({ "name": "Nur B", "channel_ids": [b], "cadence": cadence }))).await;
+    let hidden_id = hidden["id"].as_str().unwrap().to_owned();
+    let (status, _) = call(&app, Method::GET, &format!("/api/series/{hidden_id}"), Some(&scoped), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) =
+        call(&app, Method::POST, "/api/posts", Some(&scoped), Some(json!({ "title": "X", "targets": [{ "channel_id": a }], "series_id": hidden_id }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let mine_path = format!("/api/posts/{}", mine["id"].as_str().unwrap());
+    let (status, _) = call(&app, Method::PATCH, &mine_path, Some(&scoped), Some(json!({ "series_id": hidden_id }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // Nor can it put someone else's post into a series it can see (no edit rights on that post).
+    let (_, others) = call(&app, Method::POST, "/api/posts", Some(&admin), Some(json!({ "title": "Fremd auf A", "targets": [{ "channel_id": a }] }))).await;
+    let others_path = format!("/api/posts/{}", others["id"].as_str().unwrap());
+    let (status, _) = call(&app, Method::PATCH, &others_path, Some(&scoped), Some(json!({ "series_id": open_id }))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Insights only use posts of channels the caller may see.
+    let author = me_id(&app, &admin).await;
+    published(&state, author, b, "Intern #geheim", Utc::now() - Duration::days(5), 1000, 100).await;
+    published(&state, author, a, "Offen #sichtbar", Utc::now() - Duration::days(5), 1000, 100).await;
+    let (_, tags) = call(&app, Method::GET, "/api/insights/hashtags", Some(&scoped), None).await;
+    let names: Vec<&str> = tags["tags"].as_array().unwrap().iter().filter_map(|t| t["tag"].as_str()).collect();
+    assert_eq!(names, ["#sichtbar"]);
+    let (status, _) = call(&app, Method::GET, &format!("/api/insights/best-times/{b}"), Some(&scoped), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(&app, Method::GET, &format!("/api/insights/best-times/{a}"), Some(&scoped), None).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // analytics.view without post.view: no post-derived data.
+    let (status, role) =
+        call(&app, Method::POST, "/api/admin/roles", Some(&admin), Some(json!({ "key": "zahlen", "name": "Zahlen", "permissions": ["analytics.view"] }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{role}");
+    let numbers = create_user(&app, &admin, "zahlen@fanout.test", "zahlen").await;
+    let (_, tags) = call(&app, Method::GET, "/api/insights/hashtags", Some(&numbers), None).await;
+    assert_eq!(tags["tags"], json!([]));
+    let (status, _) = call(&app, Method::GET, &format!("/api/insights/best-times/{a}"), Some(&numbers), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}

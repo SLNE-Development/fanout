@@ -441,7 +441,7 @@ pub async fn create(State(state): State<AppState>, user: CurrentUser, Json(input
     let cover = input.cover.flatten();
     check_references(&state, &user, media_id, cover.as_ref(), targets.iter().map(|t| &t.options)).await?;
     let campaign = input.campaign.flatten().map(|c| c.trim().to_owned()).filter(|c| !c.is_empty());
-    input.collab.validate(&state.db).await?;
+    input.collab.validate(&state, &user).await?;
 
     let mut tx = state.db.begin().await?;
     let (id,): (Uuid,) = sqlx::query_as(
@@ -499,7 +499,7 @@ pub async fn update(
     )
     .await?;
     let campaign = input.campaign.map(|c| c.map(|c| c.trim().to_owned()).filter(|c| !c.is_empty()));
-    input.collab.validate(&state.db).await?;
+    input.collab.validate(&state, &user).await?;
 
     let updated = sqlx::query(
         "update posts set

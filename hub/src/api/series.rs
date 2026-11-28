@@ -131,16 +131,58 @@ struct Row {
     checklist: Value,
     color: Option<String>,
     active: bool,
-    post_count: i64,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
 }
 
 const SELECT: &str = "select s.id, s.name, s.description, s.cadence, s.template_id, s.checklist, s.color, s.active,
-        (select count(*) from posts p where p.series_id = s.id) as post_count, s.created_at, s.updated_at from series s";
+        s.created_at, s.updated_at from series s";
 
-async fn assemble(state: &AppState, rows: Vec<Row>) -> AppResult<Vec<Series>> {
+/// SQL condition "the caller may see post `p`" (the rule of `posts::can_view`); `all` and `channels` name the
+/// placeholders bound to [`post_visibility`]'s values.
+fn visible_post(all: &str, channels: &str) -> String {
+    format!("({all} or exists (select 1 from post_targets vt where vt.post_id = p.id and vt.channel_id = any({channels})))")
+}
+
+/// `post.view` globally, and the channels with `post.view`: a post is visible when the first is true or one of
+/// its targets is on such a channel (the rule of `posts::can_view`).
+pub(crate) async fn post_visibility(state: &AppState, user: &CurrentUser) -> AppResult<(bool, Vec<Uuid>)> {
+    let channels = sqlx::query_as::<_, (Uuid,)>("select id from channels")
+        .fetch_all(&state.db)
+        .await?
+        .into_iter()
+        .map(|(id,)| id)
+        .filter(|id| user.grants.has_on("post.view", *id))
+        .collect();
+    Ok((user.grants.has("post.view"), channels))
+}
+
+/// Whether the caller may see the series (needed to assign posts to it).
+pub(crate) async fn can_see(state: &AppState, user: &CurrentUser, id: Uuid) -> AppResult<bool> {
+    match load(state, user, id).await {
+        Ok(_) => Ok(true),
+        Err(AppError::NotFound | AppError::Forbidden) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+async fn assemble(state: &AppState, user: &CurrentUser, rows: Vec<Row>) -> AppResult<Vec<Series>> {
     let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
+    // Only posts the caller may see are counted.
+    let (all, channels) = post_visibility(state, user).await?;
+    let counts: HashMap<Uuid, i64> = sqlx::query_as::<_, (Uuid, i64)>(sqlx::AssertSqlSafe(format!(
+        "select p.series_id, count(*) from posts p
+         where p.series_id = any($1) and {}
+         group by p.series_id",
+        visible_post("$2", "$3")
+    )))
+    .bind(&ids)
+    .bind(all)
+    .bind(&channels)
+    .fetch_all(&state.db)
+    .await?
+    .into_iter()
+    .collect();
     let links: Vec<(Uuid, Uuid, String, String)> = sqlx::query_as(
         "select sc.series_id, c.id, c.platform, c.display_name from series_channels sc join channels c on c.id = sc.channel_id
          where sc.series_id = any($1) order by c.platform, c.display_name",
@@ -164,7 +206,7 @@ async fn assemble(state: &AppState, rows: Vec<Row>) -> AppResult<Vec<Series>> {
             checklist: r.checklist,
             color: r.color,
             active: r.active,
-            post_count: r.post_count,
+            post_count: counts.get(&r.id).copied().unwrap_or(0),
             created_at: r.created_at,
             updated_at: r.updated_at,
         })
@@ -179,7 +221,7 @@ fn visible(user: &CurrentUser, s: &Series) -> bool {
 async fn load(state: &AppState, user: &CurrentUser, id: Uuid) -> AppResult<Series> {
     user.grants.require_anywhere("post.view")?;
     let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} where s.id = $1"))).bind(id).fetch_all(&state.db).await?;
-    let s = assemble(state, rows).await?.into_iter().next().ok_or(AppError::NotFound)?;
+    let s = assemble(state, user, rows).await?.into_iter().next().ok_or(AppError::NotFound)?;
     if visible(user, &s) { Ok(s) } else { Err(AppError::NotFound) }
 }
 
@@ -203,7 +245,7 @@ pub async fn list(State(state): State<AppState>, user: CurrentUser, Query(q): Qu
         .bind(q.active)
         .fetch_all(&state.db)
         .await?;
-    Ok(Json(assemble(&state, rows).await?.into_iter().filter(|s| visible(&user, s)).collect()))
+    Ok(Json(assemble(&state, &user, rows).await?.into_iter().filter(|s| visible(&user, s)).collect()))
 }
 
 pub async fn get(State(state): State<AppState>, user: CurrentUser, Path(id): Path<Uuid>) -> AppResult<Json<Series>> {
@@ -469,19 +511,24 @@ pub async fn slots(State(state): State<AppState>, user: CurrentUser, Path(id): P
     let start = berlin::from_local(from.and_time(NaiveTime::MIN));
     let end = berlin::from_local((to + Days::new(1)).and_time(NaiveTime::MIN));
     let margin = Duration::hours(MAX_TOLERANCE_HOURS);
-    let posts: Vec<SlotPost> = sqlx::query_as(
+    // Only posts the caller may see (others' titles must not leak through the series).
+    let (all, visible_channels) = post_visibility(&state, &user).await?;
+    let posts: Vec<SlotPost> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "select id, title, status, episode, at from (
              select p.id, p.title, p.status, p.episode,
                     coalesce((select min(t.published_at) from post_targets t where t.post_id = p.id), p.scheduled_at,
                              (select min(t.scheduled_at) from post_targets t where t.post_id = p.id)) as at
-             from posts p where p.series_id = $1
+             from posts p where p.series_id = $1 and {}
          ) x
          where at is null or at between $2 and $3
          order by at nulls last limit 1000",
-    )
+        visible_post("$4", "$5")
+    )))
     .bind(id)
     .bind(start - margin)
     .bind(end + margin)
+    .bind(all)
+    .bind(&visible_channels)
     .fetch_all(&state.db)
     .await?;
     let (slots, rest) = match_slots(&slot_times, posts, Utc::now());

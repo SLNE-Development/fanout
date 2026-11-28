@@ -131,7 +131,9 @@ pub fn score(rows: Vec<PerfRow>) -> Vec<Perf> {
 }
 
 async fn channel(state: &AppState, user: &CurrentUser, id: Uuid) -> AppResult<ChannelRef> {
+    // Recommendations are derived from the channel's posts, so the caller must also be allowed to see those.
     user.grants.require_on("analytics.view", id)?;
+    user.grants.require_on("post.view", id)?;
     sqlx::query_as("select id, platform, display_name from channels where id = $1").bind(id).fetch_optional(&state.db).await?.ok_or(AppError::NotFound)
 }
 
@@ -478,7 +480,9 @@ pub async fn hashtags(State(state): State<AppState>, user: CurrentUser, Query(q)
         .await?
         .into_iter()
         .filter(|(id, platform)| {
+            // Tags come from post texts: only channels whose posts the caller may see.
             user.grants.has_on("analytics.view", *id)
+                && user.grants.has_on("post.view", *id)
                 && q.channel_id.is_none_or(|c| c == *id)
                 && q.platform.as_deref().is_none_or(|p| p == platform)
         })

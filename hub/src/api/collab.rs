@@ -10,6 +10,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::{calendar, comments, insights, series, webhooks};
+use crate::auth::CurrentUser;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
@@ -130,8 +131,9 @@ impl PostCollabInput {
         self.project.is_none() && self.series_id.is_none() && self.episode.is_none()
     }
 
-    /// Checks the values before the post is written.
-    pub async fn validate(&self, db: &sqlx::PgPool) -> AppResult<()> {
+    /// Checks the values before the post is written. Edit rights on the post are checked by the caller
+    /// (`posts::create` / `posts::update`); assigning a series also needs that the caller can see it.
+    pub async fn validate(&self, state: &AppState, user: &CurrentUser) -> AppResult<()> {
         if let Some(Some(p)) = &self.project {
             validate_project(p)?;
         }
@@ -140,11 +142,10 @@ impl PostCollabInput {
         {
             return Err(AppError::Validation("Die Folgennummer muss zwischen 1 und 100.000 liegen".into()));
         }
-        if let Some(Some(s)) = self.series_id {
-            let exists: Option<(Uuid,)> = sqlx::query_as("select id from series where id = $1").bind(s).fetch_optional(db).await?;
-            if exists.is_none() {
-                return Err(AppError::Validation("Diese Serie gibt es nicht".into()));
-            }
+        if let Some(Some(s)) = self.series_id
+            && !series::can_see(state, user, s).await?
+        {
+            return Err(AppError::Validation("Diese Serie gibt es nicht".into()));
         }
         Ok(())
     }
