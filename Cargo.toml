@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["hub", "apps/studio/src-tauri"]
+members = ["hub", "apps/studio/src-tauri", "crates/transcribe", "crates/localai"]
 
 [workspace.package]
 edition = "2024"
