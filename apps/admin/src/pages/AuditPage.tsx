@@ -1,22 +1,26 @@
 import { Button } from '@fanout/ui/components/button';
-import { EmptyState } from '@fanout/ui/components/misc';
+import { EmptyState, ErrorState, InlineError, LoadingState, Spinner } from '@fanout/ui/components/state';
+import { RelativeTime } from '@fanout/ui/components/time';
 import { Table, Td, Th } from '@fanout/ui/components/table';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { BookText } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { api, type AuditEntry, keys } from '../api';
 import { Page } from '../components/AppShell';
-import { ErrorState, InlineError, LoadingState, PageHeader, SearchInput, Spinner } from '../components/common';
-import { formatDateTime, formatNumber } from '../format';
+import { formatAbsolute, formatDateTime, formatNumber } from '@fanout/ui/format';
+import { PageHeader, SearchInput } from '../components/common';
+import { auditActionLabel } from '../labels';
 
 const PAGE_SIZE = 100;
 
-/** "Lena Hoffmann · post.schedule · Winter-Drop Teaser" – used here and in the System preview. */
+/** "Lena Hoffmann hat einen Post geplant · Winter-Drop Teaser" – used here and in the System preview. */
 export function AuditText({ entry }: { entry: AuditEntry }) {
   return (
     <span className="min-w-0">
       <b className="font-semibold">{entry.actor ? entry.actor.name : 'System'}</b>{' '}
-      <span className="font-mono text-xs text-muted">{entry.action}</span>
+      <span className="text-muted" title={entry.action}>
+        {auditActionLabel(entry.action)}
+      </span>
       {entry.target && <span className="break-words"> · {entry.target}</span>}
     </span>
   );
@@ -41,7 +45,7 @@ export function AuditPage() {
   const q = query.trim().toLowerCase();
   const visible = q
     ? entries.filter((e) =>
-        [e.actor?.name, e.actor?.email, e.action, e.target, JSON.stringify(e.detail)].some((v) => v?.toLowerCase().includes(q)),
+        [e.actor?.name, e.actor?.email, e.action, auditActionLabel(e.action), e.target, JSON.stringify(e.detail)].some((v) => v?.toLowerCase().includes(q)),
       )
     : entries;
 
@@ -81,8 +85,13 @@ export function AuditPage() {
               <tbody className="[&>tr:first-child>td]:border-t-0">
                 {visible.map((e) => (
                   <tr key={e.id} className="align-top">
-                    <Td className="whitespace-nowrap font-mono text-xs text-muted">
-                      <time dateTime={e.at}>{formatDateTime(e.at)}</time>
+                    <Td className="whitespace-nowrap text-xs text-muted">
+                      <time dateTime={e.at} title={formatAbsolute(e.at)} className="font-mono">
+                        {formatDateTime(e.at)}
+                      </time>
+                      <div>
+                        <RelativeTime value={e.at} />
+                      </div>
                     </Td>
                     <Td>
                       {e.actor ? (
@@ -94,13 +103,15 @@ export function AuditPage() {
                         <span className="font-semibold text-muted">System</span>
                       )}
                     </Td>
-                    <Td className="font-mono text-xs whitespace-nowrap">{e.action}</Td>
+                    <Td className="whitespace-nowrap" title={e.action}>
+                      {auditActionLabel(e.action)}
+                    </Td>
                     <Td className="max-w-[260px] break-words">{e.target ?? <span className="text-muted">—</span>}</Td>
                     <Td className="max-w-[360px]">
                       {hasDetail(e.detail) ? (
                         <details>
                           <summary className="cursor-pointer text-xs text-primary">anzeigen</summary>
-                          <pre className="mt-1.5 max-h-60 overflow-auto rounded-[5px] border border-line bg-surface-sunken p-2 font-mono text-[11px] whitespace-pre-wrap">
+                          <pre className="mt-1.5 max-h-60 overflow-auto rounded-[5px] border border-line bg-surface-sunken p-2 font-mono text-micro whitespace-pre-wrap">
                             {JSON.stringify(e.detail, null, 2)}
                           </pre>
                         </details>

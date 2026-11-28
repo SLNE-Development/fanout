@@ -6,7 +6,7 @@
  * Import after `tailwindcss` in the app's entry stylesheet. Components use the semantic names:
  * bg-canvas, bg-surface, bg-surface-raised, bg-surface-sunken, border-line, border-line-strong, text-text,
  * text-muted, bg-primary / text-primary (the accent), text-primary-foreground, bg-accent-soft,
- * text-success / text-warning / text-danger, bg-yt / bg-tt / bg-ig (platform markers), font-brand, font-mono.
+ * text-success / text-warning / text-danger (+ bg-*-soft tints), text-micro / text-ui / text-title (type scale), bg-yt / bg-tt / bg-ig (platform markers), font-brand, font-mono.
  */
 
 @source '.';
@@ -26,6 +26,7 @@
   --success: #17806f;
   --warning: #9a6a00;
   --danger: #c23b33;
+  --danger-contrast: #ffffff;
   --yt: #d93a30;
   --tt: #0f9e98;
   --ig: #b5389f;
@@ -48,6 +49,7 @@
   --success: #4cc2b0;
   --warning: #e8b04a;
   --danger: #f0736a;
+  --danger-contrast: #1c0705;
   --yt: #ff5a4f;
   --tt: #2fe3dc;
   --ig: #e472d8;
@@ -71,6 +73,11 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-contrast);
+  /* Theme-safe tints of the status colours (work on light and dark surfaces alike). */
+  --color-danger-soft: color-mix(in srgb, var(--danger) 12%, transparent);
+  --color-warning-soft: color-mix(in srgb, var(--warning) 12%, transparent);
+  --color-success-soft: color-mix(in srgb, var(--success) 12%, transparent);
   --color-yt: var(--yt);
   --color-tt: var(--tt);
   --color-ig: var(--ig);
@@ -80,13 +87,21 @@
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
   --font-brand: 'Chakra Petch', 'IBM Plex Sans', sans-serif;
 
-  /* Dense workbench type scale in px (the UI base is 13px). */
+  /* Dense workbench type scale in px (the UI base is 13px).
+   * text-micro 11px (badges, hints, counters) · text-xs 12px · text-ui 12.5px (buttons, table cells, labels) ·
+   * text-sm 13px (body) · text-base 14px · text-title 15px (card and dialog titles) · text-lg … text-2xl headings. */
+  --text-micro: 11px;
+  --text-micro--line-height: 1.4;
+  --text-ui: 12.5px;
+  --text-ui--line-height: 1.45;
   --text-xs: 12px;
   --text-xs--line-height: 1.4;
   --text-sm: 13px;
   --text-sm--line-height: 1.45;
   --text-base: 14px;
   --text-base--line-height: 1.5;
+  --text-title: 15px;
+  --text-title--line-height: 1.35;
   --text-lg: 18px;
   --text-lg--line-height: 1.35;
   --text-xl: 20px;

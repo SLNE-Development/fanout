@@ -1,27 +1,21 @@
 import { Button } from '@fanout/ui/components/button';
 import { Checkbox } from '@fanout/ui/components/checkbox';
+import { ConfirmDialog, useConfirm } from '@fanout/ui/components/confirm';
 import { Dialog } from '@fanout/ui/components/dialog';
 import { Field, Input, Textarea } from '@fanout/ui/components/input';
-import { EmptyState, PlatformDot } from '@fanout/ui/components/misc';
+import { PlatformDot } from '@fanout/ui/components/misc';
+import { EmptyState, ErrorState, InlineError, Skeleton, Spinner } from '@fanout/ui/components/state';
 import { Table, Td, Th } from '@fanout/ui/components/table';
+import { useToast } from '@fanout/ui/components/toast';
 import { cn } from '@fanout/ui/cn';
+import { plural } from '@fanout/ui/format';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LayoutGrid, Plus, Trash2, UserPlus, Users } from 'lucide-react';
+import { LayoutGrid, Pencil, Plus, Trash2, UserPlus, Users } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useMemo, useState } from 'react';
-import { api, type Channel, type Group, keys, type Role, type User } from '../api';
+import { api, type Group, keys } from '../api';
 import { AddAssignmentForm, AssignmentRow } from '../components/assignments';
-import {
-  Avatar,
-  ConfirmDialog,
-  ErrorState,
-  InlineError,
-  LoadingState,
-  RoleBadge,
-  SearchInput,
-  Spinner,
-} from '../components/common';
-import { useToast } from '../components/toast';
-import { plural } from '../format';
+import { Page } from '../components/AppShell';
+import { Avatar, PageHeader, QueryError, RoleBadge, SearchInput } from '../components/common';
 import { effectivePermissions, summarizePermissions } from '../permissions';
 import { setSearchParam, useLocation } from '../router';
 
@@ -33,12 +27,16 @@ function useGroupCache() {
       void queryClient.invalidateQueries({ queryKey: keys.groups });
       void queryClient.invalidateQueries({ queryKey: keys.users });
     },
-    invalidate() {
-      return Promise.all([
-        queryClient.invalidateQueries({ queryKey: keys.groups }),
-        queryClient.invalidateQueries({ queryKey: keys.users }),
-        queryClient.invalidateQueries({ queryKey: keys.roles }),
-      ]);
+    add(group: Group) {
+      queryClient.setQueryData<Group[]>(keys.groups, (list) => (list && !list.some((g) => g.id === group.id) ? [...list, group] : list));
+      void queryClient.invalidateQueries({ queryKey: keys.groups });
+    },
+    /** Drops the group from the cache first, so the deleted group never flashes up again. */
+    remove(id: string) {
+      queryClient.setQueryData<Group[]>(keys.groups, (list) => list?.filter((g) => g.id !== id));
+      void queryClient.invalidateQueries({ queryKey: keys.groups });
+      void queryClient.invalidateQueries({ queryKey: keys.users });
+      void queryClient.invalidateQueries({ queryKey: keys.roles });
     },
   };
 }
@@ -52,17 +50,11 @@ function groupSummary(group: Group): string {
 
 export function GroupsPage() {
   const groups = useQuery({ queryKey: keys.groups, queryFn: api.groups });
-  const users = useQuery({ queryKey: keys.users, queryFn: api.users });
-  const roles = useQuery({ queryKey: keys.roles, queryFn: api.roles });
-  const channels = useQuery({ queryKey: keys.channels, queryFn: api.channels });
   const { search } = useLocation();
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
 
-  const list = useMemo(
-    () => [...(groups.data ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'de')),
-    [groups.data],
-  );
+  const list = useMemo(() => [...(groups.data ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'de')), [groups.data]);
   const filtered = list.filter((g) => g.name.toLowerCase().includes(query.trim().toLowerCase()));
 
   const requested = search.get('group');
@@ -75,79 +67,104 @@ export function GroupsPage() {
   }, [groups.isSuccess, selected, requested]);
 
   return (
-    <div className="flex h-full min-h-0">
-      <section aria-label="Gruppenliste" className="flex w-[290px] shrink-0 flex-col border-r border-line bg-surface">
-        <div className="flex items-center justify-between px-3 pt-3 pb-2 font-semibold">
-          <h1>Gruppen</h1>
-          <Button variant="ghost" onClick={() => setCreating(true)}>
+    <Page>
+      <PageHeader
+        title="Gruppen"
+        count={groups.data?.length}
+        description="Gruppen bündeln Benutzer. Rollen, die du einer Gruppe zuweist, gelten für alle Mitglieder."
+        actions={
+          <Button variant="primary" onClick={() => setCreating(true)}>
             <Plus aria-hidden="true" />
-            Neu
+            Gruppe anlegen
           </Button>
-        </div>
-        <div className="px-2.5 pb-2">
-          <SearchInput value={query} onChange={setQuery} placeholder="Gruppen suchen…" label="Gruppen suchen" className="max-w-none" />
-        </div>
-        <div className="min-h-0 flex-1 overflow-auto px-2 pb-3">
-          {groups.isPending ? (
-            <LoadingState />
-          ) : groups.isError ? (
-            <ErrorState error={groups.error} onRetry={() => void groups.refetch()} />
-          ) : filtered.length === 0 ? (
-            <p className="px-2 py-4 text-xs text-muted">{list.length === 0 ? 'Noch keine Gruppen.' : 'Keine Gruppe gefunden.'}</p>
-          ) : (
-            <ul className="flex flex-col gap-0.5">
-              {filtered.map((g) => {
-                const active = g.id === selected?.id;
-                return (
-                  <li key={g.id}>
-                    <button
-                      type="button"
-                      aria-current={active ? 'true' : undefined}
-                      onClick={() => setSearchParam('group', g.id)}
-                      className={cn(
-                        'flex w-full cursor-pointer flex-col items-start gap-0.5 rounded-sm px-2.5 py-2 text-left hover:bg-surface-raised',
-                        active && 'bg-surface-raised shadow-[inset_2px_0_0_var(--accent)]',
-                      )}
-                    >
-                      <span className="font-semibold">{g.name}</span>
-                      <span className="text-xs text-muted">{groupSummary(g)}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      </section>
+        }
+      />
 
-      <div className="min-w-0 flex-1 overflow-auto">
-        {groups.isSuccess && !selected ? (
-          <div className="px-7 pt-[22px]">
-            <EmptyState
-              icon={<LayoutGrid />}
-              title="Noch keine Gruppen"
-              description="Gruppen bündeln Benutzer. Rollen, die du einer Gruppe zuweist, gelten für alle Mitglieder."
-              action={
-                <Button variant="primary" onClick={() => setCreating(true)}>
-                  <Plus aria-hidden="true" />
-                  Gruppe anlegen
-                </Button>
-              }
-            />
-          </div>
-        ) : selected ? (
-          <GroupDetail
-            key={selected.id}
-            group={selected}
-            users={users.data ?? []}
-            usersError={users.error}
-            roles={roles.data ?? []}
-            channels={channels.data ?? []}
+      {groups.isError ? (
+        <div className="rounded-md border border-line bg-surface">
+          <ErrorState error={groups.error} onRetry={() => void groups.refetch()} />
+        </div>
+      ) : groups.isSuccess && list.length === 0 ? (
+        <div className="rounded-md border border-line bg-surface">
+          <EmptyState
+            icon={<LayoutGrid />}
+            title="Noch keine Gruppen"
+            description="Lege eine Gruppe an, weise ihr Rollen zu und füge Mitglieder hinzu."
+            action={
+              <Button variant="primary" onClick={() => setCreating(true)}>
+                <Plus aria-hidden="true" />
+                Gruppe anlegen
+              </Button>
+            }
           />
-        ) : null}
-      </div>
+        </div>
+      ) : (
+        <div className="grid items-start gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
+          <section aria-label="Gruppenliste" className="flex flex-col rounded-md border border-line bg-surface lg:sticky lg:top-0">
+            <div className="p-2.5">
+              <SearchInput value={query} onChange={setQuery} placeholder="Gruppen suchen…" label="Gruppen suchen" className="max-w-none" />
+            </div>
+            <div className="max-h-[calc(100vh-220px)] overflow-auto px-2 pb-2">
+              {groups.isPending ? (
+                <div className="flex flex-col gap-2 px-2.5 py-2" aria-busy="true">
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="flex flex-col gap-1.5 py-1">
+                      <Skeleton className="h-3.5 w-32" />
+                      <Skeleton className="h-3 w-44" />
+                    </div>
+                  ))}
+                </div>
+              ) : filtered.length === 0 ? (
+                <p className="px-2 py-4 text-xs text-muted">Keine Gruppe gefunden.</p>
+              ) : (
+                <ul className="flex flex-col gap-0.5">
+                  {filtered.map((g) => {
+                    const active = g.id === selected?.id;
+                    return (
+                      <li key={g.id}>
+                        <button
+                          type="button"
+                          aria-current={active ? 'true' : undefined}
+                          onClick={() => setSearchParam('group', g.id)}
+                          className={cn(
+                            'flex w-full cursor-pointer flex-col items-start gap-0.5 rounded-sm px-2.5 py-2 text-left hover:bg-surface-raised',
+                            active && 'bg-surface-raised shadow-[inset_2px_0_0_var(--accent)]',
+                          )}
+                        >
+                          <span className="font-semibold">{g.name}</span>
+                          <span className="text-xs text-muted">{groupSummary(g)}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </section>
+
+          <div className="min-w-0">{groups.isPending ? <GroupDetailSkeleton /> : selected ? <GroupDetail key={selected.id} group={selected} /> : null}</div>
+        </div>
+      )}
 
       <GroupFormDialog open={creating} onClose={() => setCreating(false)} />
+    </Page>
+  );
+}
+
+function GroupDetailSkeleton() {
+  return (
+    <div className="flex flex-col gap-4" aria-busy="true" aria-label="Gruppe wird geladen">
+      <div className="flex flex-col gap-2">
+        <Skeleton className="h-5 w-48" />
+        <Skeleton className="h-3.5 w-72" />
+      </div>
+      {[0, 1].map((i) => (
+        <div key={i} className="flex flex-col gap-3 rounded-md border border-line bg-surface p-3.5">
+          <Skeleton className="h-4 w-28" />
+          <Skeleton className="h-3.5 w-full" />
+          <Skeleton className="h-3.5 w-2/3" />
+        </div>
+      ))}
     </div>
   );
 }
@@ -175,16 +192,21 @@ function GroupFormDialog({ open, onClose, group }: { open: boolean; onClose: () 
       group
         ? api.updateGroup(group.id, { name: name.trim(), description: description.trim() })
         : api.createGroup({ name: name.trim(), description: description.trim() }),
-    onSuccess: async (g) => {
+    onSuccess: (g) => {
       if (group) cache.replace(g);
       else {
-        await cache.invalidate();
+        cache.add(g);
         setSearchParam('group', g.id);
       }
       toast.success(group ? 'Gruppe gespeichert.' : `Gruppe ${g.name} angelegt.`);
       onClose();
     },
   });
+
+  function close() {
+    onClose();
+    save.reset();
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -194,16 +216,11 @@ function GroupFormDialog({ open, onClose, group }: { open: boolean; onClose: () 
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => {
-        if (!next) {
-          onClose();
-          save.reset();
-        }
-      }}
+      onOpenChange={(next) => !next && close()}
       title={group ? 'Gruppe bearbeiten' : 'Gruppe anlegen'}
       footer={
         <>
-          <Button onClick={onClose}>Abbrechen</Button>
+          <Button onClick={close}>Abbrechen</Button>
           <Button type="submit" form={`${id}-form`} variant="primary" disabled={!name.trim() || save.isPending}>
             {save.isPending && <Spinner />}
             {group ? 'Speichern' : 'Anlegen'}
@@ -224,20 +241,12 @@ function GroupFormDialog({ open, onClose, group }: { open: boolean; onClose: () 
   );
 }
 
-function GroupDetail({
-  group,
-  users,
-  usersError,
-  roles,
-  channels,
-}: {
-  group: Group;
-  users: User[];
-  usersError: unknown;
-  roles: Role[];
-  channels: Channel[];
-}) {
+function GroupDetail({ group }: { group: Group }) {
+  const users = useQuery({ queryKey: keys.users, queryFn: api.users });
+  const roles = useQuery({ queryKey: keys.roles, queryFn: api.roles });
+  const channels = useQuery({ queryKey: keys.channels, queryFn: api.channels });
   const toast = useToast();
+  const confirm = useConfirm();
   const cache = useGroupCache();
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -246,41 +255,63 @@ function GroupDetail({
 
   const remove = useMutation({
     mutationFn: () => api.deleteGroup(group.id),
-    onSuccess: async () => {
+    onSuccess: () => {
       setDeleting(false);
+      cache.remove(group.id);
       setSearchParam('group', null);
-      await cache.invalidate();
       toast.success(`Gruppe ${group.name} gelöscht.`);
     },
   });
 
+  // Errors are shown where the change was started (confirmation or add dialog), not as an extra toast.
   const setMembers = useMutation({
     mutationFn: (userIds: string[]) => api.setGroupMembers(group.id, userIds),
     onSuccess: (g) => cache.replace(g),
-    onError: (e) => toast.error(e),
   });
 
-  const usersById = new Map(users.map((u) => [u.id, u]));
+  const usersById = new Map((users.data ?? []).map((u) => [u.id, u]));
   const memberIds = group.members.map((m) => m.id);
+  const roleList = roles.data ?? [];
+  const channelList = channels.data ?? [];
+
+  function removeMember(member: { id: string; name: string }) {
+    void confirm({
+      title: 'Mitglied entfernen?',
+      description: (
+        <>
+          <b>{member.name}</b> wird aus <b>{group.name}</b> entfernt und verliert die Rollen, die über diese Gruppe kommen.
+        </>
+      ),
+      confirmLabel: 'Entfernen',
+      danger: true,
+      onConfirm: () => setMembers.mutateAsync(memberIds.filter((x) => x !== member.id)),
+    }).then((done) => {
+      if (done) toast.success(`${member.name} aus ${group.name} entfernt.`);
+    });
+  }
 
   return (
-    <div className="flex flex-col gap-4 px-7 pt-[22px] pb-10">
+    <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <h2 className="text-xl font-semibold">{group.name}</h2>
+          <h2 className="text-lg font-semibold">{group.name}</h2>
           <p className="text-muted">{group.description || 'Keine Beschreibung.'}</p>
         </div>
         <div className="flex items-center gap-2">
-          <Button onClick={() => setEditing(true)}>Umbenennen</Button>
-          <Button variant="danger" size="icon" aria-label={`Gruppe ${group.name} löschen`} onClick={() => setDeleting(true)}>
-            <Trash2 />
+          <Button onClick={() => setEditing(true)}>
+            <Pencil aria-hidden="true" />
+            Bearbeiten
+          </Button>
+          <Button variant="danger" onClick={() => setDeleting(true)}>
+            <Trash2 aria-hidden="true" />
+            Löschen
           </Button>
         </div>
       </div>
 
       <section className="rounded-md border border-line bg-surface" aria-labelledby="group-roles">
         <div className="flex items-center gap-2.5 px-3.5 py-3">
-          <h3 id="group-roles" className="text-[15px] font-semibold">
+          <h3 id="group-roles" className="text-title font-semibold">
             Rollen
           </h3>
           <span className="text-xs text-muted">{plural(group.assignments.length, 'Zuweisung', 'Zuweisungen')}</span>
@@ -292,13 +323,19 @@ function GroupDetail({
         </div>
         {assigning && (
           <div className="border-t border-line bg-surface-sunken/50 px-3.5 py-3">
-            <AddAssignmentForm
-              target={{ group_id: group.id }}
-              existing={group.assignments}
-              roles={roles}
-              channels={channels}
-              onDone={() => setAssigning(false)}
-            />
+            {roles.isError ? (
+              <QueryError what="Rollen" error={roles.error} onRetry={() => void roles.refetch()} />
+            ) : channels.isError ? (
+              <QueryError what="Kanäle" error={channels.error} onRetry={() => void channels.refetch()} />
+            ) : (
+              <AddAssignmentForm
+                target={{ group_id: group.id }}
+                existing={group.assignments}
+                roles={roleList}
+                channels={channelList}
+                onDone={() => setAssigning(false)}
+              />
+            )}
           </div>
         )}
         {group.assignments.length === 0 ? (
@@ -306,13 +343,13 @@ function GroupDetail({
             Diese Gruppe hat noch keine Rollen – ihre Mitglieder bekommen über sie keine Rechte.
           </p>
         ) : (
-          group.assignments.map((a) => <AssignmentRow key={a.id} assignment={a} roles={roles} canEdit />)
+          group.assignments.map((a) => <AssignmentRow key={a.id} assignment={a} roles={roleList} holder={`Die Gruppe ${group.name}`} canEdit />)
         )}
       </section>
 
       <section className="overflow-hidden rounded-md border border-line bg-surface" aria-labelledby="group-members">
         <div className="flex items-center gap-2.5 px-3.5 py-3">
-          <h3 id="group-members" className="text-[15px] font-semibold">
+          <h3 id="group-members" className="text-title font-semibold">
             Mitglieder
           </h3>
           <span className="text-xs text-muted">{group.members.length}</span>
@@ -323,6 +360,14 @@ function GroupDetail({
             </Button>
           </div>
         </div>
+        {users.isError && (
+          <QueryError
+            what="Benutzerdetails"
+            error={users.error}
+            onRetry={() => void users.refetch()}
+            className="mx-3.5 mb-3"
+          />
+        )}
         {group.members.length === 0 ? (
           <div className="border-t border-line">
             <EmptyState icon={<Users />} title="Keine Mitglieder" description="Füge Benutzer hinzu, damit die Rollen dieser Gruppe für sie gelten." />
@@ -375,7 +420,7 @@ function GroupDetail({
                             size="sm"
                             disabled={setMembers.isPending}
                             aria-label={`${m.name} aus ${group.name} entfernen`}
-                            onClick={() => setMembers.mutate(memberIds.filter((x) => x !== m.id))}
+                            onClick={() => removeMember(m)}
                           >
                             Entfernen
                           </Button>
@@ -391,24 +436,32 @@ function GroupDetail({
 
       <section className="rounded-md border border-line bg-surface" aria-labelledby="group-access">
         <div className="flex items-center gap-2.5 px-3.5 py-3">
-          <h3 id="group-access" className="text-[15px] font-semibold">
+          <h3 id="group-access" className="text-title font-semibold">
             Wirksamer Zugriff
           </h3>
           <span className="text-xs text-muted">berechnet aus allen Rollen dieser Gruppe</span>
         </div>
         <div className="border-t border-line p-3.5">
-          {channels.length === 0 ? (
+          {channels.isError ? (
+            <QueryError what="Kanäle" error={channels.error} onRetry={() => void channels.refetch()} />
+          ) : roles.isError ? (
+            <QueryError what="Rollen" error={roles.error} onRetry={() => void roles.refetch()} />
+          ) : channels.isPending || roles.isPending ? (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3" aria-busy="true">
+              {[0, 1].map((i) => (
+                <Skeleton key={i} className="h-[62px] rounded-[5px]" />
+              ))}
+            </div>
+          ) : channelList.length === 0 ? (
             <p className="text-xs text-muted">Noch keine Kanäle verbunden.</p>
           ) : (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
-              {channels.map((c) => {
-                const perms = summarizePermissions(effectivePermissions(group.assignments, roles, c));
+              {channelList.map((c) => {
+                const perms = summarizePermissions(effectivePermissions(group.assignments, roleList, c));
                 return (
                   <div key={c.id} className="flex flex-col gap-2 rounded-[5px] border border-line p-3">
                     <PlatformDot platform={c.platform} label={c.display_name} className="font-semibold" />
-                    <span className={cn('text-xs', perms.length ? 'text-muted' : 'text-muted/70 italic')}>
-                      {perms.length ? perms.join(' · ') : 'Kein Zugriff'}
-                    </span>
+                    <span className={cn('text-xs text-muted', !perms.length && 'italic')}>{perms.length ? perms.join(' · ') : 'Kein Zugriff'}</span>
                   </div>
                 );
               })}
@@ -422,8 +475,8 @@ function GroupDetail({
         open={addingMembers}
         onClose={() => setAddingMembers(false)}
         group={group}
-        users={users}
-        usersError={usersError}
+        users={users.data ?? []}
+        usersError={users.isError ? users.error : null}
         onSave={(ids) => setMembers.mutateAsync([...memberIds, ...ids])}
       />
       <ConfirmDialog
@@ -434,15 +487,17 @@ function GroupDetail({
         }}
         title="Gruppe löschen?"
         confirmLabel="Gruppe löschen"
+        danger
         pending={remove.isPending}
         error={remove.error}
         onConfirm={() => remove.mutate()}
-      >
-        <p>
-          <b className="font-semibold">{group.name}</b> wird gelöscht. {plural(group.members.length, 'Mitglied verliert', 'Mitglieder verlieren')} die
-          Rollen, die sie über diese Gruppe hatten. Die Benutzer selbst bleiben erhalten.
-        </p>
-      </ConfirmDialog>
+        description={
+          <>
+            <b>{group.name}</b> wird gelöscht. {plural(group.members.length, 'Mitglied verliert', 'Mitglieder verlieren')} die Rollen, die sie über
+            diese Gruppe hatten. Die Benutzer selbst bleiben erhalten.
+          </>
+        }
+      />
     </div>
   );
 }
@@ -458,10 +513,11 @@ function AddMembersDialog({
   open: boolean;
   onClose: () => void;
   group: Group;
-  users: User[];
+  users: { id: string; name: string; email: string; is_active: boolean }[];
   usersError: unknown;
   onSave: (userIds: string[]) => Promise<unknown>;
 }) {
+  const toast = useToast();
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
@@ -487,6 +543,7 @@ function AddMembersDialog({
     setError(null);
     try {
       await onSave(picked);
+      toast.success(picked.length === 1 ? 'Mitglied hinzugefügt.' : `${picked.length} Mitglieder hinzugefügt.`);
       onClose();
     } catch (e) {
       setError(e);
@@ -498,11 +555,13 @@ function AddMembersDialog({
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => !next && onClose()}
+      onOpenChange={(next) => !next && !pending && onClose()}
       title={`Mitglieder zu ${group.name} hinzufügen`}
       footer={
         <>
-          <Button onClick={onClose}>Abbrechen</Button>
+          <Button onClick={onClose} disabled={pending}>
+            Abbrechen
+          </Button>
           <Button variant="primary" disabled={picked.length === 0 || pending} onClick={() => void save()}>
             {pending ? <Spinner /> : <UserPlus aria-hidden="true" />}
             {picked.length > 1 ? `${picked.length} hinzufügen` : 'Hinzufügen'}
@@ -544,7 +603,8 @@ function AddMembersDialog({
             })}
           </ul>
         )}
-        <InlineError error={error} />
+        {/* Only the save error – the users error above already covers loading problems. */}
+        {!usersError && <InlineError error={error} />}
       </div>
     </Dialog>
   );
