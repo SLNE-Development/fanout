@@ -1,3 +1,5 @@
+import { ToggleChip } from '@fanout/ui/components/chip';
+import { ErrorState, LoadingState } from '@fanout/ui/components/state';
 import { Badge } from '@fanout/ui/components/badge';
 import { Checkbox } from '@fanout/ui/components/checkbox';
 import { EmptyState, PLATFORM_LABEL, SectionLabel } from '@fanout/ui/components/misc';
@@ -10,7 +12,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { PostThumb } from '../components/PostThumb';
 import { Dock, Main, Sidebar } from '../components/Shell';
 import { UploadList } from '../components/UploadList';
-import { ChannelLabel, Chip, ErrorState, LoadingState, NavRow, PanelHeader, PlatformIcon, Refreshing, SearchField, StatusBadge } from '../components/ui';
+import { ChannelLabel, NavRow, PanelHeader, PlatformIcon, Refreshing, SearchField, StatusBadge } from '../components/ui';
 import { POST_STATUS, TARGET_STATUS, VIDEO_EXTENSIONS, VIDEO_FORMATS_LABEL } from '../lib/constants';
 import { useFileDrop } from '../lib/fileDrop';
 import { formatDay, formatTime, formatWhen } from '../lib/format';
@@ -136,9 +138,9 @@ export function Library() {
           <SearchField value={query} onChange={setQuery} placeholder="Posts suchen…" label="Posts suchen" />
           <div className="flex flex-wrap gap-[5px]" role="group" aria-label="Status filtern">
             {STATUS_FILTERS.map((f) => (
-              <Chip key={f.value} active={status === f.value} onClick={() => setStatus(f.value)}>
+              <ToggleChip key={f.value} pressed={status === f.value} onClick={() => setStatus(f.value)}>
                 {f.label}
-              </Chip>
+              </ToggleChip>
             ))}
           </div>
         </div>

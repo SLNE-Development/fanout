@@ -1,7 +1,8 @@
+import { Spinner } from '@fanout/ui/components/state';
 import { Button } from '@fanout/ui/components/button';
 import { Progress } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
-import { CircleAlert, CircleCheck, Film, LoaderCircle, X } from 'lucide-react';
+import { CircleAlert, CircleCheck, Film, X } from 'lucide-react';
 import { formatBytes } from '../lib/format';
 import { uploadSpeed, useUploads, type UploadItem } from '../lib/uploads';
 
@@ -55,7 +56,7 @@ export function UploadList({ kinds }: { kinds?: UploadItem['kind'][] }) {
               {failed(item) ? (
                 <CircleAlert aria-hidden="true" className="size-4 shrink-0 text-danger" />
               ) : item.followUp?.state === 'pending' ? (
-                <LoaderCircle aria-hidden="true" className="size-4 shrink-0 animate-spin text-muted" />
+                <Spinner className="text-muted" />
               ) : item.status === 'done' ? (
                 <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-success" />
               ) : (

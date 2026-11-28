@@ -1,3 +1,5 @@
+import { Chip } from '@fanout/ui/components/chip';
+import { ErrorState, LoadingState, Spinner } from '@fanout/ui/components/state';
 import { Badge } from '@fanout/ui/components/badge';
 import { Button } from '@fanout/ui/components/button';
 import { Card, CardBody, CardHeader, CardRow } from '@fanout/ui/components/card';
@@ -6,10 +8,10 @@ import { EmptyState, Segmented } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
 import { useNavigationGuard } from '@fanout/ui/navigation-guard';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Download, FileText, Hash, LoaderCircle, LogOut, Moon, Pencil, Plus, RefreshCw, Server, Sun, Trash2 } from 'lucide-react';
+import { Download, FileText, Hash, LogOut, Moon, Pencil, Plus, RefreshCw, Server, Sun, Trash2 } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { Main, Sidebar } from '../components/Shell';
-import { ChannelLabel, ChipTag, ErrorState, KeyValue, LoadingState, NavRow, PanelHeader } from '../components/ui';
+import { ChannelLabel, KeyValue, NavRow, PanelHeader } from '../components/ui';
 import { useConfirm } from '@fanout/ui/components/confirm';
 import { formatDateTime } from '../lib/format';
 import { hub, type Template } from '../lib/hub';
@@ -137,9 +139,9 @@ function AccountSection() {
                   <span className="text-xs text-muted">keine</span>
                 ) : (
                   has.map((k) => (
-                    <ChipTag key={k} title={k}>
+                    <Chip key={k} title={k}>
                       {PERMISSION_LABELS[k]}
-                    </ChipTag>
+                    </Chip>
                   ))
                 )}
               </span>
@@ -153,9 +155,9 @@ function AccountSection() {
             </span>
             <span className="flex flex-wrap gap-1.5">
               {extra.map((k) => (
-                <ChipTag key={k} title={k}>
+                <Chip key={k} title={k}>
                   {PERMISSION_LABELS[k as Permission] ?? k}
-                </ChipTag>
+                </Chip>
               ))}
               <span className="self-center text-[11px] text-muted">nur auf diesem Kanal</span>
             </span>
@@ -205,7 +207,7 @@ function AboutCard() {
         />
         <div className="flex gap-2">
           <Button onClick={() => void checkNow(true)} disabled={checking || busy}>
-            {checking ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
+            {checking ? <Spinner /> : <RefreshCw />}
             Nach Updates suchen
           </Button>
           {status.kind === 'available' && (
@@ -341,7 +343,7 @@ function TemplateManager({ kind, create }: { kind: Template['kind']; create: boo
       <div className="flex justify-end gap-2">
         <Button onClick={() => void setEditing(null)}>Abbrechen</Button>
         <Button type="submit" variant="primary" disabled={!e.name.trim() || !e.body.trim() || saveTpl.isPending}>
-          {saveTpl.isPending && <LoaderCircle className="animate-spin" />}
+          {saveTpl.isPending && <Spinner />}
           Speichern
         </Button>
       </div>

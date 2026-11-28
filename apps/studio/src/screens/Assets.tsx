@@ -1,3 +1,6 @@
+import { ToggleChip } from '@fanout/ui/components/chip';
+import { Notice } from '@fanout/ui/components/notice';
+import { ErrorState, LoadingState, Spinner } from '@fanout/ui/components/state';
 import { Badge } from '@fanout/ui/components/badge';
 import { Button } from '@fanout/ui/components/button';
 import { Dialog } from '@fanout/ui/components/dialog';
@@ -22,7 +25,6 @@ import {
   Image as ImageIcon,
   LayoutGrid,
   List,
-  LoaderCircle,
   Music,
   Pencil,
   Trash2,
@@ -33,7 +35,7 @@ import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { ActionMenu } from '@fanout/ui/components/action-menu';
 import { Dock, Main, Sidebar } from '../components/Shell';
 import { TagInput } from '../components/TagInput';
-import { Chip, ErrorState, KeyValue, LoadingState, NavRow, Note, PanelHeader, Refreshing, SearchField, Spinner } from '../components/ui';
+import { KeyValue, NavRow, PanelHeader, Refreshing, SearchField } from '../components/ui';
 import { ASSET_KIND_LABEL, VIDEO_EXTENSIONS } from '../lib/constants';
 import { useConfirm } from '@fanout/ui/components/confirm';
 import { useFileDrop } from '../lib/fileDrop';
@@ -146,7 +148,7 @@ function Preview({ asset, large = false }: { asset: Asset; large?: boolean }) {
         ) : image.isError ? (
           <ImageIcon aria-hidden="true" className="size-5" />
         ) : (
-          <Spinner label="Vorschau lädt" />
+          <Spinner label="Vorschau wird geladen" className="text-muted" />
         )
       ) : asset.kind === 'audio' ? (
         <Music aria-hidden="true" className="size-6 text-primary" />
@@ -362,9 +364,9 @@ export function Assets() {
           <SearchField value={query} onChange={setQuery} placeholder="Name oder Tag…" label="Assets suchen" />
           <div className="flex flex-wrap gap-[5px]" role="group" aria-label="Art filtern">
             {KINDS.map((k) => (
-              <Chip key={k.value} active={kind === k.value} onClick={() => setKind(k.value)}>
+              <ToggleChip key={k.value} pressed={kind === k.value} onClick={() => setKind(k.value)}>
                 {k.label}
-              </Chip>
+              </ToggleChip>
             ))}
           </div>
         </div>
@@ -577,7 +579,7 @@ export function Assets() {
           <>
             <Button onClick={() => setFolderDialog(null)}>Abbrechen</Button>
             <Button variant="primary" disabled={!folderDialog?.name.trim() || saveFolder.isPending} onClick={() => folderDialog && saveFolder.mutate(folderDialog)}>
-              {saveFolder.isPending && <LoaderCircle className="animate-spin" />}
+              {saveFolder.isPending && <Spinner />}
               {folderDialog?.mode === 'rename' ? 'Umbenennen' : 'Anlegen'}
             </Button>
           </>
@@ -683,7 +685,7 @@ function AssetDetails({ asset, folders, onClose, onChanged }: { asset: Asset; fo
         ) : asset.kind === 'audio' ? (
           <div className="flex flex-col gap-2.5 rounded-md border border-line p-3.5" style={{ background: TINT.audio }}>
             <Music aria-hidden="true" className="size-6 text-primary" />
-            {blob.data ? <audio controls src={blob.data} className="w-full" aria-label={`${asset.name} abspielen`} /> : blob.isError ? <span className="text-xs text-danger">Konnte nicht geladen werden.</span> : <Spinner />}
+            {blob.data ? <audio controls src={blob.data} className="w-full" aria-label={`${asset.name} abspielen`} /> : blob.isError ? <span className="text-xs text-danger">Konnte nicht geladen werden.</span> : <Spinner label="Wird geladen…" className="text-muted" />}
           </div>
         ) : asset.kind === 'video' ? (
           videoSrc ? (
@@ -691,7 +693,7 @@ function AssetDetails({ asset, folders, onClose, onChanged }: { asset: Asset; fo
           ) : (
             <div className="grid h-[150px] place-items-center rounded-md" style={{ background: TINT.video }}>
               <Button onClick={() => void loadVideo()} disabled={videoState === 'loading'}>
-                {videoState === 'loading' ? <LoaderCircle className="animate-spin" /> : <Film />}
+                {videoState === 'loading' ? <Spinner /> : <Film />}
                 Vorschau laden ({formatBytes(asset.size)})
               </Button>
             </div>
@@ -775,12 +777,12 @@ function AssetDetails({ asset, folders, onClose, onChanged }: { asset: Asset; fo
         </div>
 
         {asset.kind === 'audio' && (
-          <Note>Musik wird vor dem Upload ins Video geschnitten. Sounds aus der TikTok- oder Instagram-Bibliothek lassen sich beim Veröffentlichen nicht anhängen.</Note>
+          <Notice>Musik wird vor dem Upload ins Video geschnitten. Sounds aus der TikTok- oder Instagram-Bibliothek lassen sich beim Veröffentlichen nicht anhängen.</Notice>
         )}
 
         <div className="flex items-center gap-2">
           <Button onClick={() => void download()} disabled={downloading}>
-            {downloading ? <LoaderCircle className="animate-spin" /> : <Download />}
+            {downloading ? <Spinner /> : <Download />}
             Herunterladen
           </Button>
           {update.isPending && <Badge tone="muted">speichert…</Badge>}

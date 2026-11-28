@@ -1,3 +1,4 @@
+import { ErrorState, Spinner } from '@fanout/ui/components/state';
 import { Button } from '@fanout/ui/components/button';
 import { Checkbox } from '@fanout/ui/components/checkbox';
 import { DatePicker, MonthGrid, parseIsoDate, TimePicker } from '@fanout/ui/components/date-time';
@@ -6,12 +7,12 @@ import { Label } from '@fanout/ui/components/input';
 import { PLATFORM_LABEL, SectionLabel } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarClock, ChevronLeft, ChevronRight, Ellipsis, ExternalLink, LoaderCircle } from 'lucide-react';
+import { CalendarClock, ChevronLeft, ChevronRight, Ellipsis, ExternalLink } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ActionMenu, type MenuAction } from '@fanout/ui/components/action-menu';
 import { PostThumb } from '../components/PostThumb';
 import { Main, Sidebar } from '../components/Shell';
-import { ChannelLabel, ErrorState, PlatformIcon } from '../components/ui';
+import { ChannelLabel, PlatformIcon } from '../components/ui';
 import { useConfirm } from '@fanout/ui/components/confirm';
 import { PLATFORM_ABBR, POST_STATUS } from '../lib/constants';
 import { formatTime, formatWhen, isoDate, sameDay, toLocalInputs, toRfc3339 } from '../lib/format';
@@ -543,7 +544,7 @@ export function Calendar() {
             {!weekReady && (
               <div className="absolute inset-0 top-[37px] z-20 grid place-items-center bg-[color-mix(in_srgb,var(--surface)_60%,transparent)]">
                 <span role="status" className="flex items-center gap-2 rounded-md bg-surface px-3 py-2 text-xs text-muted shadow-overlay">
-                  <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+                  <Spinner />
                   Woche wird geladen…
                 </span>
               </div>
@@ -581,7 +582,7 @@ export function Calendar() {
                 void move(moveDialog.post, dialogAt).then((ok) => ok && setMoveDialog(null));
               }}
             >
-              {pending && <LoaderCircle className="animate-spin" />}
+              {pending && <Spinner />}
               {moveDialog && effectiveTime(moveDialog.post) ? 'Verschieben' : 'Einplanen'}
             </Button>
           </>

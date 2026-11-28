@@ -1,3 +1,4 @@
+import { ToggleChip } from '@fanout/ui/components/chip';
 import { Button } from '@fanout/ui/components/button';
 import { Card, CardBody, CardHeader } from '@fanout/ui/components/card';
 import { Dialog } from '@fanout/ui/components/dialog';
@@ -8,7 +9,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { ChevronDown, FileText, Plus } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { ActionMenu } from '@fanout/ui/components/action-menu';
-import { Chip, FieldHead, PlatformIcon, SwitchField } from '../../components/ui';
+import { FieldHead, PlatformIcon, SwitchField } from '../../components/ui';
 import { INSTAGRAM_MAX_HASHTAGS, TEXT_LIMIT, TITLE_LIMIT } from '../../lib/constants';
 import { formatInt } from '../../lib/format';
 import { hub, PLATFORMS, type Platform } from '../../lib/hub';
@@ -199,22 +200,22 @@ export function TextSection({
               {hashtagSets.map((set) => {
                 const on = setHasAll(draft.description, set.body);
                 return (
-                  <Chip
+                  <ToggleChip
                     key={set.id}
-                    active={on}
+                    pressed={on}
                     disabled={readOnly}
                     title={set.body}
                     onClick={() => update((d) => ({ ...d, description: on ? removeSet(d.description, set.body) : addSet(d.description, set.body) }))}
                   >
                     {set.name}
-                  </Chip>
+                  </ToggleChip>
                 );
               })}
               {canWriteTemplates && !readOnly && (
-                <Chip onClick={() => setNewSet({ name: '', body: hashtagsOf(draft.description).join(' ') })}>
+                <Button size="sm" className="rounded-full font-normal" onClick={() => setNewSet({ name: '', body: hashtagsOf(draft.description).join(' ') })}>
                   <Plus aria-hidden="true" />
                   Set anlegen
-                </Chip>
+                </Button>
               )}
             </div>
           </div>

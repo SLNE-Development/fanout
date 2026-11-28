@@ -1,12 +1,13 @@
+import { Spinner } from '@fanout/ui/components/state';
 import { Button } from '@fanout/ui/components/button';
 import { Card, CardBody, CardHeader } from '@fanout/ui/components/card';
 import { Slider } from '@fanout/ui/components/slider';
 import { cn } from '@fanout/ui/cn';
 import { useQuery } from '@tanstack/react-query';
 import { open } from '@tauri-apps/plugin-dialog';
-import { Film, ImagePlus, LoaderCircle, Play, X } from 'lucide-react';
+import { Film, ImagePlus, Play, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { FieldHead, Spinner } from '../../components/ui';
+import { FieldHead } from '../../components/ui';
 import { COVER_EXTENSIONS, COVER_MAX_BYTES, VIDEO_FORMATS_LABEL } from '../../lib/constants';
 import { aspectLabel, formatBytes, formatDuration, formatTimecode } from '../../lib/format';
 import { errorMessage, files, hub, type Cover, type Media } from '../../lib/hub';
@@ -172,7 +173,7 @@ export function VideoSection({
         actions={
           !readOnly && (
             <Button variant="link" onClick={() => void replace()} disabled={replacing}>
-              {replacing && <LoaderCircle className="animate-spin" />}
+              {replacing && <Spinner />}
               {media ? 'Video ersetzen' : 'Video auswählen'}
             </Button>
           )
@@ -196,7 +197,7 @@ export function VideoSection({
               {playback.src ? (
                 <video src={playback.src} controls preload="metadata" crossOrigin="anonymous" className="size-full bg-black object-contain" aria-label="Videovorschau" />
               ) : playback.loading ? (
-                <Spinner label="Video wird geladen" />
+                <Spinner label="Video wird geladen" className="text-muted" />
               ) : (
                 <button
                   type="button"
@@ -267,7 +268,7 @@ export function VideoSection({
                   )}
                   {!readOnly && (
                     <Button className="h-[92px] w-[88px] flex-col justify-center text-center whitespace-normal" onClick={() => void pickCoverImage()} disabled={uploadingCover}>
-                      {uploadingCover ? <LoaderCircle className="animate-spin" /> : <ImagePlus />}
+                      {uploadingCover ? <Spinner /> : <ImagePlus />}
                       <span className="text-[11px]">Eigenes Bild</span>
                     </Button>
                   )}

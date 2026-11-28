@@ -1,10 +1,11 @@
+import { Spinner } from '@fanout/ui/components/state';
 import { WindowControls } from '../components/WindowControls';
 import { Button } from '@fanout/ui/components/button';
 import { Checkbox } from '@fanout/ui/components/checkbox';
 import { Input, Label } from '@fanout/ui/components/input';
 import { BrandMark } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
-import { CircleCheck, CircleX, LoaderCircle, Moon, Sun, X } from 'lucide-react';
+import { CircleCheck, CircleX, Moon, Sun, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { errorMessage, session, type Me } from '../lib/hub';
 import { useTheme } from '../lib/theme';
@@ -200,7 +201,7 @@ export function Login({ onLoggedIn }: { onLoggedIn: (hubUrl: string, me: Me) => 
               <p id={`${ids.hub}-status`} className="flex min-h-4 items-center gap-1.5 text-xs" aria-live="polite">
                 {probe.state === 'checking' && (
                   <>
-                    <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin text-muted" />
+                    <Spinner className="size-3.5 text-muted" />
                     <span className="text-muted">Prüfe Adresse…</span>
                   </>
                 )}
@@ -244,7 +245,7 @@ export function Login({ onLoggedIn }: { onLoggedIn: (hubUrl: string, me: Me) => 
               </p>
             )}
             <Button type="submit" variant="primary" size="lg" disabled={busy}>
-              {busy && <LoaderCircle className="animate-spin" />}
+              {busy && <Spinner />}
               {busy ? 'Melde an…' : 'Anmelden'}
             </Button>
           </form>

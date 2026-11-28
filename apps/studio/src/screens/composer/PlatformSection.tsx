@@ -1,3 +1,5 @@
+import { Spinner } from '@fanout/ui/components/state';
+import { Notice } from '@fanout/ui/components/notice';
 import { Button } from '@fanout/ui/components/button';
 import { Card, CardHeader } from '@fanout/ui/components/card';
 import { Input, Textarea } from '@fanout/ui/components/input';
@@ -7,11 +9,11 @@ import { Select, type SelectOption } from '@fanout/ui/components/select';
 import { cn } from '@fanout/ui/cn';
 import { useQuery } from '@tanstack/react-query';
 import { open } from '@tauri-apps/plugin-dialog';
-import { Captions, ChevronDown, Ellipsis, LoaderCircle, MapPin, Plus, RotateCcw, X } from 'lucide-react';
+import { Captions, ChevronDown, Ellipsis, MapPin, Plus, RotateCcw, X } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { ActionMenu } from '@fanout/ui/components/action-menu';
 import { TagInput } from '../../components/TagInput';
-import { ChannelLabel, FieldHead, Note, SwitchField } from '../../components/ui';
+import { ChannelLabel, FieldHead, SwitchField } from '../../components/ui';
 import {
   CAPTION_EXTENSIONS,
   CAPTION_MAX_BYTES,
@@ -363,7 +365,7 @@ function CaptionsField({ options, set, readOnly }: { options: YouTubeOptions; se
       {!readOnly && (
         <div>
           <Button variant="ghost" onClick={() => void add()} disabled={busy}>
-            {busy ? <LoaderCircle className="animate-spin" /> : <Plus />}
+            {busy ? <Spinner /> : <Plus />}
             {options.captions.length === 0 ? 'Untertitel hinzufügen (.vtt, .srt)' : 'Sprache hinzufügen'}
           </Button>
         </div>
@@ -389,20 +391,20 @@ function TikTokForm(props: FormProps<TikTokOptions> & { info?: { data?: TikTokCr
 
   return (
     <>
-      {info?.loading && <Note>Kontoeinstellungen werden live von TikTok geladen…</Note>}
+      {info?.loading && <Notice>Kontoeinstellungen werden live von TikTok geladen…</Notice>}
       {info && !info.loading && !!info.error && (
-        <Note tone="danger">
+        <Notice tone="danger">
           <b>TikTok-Konto nicht abrufbar.</b> {errorMessage(info.error)}{' '}
           <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-primary underline" onClick={info.refetch}>
             Erneut laden
           </button>
-        </Note>
+        </Notice>
       )}
       {data && (
-        <Note>
+        <Notice>
           Konto <b>@{data.creator_username}</b> · Videos bis <b>{formatDuration(data.max_video_post_duration_sec * 1000)}</b>
           {(data.comment_disabled || data.duet_disabled || data.stitch_disabled) && ' · einige Interaktionen sind im Konto deaktiviert'}
-        </Note>
+        </Notice>
       )}
       <Grid>
         <SelectField

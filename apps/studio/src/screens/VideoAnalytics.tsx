@@ -1,3 +1,5 @@
+import { Notice } from '@fanout/ui/components/notice';
+import { ErrorState, LoadingState } from '@fanout/ui/components/state';
 import { Badge } from '@fanout/ui/components/badge';
 import { Button } from '@fanout/ui/components/button';
 import { Card, CardBody, CardHeader } from '@fanout/ui/components/card';
@@ -10,7 +12,7 @@ import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, X
 import { axisTick, PLATFORM_COLOR, tickCompact, tooltipLabelStyle, tooltipStyle, valueInt } from '../components/charts';
 import { PostThumb } from '../components/PostThumb';
 import { Main } from '../components/Shell';
-import { ErrorState, KpiCard, LoadingState, Note, PlatformLabel, StatusBadge } from '../components/ui';
+import { KpiCard, PlatformLabel, StatusBadge } from '../components/ui';
 import { PLATFORM_ABBR, YOUTUBE_TRAFFIC_SOURCES } from '../lib/constants';
 import { aspectLabel, formatCompact, formatDateTime, formatDuration, formatInt, formatPercent, plural } from '../lib/format';
 import { errorMessage, hub, PLATFORMS, type Metrics, type Platform, type PostAnalytics } from '../lib/hub';
@@ -254,7 +256,7 @@ export function VideoAnalytics({ postId }: { postId: string }) {
                 <CardHeader title={<PlatformLabel platform="youtube" />} actions={youtube.isError ? <Badge tone="warning">Details nicht abrufbar</Badge> : undefined} />
                 <CardBody className="flex flex-col gap-3.5">
                   {youtube.isPending && hasYouTube && <p className="text-xs text-muted">Daten werden live von YouTube geladen…</p>}
-                  {youtube.isError && <Note tone="warning">{errorMessage(youtube.error)}</Note>}
+                  {youtube.isError && <Notice tone="warning">{errorMessage(youtube.error)}</Notice>}
                   {retention.length > 1 && (
                     <div className="flex flex-col gap-1.5">
                       <span className="text-[12.5px] font-semibold">Zuschauerbindung</span>
@@ -327,9 +329,9 @@ export function VideoAnalytics({ postId }: { postId: string }) {
                     <Stat label="Kommentare" value={formatInt(tt.comments)} />
                     <Stat label="Geteilt" value={formatInt(tt.shares)} />
                   </div>
-                  <Note>
+                  <Notice>
                     TikTok meldet nur Gesamtzahlen. Den Verlauf oben berechnet der Hub aus seinen regelmäßigen Abrufen; Wiedergabedauer und Herkunft der Aufrufe gibt TikTok nicht heraus.
-                  </Note>
+                  </Notice>
                 </CardBody>
               </Card>
             )}

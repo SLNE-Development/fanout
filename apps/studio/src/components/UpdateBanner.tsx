@@ -1,5 +1,6 @@
+import { Spinner } from '@fanout/ui/components/state';
 import { Button } from '@fanout/ui/components/button';
-import { CircleAlert, Download, LoaderCircle, X } from 'lucide-react';
+import { CircleAlert, Download, X } from 'lucide-react';
 import { formatBytes } from '../lib/format';
 import { useUpdater } from '../lib/updater';
 
@@ -22,7 +23,7 @@ export function UpdateBanner() {
         {status.kind === 'error' ? (
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-danger" />
         ) : busy ? (
-          <LoaderCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0 animate-spin text-primary" />
+          <Spinner className="mt-0.5 text-primary" />
         ) : (
           <Download aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
         )}

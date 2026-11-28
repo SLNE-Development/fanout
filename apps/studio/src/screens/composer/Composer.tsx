@@ -1,3 +1,5 @@
+import { Notice } from '@fanout/ui/components/notice';
+import { ErrorState, LoadingState, Spinner } from '@fanout/ui/components/state';
 import { Button } from '@fanout/ui/components/button';
 import { Dialog } from '@fanout/ui/components/dialog';
 import { Field, Textarea } from '@fanout/ui/components/input';
@@ -5,12 +7,12 @@ import { Field, Textarea } from '@fanout/ui/components/input';
 import { cn } from '@fanout/ui/cn';
 import { useNavigationGuard } from '@fanout/ui/navigation-guard';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { ArrowLeft, CalendarX2, Check, Copy, Ellipsis, LoaderCircle, PanelRight, Save, Send, ThumbsDown, Trash2, Upload, X } from 'lucide-react';
+import { ArrowLeft, CalendarX2, Check, Copy, Ellipsis, PanelRight, Save, Send, ThumbsDown, Trash2, Upload, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActionMenu, type MenuAction } from '@fanout/ui/components/action-menu';
 import { PostThumb } from '../../components/PostThumb';
 import { Main } from '../../components/Shell';
-import { ChannelLabel, ErrorState, LoadingState, Note, PlatformIcon, StatusBadge } from '../../components/ui';
+import { ChannelLabel, PlatformIcon, StatusBadge } from '../../components/ui';
 import { useConfirm } from '@fanout/ui/components/confirm';
 import { aspectLabel, formatDuration, formatWhen, plural } from '../../lib/format';
 import { hub, type Channel, type Post, type TikTokCreatorInfo } from '../../lib/hub';
@@ -351,7 +353,7 @@ function Editor({ post }: { post: Post }) {
     ...(canDelete ? [{ label: 'Löschen', icon: <Trash2 />, onSelect: () => void remove(), danger: true }] : []),
   ];
 
-  const spin = (kind: Busy, icon: ReactNode) => (busy === kind ? <LoaderCircle className="animate-spin" /> : icon);
+  const spin = (kind: Busy, icon: ReactNode) => (busy === kind ? <Spinner /> : icon);
 
   return (
     <>
@@ -441,15 +443,15 @@ function Editor({ post }: { post: Post }) {
         </div>
 
         {post.status === 'approved' && canEdit && dirty && (
-          <Note tone="warning">
+          <Notice tone="warning">
             <b>Freigegebener Post.</b> Speichern setzt ihn auf „Entwurf“ zurück – danach ist eine neue Freigabe nötig.
-          </Note>
+          </Notice>
         )}
-        {!canEdit && editableStatus && <Note>Du kannst diesen Post ansehen, aber nicht bearbeiten.</Note>}
+        {!canEdit && editableStatus && <Notice>Du kannst diesen Post ansehen, aber nicht bearbeiten.</Notice>}
         {post.status === 'scheduled' && (
-          <Note>
+          <Notice>
             <b>Geplant.</b> Zum Bearbeiten zuerst „Planung aufheben“. YouTube-Ziele, die schon hochgeladen sind, bleiben dabei erhalten.
-          </Note>
+          </Notice>
         )}
 
         <div className="flex items-start gap-6">
