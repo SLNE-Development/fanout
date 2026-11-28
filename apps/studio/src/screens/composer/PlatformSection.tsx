@@ -1,7 +1,9 @@
 import { Button } from '@fanout/ui/components/button';
 import { Card, CardHeader } from '@fanout/ui/components/card';
-import { Input, NativeSelect, Textarea } from '@fanout/ui/components/input';
-import { PlatformDot, Segmented } from '@fanout/ui/components/misc';
+import { Input, Textarea } from '@fanout/ui/components/input';
+import { Segmented } from '@fanout/ui/components/misc';
+import { RadioGroup } from '@fanout/ui/components/radio-group';
+import { Select, type SelectOption } from '@fanout/ui/components/select';
 import { cn } from '@fanout/ui/cn';
 import { useQuery } from '@tanstack/react-query';
 import { open } from '@tauri-apps/plugin-dialog';
@@ -9,9 +11,8 @@ import { Captions, ChevronDown, Ellipsis, LoaderCircle, MapPin, Plus, RotateCcw,
 import { useId, useState, type ReactNode } from 'react';
 import { ActionMenu } from '../../components/ActionMenu';
 import { TagInput } from '../../components/TagInput';
-import { FieldHead, Note, SwitchField } from '../../components/ui';
+import { ChannelLabel, FieldHead, Note, SwitchField } from '../../components/ui';
 import {
-  API_KEYS,
   CAPTION_EXTENSIONS,
   CAPTION_MAX_BYTES,
   INSTAGRAM_MAX_COLLABORATORS,
@@ -23,7 +24,7 @@ import {
   YOUTUBE_TAGS_LIMIT,
   defaultOptions,
 } from '../../lib/constants';
-import { formatDuration } from '../../lib/format';
+import { formatDuration, formatTimecode } from '../../lib/format';
 import { errorMessage, files, hub, type Cover, type InstagramOptions, type Media, type TikTokCreatorInfo, type TikTokOptions, type YouTubeOptions } from '../../lib/hub';
 import { fileName } from '../../lib/media';
 import { keys } from '../../lib/query';
@@ -70,7 +71,7 @@ export function PlatformSection({
 
   return (
     <Card id="sec-platforms" aria-labelledby="sec-platforms-title">
-      <CardHeader title={<span id="sec-platforms-title">Plattform-Einstellungen</span>} meta="nur was die jeweilige API kann" />
+      <CardHeader title={<span id="sec-platforms-title">Plattform-Einstellungen</span>} meta="Optionen je Kanal" />
       {targets.length === 0 && <p className="border-t border-line px-3.5 py-4 text-xs text-muted">Wähle oben mindestens einen Kanal.</p>}
       {targets.map((t) => {
         const open = !collapsed.has(t.channel.id);
@@ -94,10 +95,8 @@ export function PlatformSection({
                 className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2.5 border-0 bg-transparent p-0 text-left text-text"
               >
                 <ChevronDown aria-hidden="true" className={cn('size-4 shrink-0 transition-transform', !open && '-rotate-90')} />
-                <PlatformDot platform={t.channel.platform} className="text-[13px] font-semibold" />
-                <span className="truncate text-muted">{t.channel.display_name}</span>
+                <ChannelLabel channel={t.channel} bold className="text-[13px]" />
               </button>
-              <span className="font-mono text-[11px] text-muted">{API_KEYS[t.channel.platform]}</span>
               {!readOnly && (
                 <ActionMenu
                   label={`Optionen für ${t.channel.display_name}`}
@@ -135,30 +134,32 @@ function Grid({ cols = 2, className, children }: { cols?: 2 | 3; className?: str
   return <div className={cn('grid gap-x-4 gap-y-3.5', cols === 2 ? 'grid-cols-2' : 'grid-cols-3', className)}>{children}</div>;
 }
 
-function SelectField({
+function SelectField<T extends string>({
   label,
   hint,
   value,
   onChange,
+  options,
+  readOnly,
   disabled,
-  children,
+  placeholder,
   help,
 }: {
   label: string;
   hint?: string;
-  value: string;
-  onChange: (v: string) => void;
+  value: T;
+  onChange: (v: T) => void;
+  options: SelectOption<T>[];
+  readOnly?: boolean;
   disabled?: boolean;
-  children: ReactNode;
+  placeholder?: string;
   help?: ReactNode;
 }) {
   const id = useId();
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <FieldHead label={label} htmlFor={id} hint={hint} />
-      <NativeSelect id={id} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-        {children}
-      </NativeSelect>
+      <Select id={id} value={value === '' && placeholder ? null : value} readOnly={readOnly} disabled={disabled} placeholder={placeholder} onChange={onChange} options={options} />
       {help && <span className="text-xs text-muted">{help}</span>}
     </div>
   );
@@ -184,7 +185,7 @@ function TextOverride({ draft, target, options, set, readOnly }: FormProps<{ des
 
 function YouTubeForm(props: FormProps<YouTubeOptions>) {
   const { target, options, set, readOnly, draft } = props;
-  const ids = { title: useId(), tags: useId() };
+  const ids = { title: useId(), tags: useId(), kids: useId() };
   const playlists = useQuery({
     queryKey: keys.playlists(target.channel.id),
     queryFn: () => hub.youtubePlaylists(target.channel.id),
@@ -195,27 +196,37 @@ function YouTubeForm(props: FormProps<YouTubeOptions>) {
   return (
     <>
       <Grid>
-        <SelectField label="Sichtbarkeit nach Freischaltung" hint="status.privacyStatus" value={options.privacy} disabled={readOnly} onChange={(v) => set({ privacy: v as YouTubeOptions['privacy'] })}>
-          {YOUTUBE_PRIVACY.map((p) => (
-            <option key={p.value} value={p.value}>
-              {p.label}
-            </option>
-          ))}
-        </SelectField>
-        <SelectField label="Kategorie" hint="snippet.categoryId" value={options.category_id} disabled={readOnly} onChange={(v) => set({ category_id: v })}>
-          {!YOUTUBE_CATEGORIES.some((c) => c.id === options.category_id) && <option value={options.category_id}>Kategorie {options.category_id}</option>}
-          {YOUTUBE_CATEGORIES.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.label}
-            </option>
-          ))}
-        </SelectField>
+        <SelectField
+          label="Sichtbarkeit nach Freischaltung"
+          hint="status.privacyStatus"
+          value={options.privacy}
+          readOnly={readOnly}
+          onChange={(v) => set({ privacy: v })}
+          options={YOUTUBE_PRIVACY}
+        />
+        <SelectField
+          label="Kategorie"
+          hint="snippet.categoryId"
+          value={options.category_id}
+          readOnly={readOnly}
+          onChange={(v) => set({ category_id: v })}
+          options={[
+            ...(YOUTUBE_CATEGORIES.some((c) => c.id === options.category_id) ? [] : [{ value: options.category_id, label: `Kategorie ${options.category_id}` }]),
+            ...YOUTUBE_CATEGORIES.map((c) => ({ value: c.id, label: c.label })),
+          ]}
+        />
         <SelectField
           label="Playlist"
           hint="playlistItems"
           value={options.playlist_id ?? ''}
-          disabled={readOnly || playlists.isPending}
+          readOnly={readOnly}
+          disabled={playlists.isPending}
           onChange={(v) => set({ playlist_id: v || null })}
+          options={[
+            { value: '', label: 'Keine Playlist' },
+            ...(options.playlist_id && !playlists.data?.some((p) => p.id === options.playlist_id) ? [{ value: options.playlist_id, label: 'Playlist nicht gefunden' }] : []),
+            ...(playlists.data ?? []).map((p) => ({ value: p.id, label: p.title })),
+          ]}
           help={
             playlists.isPending ? (
               'Playlists werden von YouTube geladen…'
@@ -228,23 +239,15 @@ function YouTubeForm(props: FormProps<YouTubeOptions>) {
               </span>
             ) : undefined
           }
-        >
-          <option value="">Keine Playlist</option>
-          {options.playlist_id && !playlists.data?.some((p) => p.id === options.playlist_id) && <option value={options.playlist_id}>Playlist {options.playlist_id}</option>}
-          {playlists.data?.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.title}
-            </option>
-          ))}
-        </SelectField>
-        <SelectField label="Videosprache" hint="snippet.defaultLanguage" value={options.language ?? ''} disabled={readOnly} onChange={(v) => set({ language: v || null })}>
-          <option value="">Keine Angabe</option>
-          {LANGUAGES.map((l) => (
-            <option key={l.code} value={l.code}>
-              {l.label}
-            </option>
-          ))}
-        </SelectField>
+        />
+        <SelectField
+          label="Videosprache"
+          hint="snippet.defaultLanguage"
+          value={options.language ?? ''}
+          readOnly={readOnly}
+          onChange={(v) => set({ language: v || null })}
+          options={[{ value: '', label: 'Keine Angabe' }, ...LANGUAGES.map((l) => ({ value: l.code, label: l.label }))]}
+        />
       </Grid>
       {draft.perPlatformText && (
         <div className="flex flex-col gap-1.5">
@@ -263,30 +266,21 @@ function YouTubeForm(props: FormProps<YouTubeOptions>) {
         <FieldHead label="Tags" htmlFor={ids.tags} hint="snippet.tags" counter={`${tagsLength} / ${YOUTUBE_TAGS_LIMIT}`} over={tagsLength > YOUTUBE_TAGS_LIMIT} />
         <TagInput id={ids.tags} value={options.tags} onChange={(tags) => set({ tags })} disabled={readOnly} placeholder="Tag hinzufügen…" invalid={tagsLength > YOUTUBE_TAGS_LIMIT} />
       </div>
-      <fieldset className="m-0 flex flex-col gap-1.5 border-0 p-0">
-        <legend className="mb-1.5 flex items-baseline gap-2 p-0">
-          <span className="text-[12.5px] font-semibold">Zielgruppe</span>
-          <span className="font-mono text-[11px] text-muted">status.selfDeclaredMadeForKids</span>
-        </legend>
-        <div className="flex gap-5 text-xs">
-          {[
-            { value: true, label: 'Ja, speziell für Kinder' },
-            { value: false, label: 'Nein, nicht speziell für Kinder' },
-          ].map((o) => (
-            <label key={String(o.value)} className="flex cursor-pointer items-center gap-2">
-              <input
-                type="radio"
-                name={`kids-${target.channel.id}`}
-                checked={options.made_for_kids === o.value}
-                disabled={readOnly}
-                onChange={() => set({ made_for_kids: o.value })}
-                className="size-4 accent-[var(--accent)]"
-              />
-              {o.label}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <div className="flex flex-col gap-1.5">
+        <span id={ids.kids} className="text-[12.5px] font-semibold" title="status.selfDeclaredMadeForKids">
+          Zielgruppe
+        </span>
+        <RadioGroup
+          aria-labelledby={ids.kids}
+          value={options.made_for_kids ? 'yes' : 'no'}
+          readOnly={readOnly}
+          onChange={(v) => set({ made_for_kids: v === 'yes' })}
+          options={[
+            { value: 'yes', label: 'Ja, speziell für Kinder' },
+            { value: 'no', label: 'Nein, nicht speziell für Kinder' },
+          ]}
+        />
+      </div>
       <Grid className="gap-x-6 gap-y-2.5">
         <SwitchField label="Abonnenten benachrichtigen" hint="notifySubscribers" checked={options.notify_subscribers} disabled={readOnly} onChange={(v) => set({ notify_subscribers: v })} />
         <SwitchField label="Einbetten erlauben" hint="status.embeddable" checked={options.embeddable} disabled={readOnly} onChange={(v) => set({ embeddable: v })} />
@@ -347,14 +341,17 @@ function CaptionsField({ options, set, readOnly }: { options: YouTubeOptions; se
       {options.captions.map((c, i) => (
         <div key={c.media_id} className="flex items-center gap-2">
           <Captions aria-hidden="true" className="size-4 shrink-0 text-muted" />
-          <NativeSelect aria-label="Sprache der Untertitel" className="w-40" value={c.language} disabled={readOnly} onChange={(e) => change(i, { language: e.target.value })}>
-            {!LANGUAGES.some((l) => l.code === c.language) && <option value={c.language}>{c.language}</option>}
-            {LANGUAGES.map((l) => (
-              <option key={l.code} value={l.code}>
-                {l.label}
-              </option>
-            ))}
-          </NativeSelect>
+          <Select
+            aria-label="Sprache der Untertitel"
+            className="w-40"
+            value={c.language}
+            readOnly={readOnly}
+            onChange={(language) => change(i, { language })}
+            options={[
+              ...(LANGUAGES.some((l) => l.code === c.language) ? [] : [{ value: c.language, label: c.language }]),
+              ...LANGUAGES.map((l) => ({ value: l.code, label: l.label })),
+            ]}
+          />
           <Input aria-label="Name der Untertitelspur" className="max-w-60" value={c.name} readOnly={readOnly} onChange={(e) => change(i, { name: e.target.value })} />
           {!readOnly && (
             <Button variant="ghost" size="icon" aria-label={`Untertitel ${c.name} entfernen`} onClick={() => set({ captions: options.captions.filter((_, j) => j !== i) })}>
@@ -381,15 +378,14 @@ function CaptionsField({ options, set, readOnly }: { options: YouTubeOptions; se
 // ---------------------------------------------------------------------------------------------------------
 
 function coverTimestamp(cover: Cover): string {
-  if (cover?.kind === 'frame') return `${cover.time_ms} ms · aus Cover`;
-  if (cover?.kind === 'image') return 'eigenes Bild – TikTok nutzt den ersten Frame';
-  return 'Standard (erster Frame)';
+  if (cover?.kind === 'frame') return `Frame bei ${formatTimecode(cover.time_ms)} (aus dem Cover oben)`;
+  if (cover?.kind === 'image') return 'Erster Frame – TikTok übernimmt kein eigenes Bild';
+  return 'Erster Frame (Standard)';
 }
 
 function TikTokForm(props: FormProps<TikTokOptions> & { info?: { data?: TikTokCreatorInfo; error: unknown; loading: boolean; refetch: () => void } }) {
   const { options, set, readOnly, draft, info } = props;
   const data = info?.data;
-  const coverId = useId();
 
   return (
     <>
@@ -413,23 +409,23 @@ function TikTokForm(props: FormProps<TikTokOptions> & { info?: { data?: TikTokCr
           label="Wer darf es sehen?"
           hint="privacy_level"
           value={options.privacy_level}
-          disabled={readOnly || !data}
+          readOnly={readOnly}
+          disabled={!data}
+          placeholder="Bitte wählen…"
           onChange={(v) => set({ privacy_level: v })}
-          help="Optionen kommen live aus creator_info des Kontos."
-        >
-          <option value="">Bitte wählen…</option>
-          {options.privacy_level && !data?.privacy_level_options.includes(options.privacy_level) && (
-            <option value={options.privacy_level}>{TIKTOK_PRIVACY_LABELS[options.privacy_level] ?? options.privacy_level}</option>
-          )}
-          {data?.privacy_level_options.map((p) => (
-            <option key={p} value={p}>
-              {TIKTOK_PRIVACY_LABELS[p] ?? p}
-            </option>
-          ))}
-        </SelectField>
+          help="Die Auswahl kommt direkt aus dem TikTok-Konto."
+          options={[
+            ...(options.privacy_level && !data?.privacy_level_options.includes(options.privacy_level)
+              ? [{ value: options.privacy_level, label: TIKTOK_PRIVACY_LABELS[options.privacy_level] ?? options.privacy_level }]
+              : []),
+            ...(data?.privacy_level_options ?? []).map((p) => ({ value: p, label: TIKTOK_PRIVACY_LABELS[p] ?? p })),
+          ]}
+        />
         <div className="flex min-w-0 flex-col gap-1.5">
-          <FieldHead label="Cover-Zeitpunkt" htmlFor={coverId} hint="video_cover_timestamp_ms" />
-          <Input id={coverId} readOnly value={coverTimestamp(draft.cover)} className="font-mono text-muted" />
+          <span className="text-[12.5px] font-semibold" title="video_cover_timestamp_ms">
+            Cover
+          </span>
+          <span className="flex min-h-7.5 items-center text-[13px] text-muted">{coverTimestamp(draft.cover)}</span>
         </div>
       </Grid>
       <TextOverride {...(props as unknown as FormProps<{ description?: string }>)} />
@@ -518,7 +514,7 @@ function InstagramForm(props: FormProps<InstagramOptions>) {
           </div>
         </div>
         <div className="flex min-w-0 flex-col gap-1.5">
-          <FieldHead label="Collaborators" htmlFor={ids.collab} hint={`collaborators · max. ${INSTAGRAM_MAX_COLLABORATORS}`} />
+          <FieldHead label="Collaborators" htmlFor={ids.collab} hint="collaborators" note={`höchstens ${INSTAGRAM_MAX_COLLABORATORS}`} />
           <TagInput
             id={ids.collab}
             value={options.collaborators}
@@ -563,12 +559,13 @@ function InstagramForm(props: FormProps<InstagramOptions>) {
             label="Nach dem Test"
             hint="trial_params.graduation_strategy"
             value={options.trial_graduation}
-            disabled={readOnly}
-            onChange={(v) => set({ trial_graduation: v as InstagramOptions['trial_graduation'] })}
-          >
-            <option value="MANUAL">Manuell übernehmen</option>
-            <option value="SS_PERFORMANCE">Automatisch nach Performance</option>
-          </SelectField>
+            readOnly={readOnly}
+            onChange={(v) => set({ trial_graduation: v })}
+            options={[
+              { value: 'MANUAL', label: 'Manuell übernehmen' },
+              { value: 'SS_PERFORMANCE', label: 'Automatisch nach Performance' },
+            ]}
+          />
         </Grid>
       )}
       {story && <span className="text-xs text-muted">Stories haben keine Caption, keinen Ort und keine Collaborators.</span>}

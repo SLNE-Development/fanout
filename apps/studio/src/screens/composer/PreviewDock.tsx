@@ -1,12 +1,13 @@
 import { Badge } from '@fanout/ui/components/badge';
 import { Button } from '@fanout/ui/components/button';
-import { PlatformDot, Segmented } from '@fanout/ui/components/misc';
+import { Segmented } from '@fanout/ui/components/misc';
+import { TabPanel, Tabs } from '@fanout/ui/components/tabs';
 import { cn } from '@fanout/ui/cn';
 import { useQuery } from '@tanstack/react-query';
 import { Bookmark, CircleAlert, CircleCheck, Heart, MessageCircle, Music, Send, Share2, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Dock } from '../../components/Shell';
-import { Tabs } from '../../components/ui';
+import { PlatformLabel } from '../../components/ui';
 import { tintFor } from '../../lib/format';
 import { hub, PLATFORMS, type InstagramOptions, type Platform, type YouTubeOptions } from '../../lib/hub';
 import { cachedBlobUrl, captureFrames, getThumb, thumbKey } from '../../lib/media';
@@ -65,7 +66,7 @@ function Phone({ platform, target, draft, image }: { platform: Platform; target:
     <div
       aria-hidden="true"
       className="relative h-[426px] w-[240px] overflow-hidden rounded-[18px] border border-line-strong text-white"
-      style={{ background: tintFor(draft.media?.id ?? 'preview') }}
+      style={{ background: tintFor(draft.media?.id ?? 'preview', 'black') }}
     >
       {image && <img src={image} alt="" className={cn('absolute inset-0 size-full', landscape ? 'object-contain' : 'object-cover')} />}
       {landscape && !image && <div className="absolute inset-x-0 top-1/2 h-[135px] -translate-y-1/2 bg-black/30" />}
@@ -130,12 +131,17 @@ export function PreviewDock({ draft, checks, playbackSrc, onClose }: { draft: Dr
 
   return (
     <Dock label="Vorschau und Checks">
-      <div className="flex items-center justify-between border-b border-line px-3 pt-3 pb-2">
-        <Tabs
-          label="Dock"
-          value={tab}
-          onChange={setTab}
-          tabs={[
+      <Tabs
+        label="Dock"
+        value={tab}
+        onChange={setTab}
+        listClassName="border-b border-line px-3 pt-3 pb-2"
+        actions={
+          <Button variant="ghost" size="icon" aria-label="Dock schließen" onClick={onClose}>
+            <X />
+          </Button>
+        }
+        tabs={[
             { value: 'preview', label: 'Vorschau' },
             {
               value: 'checks',
@@ -151,25 +157,19 @@ export function PreviewDock({ draft, checks, playbackSrc, onClose }: { draft: Dr
               ),
             },
           ]}
-        />
-        <Button variant="ghost" size="icon" aria-label="Dock schließen" onClick={onClose}>
-          <X />
-        </Button>
-      </div>
-      {tab === 'preview' ? (
-        <div className="flex flex-col items-center gap-3.5 p-3.5">
+      >
+        <TabPanel value="preview" className="flex flex-col items-center gap-3.5 p-3.5">
           <Segmented
             name="preview-platform"
             label="Plattform der Vorschau"
             value={current}
             onChange={setPlatform}
-            options={platforms.map((p) => ({ value: p, label: <PlatformDot platform={p} /> }))}
+            options={platforms.map((p) => ({ value: p, label: <PlatformLabel platform={p} /> }))}
           />
           <Phone platform={current} target={targets.find((t) => t.channel.platform === current)} draft={draft} image={image} />
           <p className="text-center text-xs text-muted">{hint}</p>
-        </div>
-      ) : null}
-      <h2 className={cn('m-0 px-3 pt-3.5 pb-1.5 text-[11px] font-semibold tracking-wider text-muted uppercase', tab === 'preview' && 'border-t border-line')}>Checks</h2>
+        </TabPanel>
+        <TabPanel value="checks">
       <ul className="m-0 list-none p-0" aria-label="Checks">
         {sorted.map((c, i) => {
           const Icon = CHECK_ICON[c.level];
@@ -182,6 +182,8 @@ export function PreviewDock({ draft, checks, playbackSrc, onClose }: { draft: Dr
         })}
         {sorted.length === 0 && <li className="px-3.5 py-2.5 text-xs text-muted">Keine Checks.</li>}
       </ul>
+        </TabPanel>
+      </Tabs>
     </Dock>
   );
 }

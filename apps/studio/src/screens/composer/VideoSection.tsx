@@ -1,12 +1,13 @@
 import { Button } from '@fanout/ui/components/button';
 import { Card, CardBody, CardHeader } from '@fanout/ui/components/card';
+import { Slider } from '@fanout/ui/components/slider';
 import { cn } from '@fanout/ui/cn';
 import { useQuery } from '@tanstack/react-query';
 import { open } from '@tauri-apps/plugin-dialog';
 import { Film, ImagePlus, LoaderCircle, Play, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { FieldHead, Spinner } from '../../components/ui';
-import { COVER_EXTENSIONS, COVER_MAX_BYTES } from '../../lib/constants';
+import { COVER_EXTENSIONS, COVER_MAX_BYTES, VIDEO_FORMATS_LABEL } from '../../lib/constants';
 import { aspectLabel, formatBytes, formatDuration, formatTimecode } from '../../lib/format';
 import { errorMessage, files, hub, type Cover, type Media } from '../../lib/hub';
 import { cachedBlobUrl, captureFrames, fileName, localSrc, mediaPlaybackSrc, probeImage, putThumb, thumbKey } from '../../lib/media';
@@ -66,6 +67,13 @@ export function VideoSection({
 
   const duration = media?.duration_ms ?? null;
   const coverTime = cover?.kind === 'frame' ? cover.time_ms : null;
+
+  // The slider shows the chosen frame; a value being dragged only lives until it is committed or a
+  // thumbnail is picked, so it never sticks at an old position.
+  const pickFrame = (time: number) => {
+    setScrub(null);
+    onCoverChange({ kind: 'frame', time_ms: time });
+  };
 
   // Frame strip for the cover picker.
   useEffect(() => {
@@ -175,7 +183,7 @@ export function VideoSection({
           <div className="flex flex-1 flex-col items-center gap-2 py-8 text-center">
             <Film aria-hidden="true" className="size-8 text-muted" />
             <p className="font-semibold">Noch kein Video</p>
-            <p className="text-xs text-muted">Wähle ein MP4 oder MOV – es wird zum Hub hochgeladen.</p>
+            <p className="text-xs text-muted">Wähle ein Video ({VIDEO_FORMATS_LABEL}) – es wird zum Hub hochgeladen.</p>
             {!readOnly && (
               <Button variant="primary" className="mt-1" onClick={() => void replace()} disabled={replacing}>
                 {replacing ? 'Lädt hoch…' : 'Video auswählen'}
@@ -184,16 +192,16 @@ export function VideoSection({
           </div>
         ) : (
           <>
-            <div className="relative grid h-[234px] w-[132px] shrink-0 place-items-center overflow-hidden rounded-sm bg-[#24331f] text-white/75">
+            <div className="relative grid h-[234px] w-[132px] shrink-0 place-items-center overflow-hidden rounded-sm bg-surface-sunken text-muted">
               {playback.src ? (
                 <video src={playback.src} controls preload="metadata" crossOrigin="anonymous" className="size-full bg-black object-contain" aria-label="Videovorschau" />
               ) : playback.loading ? (
-                <Spinner label="Video wird geladen" className="text-white/75" />
+                <Spinner label="Video wird geladen" />
               ) : (
                 <button
                   type="button"
                   onClick={playback.request}
-                  className="flex cursor-pointer flex-col items-center gap-1.5 border-0 bg-transparent p-2 text-center text-[11px] text-white/80"
+                  className="flex cursor-pointer flex-col items-center gap-1.5 border-0 bg-transparent p-2 text-center text-[11px] text-muted hover:text-text"
                 >
                   <Play className="size-5" aria-hidden="true" />
                   {playback.error ? 'Erneut laden' : `Vorschau laden (${formatBytes(media.size)})`}
@@ -228,9 +236,9 @@ export function VideoSection({
                       disabled={readOnly}
                       aria-pressed={coverTime === f.time}
                       aria-label={`Frame bei ${formatTimecode(f.time)}`}
-                      onClick={() => onCoverChange({ kind: 'frame', time_ms: f.time })}
+                      onClick={() => pickFrame(f.time)}
                       className={cn(
-                        'h-[92px] w-[52px] shrink-0 cursor-pointer overflow-hidden rounded-[3px] border border-line bg-[#24331f] p-0 disabled:cursor-default',
+                        'h-[92px] w-[52px] shrink-0 cursor-pointer overflow-hidden rounded-[3px] border border-line bg-surface-sunken p-0 disabled:cursor-default',
                         coverTime === f.time && 'border-2 border-primary',
                       )}
                     >
@@ -238,7 +246,7 @@ export function VideoSection({
                     </button>
                   ))}
                   {coverTime !== null && !frames.some((f) => f.time === coverTime) && (
-                    <span className="h-[92px] w-[52px] shrink-0 overflow-hidden rounded-[3px] border-2 border-primary bg-[#24331f]" title={`Frame bei ${formatTimecode(coverTime)}`}>
+                    <span className="h-[92px] w-[52px] shrink-0 overflow-hidden rounded-[3px] border-2 border-primary bg-surface-sunken" title={`Frame bei ${formatTimecode(coverTime)}`}>
                       {coverThumb && <img src={coverThumb} alt={`Gewählter Frame bei ${formatTimecode(coverTime)}`} className="size-full object-cover" />}
                     </span>
                   )}
@@ -265,22 +273,21 @@ export function VideoSection({
                   )}
                 </div>
                 {duration !== null && duration > 0 && playback.src && !readOnly && (
-                  <label className="flex items-center gap-2.5 text-xs text-muted">
+                  <div className="flex items-center gap-2.5 text-xs text-muted">
                     <span className="whitespace-nowrap">Genauer Frame</span>
-                    <input
-                      type="range"
+                    <Slider
+                      aria-label="Genauer Frame für das Cover"
                       min={0}
                       max={duration}
                       step={100}
                       value={scrub ?? coverTime ?? 0}
-                      onChange={(e) => setScrub(Number(e.target.value))}
-                      onPointerUp={() => scrub !== null && onCoverChange({ kind: 'frame', time_ms: scrub })}
-                      onKeyUp={() => scrub !== null && onCoverChange({ kind: 'frame', time_ms: scrub })}
-                      className="flex-1 accent-[var(--accent)]"
-                      aria-valuetext={formatTimecode(scrub ?? coverTime ?? 0)}
+                      onChange={setScrub}
+                      onCommit={pickFrame}
+                      valueText={formatTimecode}
+                      className="flex-1"
                     />
                     <span className="w-14 text-right font-mono">{formatTimecode(scrub ?? coverTime ?? 0)}</span>
-                  </label>
+                  </div>
                 )}
                 <span className="text-xs text-muted">{help}</span>
               </div>
