@@ -59,6 +59,8 @@ pub struct Post {
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
     targets: Vec<Target>,
+    #[serde(flatten)]
+    collab: super::collab::PostCollab,
 }
 
 #[derive(sqlx::FromRow)]
@@ -149,6 +151,7 @@ async fn assemble(state: &AppState, rows: Vec<PostRow>) -> AppResult<Vec<Post>> 
             items_by_post.entry(post_id).or_default().push(MediaItem { media: m.clone(), alt_text });
         }
     }
+    let mut collab = super::collab::extras(&state.db, &ids).await?;
     let unknown = |id: Uuid| UserRef { id, name: "Unbekannt".into(), email: String::new() };
     Ok(rows
         .into_iter()
@@ -168,6 +171,7 @@ async fn assemble(state: &AppState, rows: Vec<PostRow>) -> AppResult<Vec<Post>> 
             created_at: r.created_at,
             updated_at: r.updated_at,
             targets: by_post.remove(&r.id).unwrap_or_default(),
+            collab: collab.remove(&r.id).unwrap_or_default(),
         })
         .collect())
 }
@@ -177,7 +181,9 @@ async fn load(state: &AppState, id: Uuid) -> AppResult<Post> {
         .bind(id)
         .fetch_all(&state.db)
         .await?;
-    assemble(state, rows).await?.into_iter().next().ok_or(AppError::NotFound)
+    let mut post = assemble(state, rows).await?.into_iter().next().ok_or(AppError::NotFound)?;
+    post.collab.project = Some(super::collab::project(&state.db, id).await?);
+    Ok(post)
 }
 
 fn channels_of(post: &Post) -> Vec<Uuid> {
@@ -327,6 +333,8 @@ pub struct PostInput {
     #[serde(default, deserialize_with = "double_option")]
     scheduled_at: Option<Option<DateTime<Utc>>>,
     targets: Option<Vec<TargetInput>>,
+    #[serde(flatten)]
+    collab: super::collab::PostCollabInput,
 }
 
 /// Distinguishes "field absent" (None) from "field set to null" (Some(None)).
@@ -515,6 +523,7 @@ pub async fn create(State(state): State<AppState>, user: CurrentUser, Json(input
     let item_ids: Vec<Uuid> = items.iter().map(|i| i.media_id).collect();
     check_references(&state, &user, media_id, &item_ids, cover.as_ref(), targets.iter().map(|t| &t.options)).await?;
     let campaign = input.campaign.flatten().map(|c| c.trim().to_owned()).filter(|c| !c.is_empty());
+    input.collab.validate(&state, &user).await?;
 
     let mut tx = state.db.begin().await?;
     let (id,): (Uuid,) = sqlx::query_as(
@@ -533,6 +542,7 @@ pub async fn create(State(state): State<AppState>, user: CurrentUser, Json(input
     .await?;
     write_items(&mut tx, id, &items).await?;
     write_targets(&state, &mut tx, id, &targets).await?;
+    input.collab.apply(&mut tx, id).await?;
     tx.commit().await?;
     audit::record(&state.db, Some(user.id), "post.create", Some(title), json!({ "post_id": id })).await;
     Ok((StatusCode::CREATED, respond(&state, &user, id).await?))
@@ -576,6 +586,7 @@ pub async fn update(
     )
     .await?;
     let campaign = input.campaign.map(|c| c.map(|c| c.trim().to_owned()).filter(|c| !c.is_empty()));
+    input.collab.validate(&state, &user).await?;
 
     let updated = sqlx::query(
         "update posts set
@@ -614,6 +625,7 @@ pub async fn update(
     if let Some(targets) = &input.targets {
         write_targets(&state, &mut tx, id, targets).await?;
     }
+    input.collab.apply(&mut tx, id).await?;
     tx.commit().await?;
     respond(&state, &user, id).await
 }
@@ -690,6 +702,7 @@ pub async fn submit(State(state): State<AppState>, user: CurrentUser, Path(id): 
         return Err(AppError::Conflict("Nur Entwürfe können zur Freigabe eingereicht werden".into()));
     }
     set_status(&state, id, &["draft"], "in_review", None).await?;
+    crate::notify::review_requested(&state, id, &post.title, &user.name).await;
     audit::record(&state.db, Some(user.id), "post.submit", Some(post.title), json!({ "post_id": id })).await;
     respond(&state, &user, id).await
 }

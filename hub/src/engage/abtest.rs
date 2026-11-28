@@ -206,6 +206,15 @@ pub async fn ab_test_job(state: &AppState, test_id: Option<Uuid>) -> JobResult {
                 .map_err(AppError::from)?;
                 crate::audit::record(&state.db, None, "abtest.finished", Some(test_id.to_string()), serde_json::json!({ "winner": win, "clear": clear }))
                     .await;
+                let title: Option<(String,)> = sqlx::query_as(
+                    "select p.title from ab_tests a join post_targets t on t.id = a.target_id join posts p on p.id = t.post_id where a.id = $1",
+                )
+                .bind(test_id)
+                .fetch_optional(&state.db)
+                .await
+                .map_err(AppError::from)?;
+                let url = format!("https://www.youtube.com/watch?v={}", t.video_id);
+                crate::notify::abtest_finished(state, test_id, &title.map(|t| t.0).unwrap_or_default(), win + 1, clear, &url).await;
                 return Ok(None);
             }
             let next = (t.current_variant.unwrap_or(0) + 1).rem_euclid(all.len() as i32);

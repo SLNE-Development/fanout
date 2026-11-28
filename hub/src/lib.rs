@@ -3,13 +3,16 @@
 pub mod api;
 pub mod audit;
 pub mod auth;
+pub mod berlin;
 pub mod commands;
 pub mod config;
 pub mod crypto;
 pub mod engage;
 pub mod error;
+pub mod holidays;
 pub mod legal;
 pub mod mcp;
+pub mod notify;
 pub mod platforms;
 pub mod rbac;
 pub mod scheduler;
@@ -25,7 +28,7 @@ use axum::routing::{delete, get, patch, post, put};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
-use crate::api::{abtests, admin as a, analytics, assets, channels, community, insights, media, posts, system, templates, trends};
+use crate::api::{abtests, admin as a, analytics, assets, channels, community, compare, media, posts, system, templates, trends};
 use crate::commands::proposals;
 use crate::error::AppError;
 use crate::mcp::oauth;
@@ -114,8 +117,8 @@ pub fn router(state: AppState) -> Router {
         .route("/analytics/posts/{id}", get(analytics::post))
         .route("/analytics/posts/{id}/youtube", get(analytics::youtube))
         // platforms & community (H3)
-        .route("/analytics/posts/{id}/compare", get(insights::compare))
-        .route("/analytics/targets/{id}/retention", get(insights::retention))
+        .route("/analytics/posts/{id}/compare", get(compare::compare))
+        .route("/analytics/targets/{id}/retention", get(compare::retention))
         .route("/posts/{id}/targets/{target_id}/thumbnail", post(abtests::set_thumbnail))
         .route("/manual-tasks", get(community::list_tasks))
         .route("/manual-tasks/{id}/done", post(community::task_done))
@@ -137,6 +140,7 @@ pub fn router(state: AppState) -> Router {
         .route("/ideas", get(trends::list_ideas).post(trends::create_idea))
         .route("/ideas/{id}", patch(trends::update_idea).delete(trends::delete_idea))
         .merge(uploads)
+        .merge(api::collab::routes())
         .fallback(api_not_found);
 
     let mut app = Router::new()

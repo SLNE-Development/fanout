@@ -48,14 +48,14 @@ pub fn community_link(channel_external_id: &str) -> String {
 /// At the planned time of a YouTube community post: creates the reminder with the prepared content and
 /// marks the target `manual` until someone posts it and marks it done.
 pub async fn create_community_task(state: &AppState, target_id: Uuid) -> AppResult<()> {
-    let row: Option<(Uuid, Uuid, String, String, String, Value)> = sqlx::query_as(
-        "select t.post_id, t.channel_id, c.external_id, p.title, p.description, t.options
+    let row: Option<(Uuid, Uuid, String, String, String, Value, String)> = sqlx::query_as(
+        "select t.post_id, t.channel_id, c.external_id, p.title, p.description, t.options, c.display_name
          from post_targets t join posts p on p.id = t.post_id join channels c on c.id = t.channel_id where t.id = $1",
     )
     .bind(target_id)
     .fetch_optional(&state.db)
     .await?;
-    let Some((post_id, channel_id, external_id, title, description, options)) = row else { return Ok(()) };
+    let Some((post_id, channel_id, external_id, title, description, options, channel_name)) = row else { return Ok(()) };
     let images: Vec<(Uuid,)> = sqlx::query_as("select media_id from post_media_items where post_id = $1 order by position")
         .bind(post_id)
         .fetch_all(&state.db)
@@ -69,17 +69,18 @@ pub async fn create_community_task(state: &AppState, target_id: Uuid) -> AppResu
     });
     let link = community_link(&external_id);
     let mut tx = state.db.begin().await?;
-    sqlx::query(
+    let (task_id,): (Uuid,) = sqlx::query_as(
         "insert into manual_tasks (kind, post_id, target_id, channel_id, title, payload, deep_link, due_at)
          values ('youtube_community', $1, $2, $3, 'Jetzt in YouTube Studio posten', $4, $5, now())
-         on conflict (target_id) do update set status = 'open', payload = excluded.payload, due_at = now(), done_at = null, done_by = null",
+         on conflict (target_id) do update set status = 'open', payload = excluded.payload, due_at = now(), done_at = null, done_by = null
+         returning id",
     )
     .bind(post_id)
     .bind(target_id)
     .bind(channel_id)
     .bind(&payload)
     .bind(&link)
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await?;
     sqlx::query("update post_targets set status = 'manual', remote_url = $2, error = null where id = $1")
         .bind(target_id)
@@ -90,6 +91,7 @@ pub async fn create_community_task(state: &AppState, target_id: Uuid) -> AppResu
     refresh_post_status(state, post_id).await?;
     crate::audit::record(&state.db, None, "manual_task.created", Some(target_id.to_string()), json!({ "post_id": post_id, "kind": "youtube_community" }))
         .await;
+    crate::notify::manual_task(state, task_id, &title, &channel_name, &link).await;
     Ok(())
 }
 

@@ -42,7 +42,7 @@ async fn recover(state: &AppState) -> AppResult<()> {
     sqlx::query("update jobs set status = 'queued', attempts = greatest(attempts - 1, 0), updated_at = now() where status = 'running'")
         .execute(&state.db)
         .await?;
-    for kind in ["metrics_sync", "media_cleanup", "comment_sync", "trend_sync"] {
+    for kind in ["metrics_sync", "media_cleanup", "calendar_reminders", "comment_sync", "trend_sync"] {
         sqlx::query(
             "insert into jobs (kind, run_at) select $1, now() + interval '5 minutes'
              where not exists (select 1 from jobs where kind = $1 and status = 'queued' and ref_id is null)",
@@ -88,6 +88,8 @@ pub async fn tick(state: &AppState) -> AppResult<bool> {
             "comment_sync" => crate::engage::comment_sync_job(state, job.ref_id).await,
             "trend_sync" => crate::engage::trend_sync_job(state).await,
             "ab_test" => crate::engage::ab_test_job(state, job.ref_id).await,
+            "notify" => crate::notify::deliver_due(state).await.map(|()| None).map_err(JobError::from),
+            "calendar_reminders" => crate::api::calendar::reminders_job(state).await.map(|()| None).map_err(JobError::from),
             other => Err(JobError::Fatal(format!("unknown job kind {other}"))),
         }
     };
@@ -146,6 +148,7 @@ pub async fn tick(state: &AppState) -> AppResult<bool> {
                     .execute(&state.db)
                     .await?;
                 refresh_post_status_for_target(state, target).await?;
+                crate::notify::target_event(state, crate::notify::Event::PostFailed, target).await;
             }
         }
     }
@@ -300,6 +303,7 @@ async fn publish_job(state: &AppState, job: &Job) -> Result<Option<DateTime<Utc>
             refresh_post_status(state, t.post_id).await?;
             crate::audit::record(&state.db, None, "target.published", Some(target_id.to_string()), json!({ "platform": auth.platform.as_str() })).await;
             crate::engage::queue_first_comment(state, target_id, &input.options).await?;
+            crate::notify::target_event(state, crate::notify::Event::PostPublished, target_id).await;
             Ok(None)
         }
         Ok(Outcome::Pending { progress, status, at, remote_id, remote_url }) => {

@@ -29,10 +29,12 @@ pub const PERMISSIONS: &[(&str, &str, &str)] = &[
     ("trend.manage", "Community", "Trend-Merklisten pflegen"),
     ("channel.view", "Kanäle", "Kanäle sehen"),
     ("channel.manage", "Kanäle", "Kanäle verbinden & trennen"),
+    ("planning.manage", "Planung", "Serien & Kalendertermine verwalten"),
     ("admin.access", "Verwaltung", "Admin-Oberfläche öffnen"),
     ("user.manage", "Verwaltung", "Benutzer & Gruppen verwalten"),
     ("role.manage", "Verwaltung", "Rollen bearbeiten"),
     ("audit.view", "Verwaltung", "Audit-Log & Jobs einsehen"),
+    ("integration.manage", "Verwaltung", "Benachrichtigungen (Discord & Slack) verwalten"),
 ];
 
 pub const ADMIN_ROLE: &str = "admin";

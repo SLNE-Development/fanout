@@ -88,6 +88,7 @@ pub async fn create(state: &AppState, user: &CurrentUser, cmd: &Command, input: 
     .bind(user.actor.token_id.is_some())
     .fetch_one(&state.db)
     .await?;
+    crate::notify::proposal_created(state, id, cmd.name, &summary, &user.name).await;
     audit::record(&state.db, Some(user.id), "proposal.create", Some(summary), json!({ "proposal_id": id, "command": cmd.name })).await;
     load(state, id).await
 }
