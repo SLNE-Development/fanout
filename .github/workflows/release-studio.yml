@@ -2,8 +2,14 @@ name: Release Studio
 
 # Builds Fanout Studio for Windows, macOS and Linux and publishes a GitHub Release
 # (installers, updater bundles + signatures and latest.json for the in-app updater).
+# Automatic: every push to main that changes the Studio version (apps/studio/package.json) releases that
+# version. Already released versions are skipped, so unrelated edits to the file do nothing.
 on:
   push:
+    branches: [main]
+    paths:
+      - apps/studio/package.json
+      - .github/workflows/release-studio.yml
     tags:
       - 'studio-v*'
   workflow_dispatch:
@@ -20,6 +26,7 @@ jobs:
     name: Release anlegen (Entwurf)
     runs-on: ubuntu-latest
     outputs:
+      skip: ${{ steps.version.outputs.skip }}
       release-id: ${{ steps.release.outputs.id }}
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
@@ -38,9 +45,19 @@ jobs:
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          # Published releases are never rebuilt; drafts (from an aborted run) are completed.
+          if [[ "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)" == "false" ]]; then
+            echo "Version ${version} ist bereits veröffentlicht – nichts zu tun."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Entwurf anlegen
         id: release
+        if: steps.version.outputs.skip != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,6 +75,7 @@ jobs:
   build:
     name: Build (${{ matrix.name }})
     needs: create-release
+    if: needs.create-release.outputs.skip != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -123,6 +141,7 @@ jobs:
   publish:
     name: Release veröffentlichen
     needs: [create-release, build]
+    if: needs.create-release.outputs.skip != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Entwurf veröffentlichen

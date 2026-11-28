@@ -216,16 +216,15 @@ unsigniert) und Linux (`.deb`, `.AppImage`) und lädt Installer, signierte Updat
 6 Stunden `https://github.com/SLNE-Development/fanout/releases/latest/download/latest.json` und bieten das
 Update an (Einstellungen → Konto & Hub → „Nach Updates suchen“).
 
+Releases laufen automatisch:
+
 1. Version in `apps/studio/package.json` erhöhen (die App liest ihre Version von dort, siehe
-   `"version": "../package.json"` in `apps/studio/src-tauri/tauri.conf.json`) und committen.
-2. Tag anlegen und pushen – er muss zur Version passen:
-   ```sh
-   git tag studio-v0.2.0
-   git push origin studio-v0.2.0
-   ```
-3. Der Workflow legt einen Release-Entwurf an, baut alle Plattformen und veröffentlicht das Release
-   erst, wenn alle Builds durch sind. Alternativ manuell über „Run workflow“ (nimmt die Version aus
-   `apps/studio/package.json`).
+   `"version": "../package.json"` in `apps/studio/src-tauri/tauri.conf.json`).
+2. Auf `main` committen und pushen. Ändert der Push die Version, legt der Workflow den Tag `studio-vX.Y.Z` an,
+   baut alle Plattformen und veröffentlicht das Release erst, wenn alle Builds durch sind. Bereits
+   veröffentlichte Versionen werden übersprungen.
+
+Manuell geht es über „Run workflow“ oder einen Tag `studio-vX.Y.Z`, der zur Version passen muss.
 
 Voraussetzung sind die Repository-Secrets `TAURI_SIGNING_PRIVATE_KEY` (Inhalt der privaten
 Updater-Schlüsseldatei) und `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (leer, wenn der Schlüssel kein Passwort hat).
