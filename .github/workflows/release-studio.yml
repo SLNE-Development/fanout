@@ -46,7 +46,8 @@ jobs:
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           # Published releases are never rebuilt; drafts (from an aborted run) are completed.
-          if [[ "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)" == "false" ]]; then
+          # A release only counts as done when it is published and carries latest.json for the updater.
+          if [[ "$(gh release view "$tag" --json isDraft,assets --jq '(.isDraft | not) and ([.assets[].name] | index("latest.json") != null)' 2>/dev/null)" == "true" ]]; then
             echo "Version ${version} ist bereits veröffentlicht – nichts zu tun."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           else
@@ -64,12 +65,15 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --draft --target "$GITHUB_SHA" \
-              --title "Fanout Studio v${VERSION}" \
-              --notes "Fanout Studio v${VERSION}. Installiert sich unter Windows per Setup (.exe); bestehende Installationen aktualisieren sich automatisch."
+          # Reuse an existing (draft) release of this tag, otherwise create a draft. The id is taken from the
+          # API responses directly: drafts without a pushed tag are listed as "untagged-…", not by their tag.
+          id=$(gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate             --jq ".[] | select(.tag_name == \"${TAG}\" or .name == \"Fanout Studio v${VERSION}\") | .id" | head -n1)
+          if [[ -z "$id" ]]; then
+            id=$(gh api -X POST "repos/${GITHUB_REPOSITORY}/releases"               -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" -f name="Fanout Studio v${VERSION}" -F draft=true               -f body="Fanout Studio v${VERSION}. Installiert sich unter Windows per Setup (.exe); bestehende Installationen aktualisieren sich automatisch."               --jq .id)
           fi
-          id=$(gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate --jq ".[] | select(.tag_name == \"${TAG}\") | .id" | head -n1)
+          if [[ -z "$id" ]]; then
+            echo "::error::Release für ${TAG} konnte nicht angelegt werden"; exit 1
+          fi
           echo "id=${id}" >> "$GITHUB_OUTPUT"
 
   build:
@@ -134,6 +138,7 @@ jobs:
           tauriScript: pnpm tauri
           args: ${{ matrix.args }}
           releaseId: ${{ needs.create-release.outputs.release-id }}
+          tagName: ${{ needs.create-release.outputs.tag }}
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
           retryAttempts: 1
