@@ -33,6 +33,8 @@ pub struct Config {
     pub extra_allowed_origins: Vec<String>,
     /// Operator shown on /terms and /privacy (LEGAL_OPERATOR, LEGAL_ADDRESS, LEGAL_CONTACT_EMAIL).
     pub legal: Legal,
+    /// Platform API base URLs (always the defaults outside of tests).
+    pub endpoints: crate::platforms::Endpoints,
 }
 
 /// Who runs this Hub – required content of the privacy policy. Empty fields are shown as "nicht angegeben".
@@ -115,6 +117,7 @@ impl Config {
                 address: var("LEGAL_ADDRESS"),
                 contact_email: var("LEGAL_CONTACT_EMAIL"),
             },
+            endpoints: Default::default(),
         })
     }
 
@@ -157,6 +160,7 @@ impl Config {
             bootstrap_admin: None,
             extra_allowed_origins: Vec::new(),
             legal: Legal::default(),
+            endpoints: Default::default(),
         }
     }
 }

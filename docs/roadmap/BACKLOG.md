@@ -27,7 +27,7 @@ Status: `[ ]` open · `[x]` done. Owner tags refer to the work packages below. D
       Discord & Slack notifications · best posting time · hashtag recommendations · `posts.project`
 
 **H3 – Hub platforms** (migration 0006)
-- [ ] Instagram carousels & image posts · TikTok photo carousels · YouTube community posts (reminder +
+- [x] Instagram carousels & image posts · TikTok photo carousels · YouTube community posts (reminder +
       hand-off, no public API) · first comment · comment inbox backend (YouTube, Instagram) · title/thumbnail
       A/B tests (rotation) · trend radar · retention data for "drop-off with frame" · cross-platform compare
 

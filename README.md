@@ -193,6 +193,23 @@ für neue Apps nicht mehr an.
 8. Instagram holt die Videodatei selbst vom Hub ab – `PUBLIC_BASE_URL` muss also öffentlich per HTTPS
    mit gültigem Zertifikat erreichbar sein.
 
+### Zusätzliche Einstellungen für Karussells, Foto-Posts, Kommentare & Co.
+
+- **Instagram – Kommentare** (erster Kommentar, Kommentar-Postfach): die Berechtigung
+  **`instagram_manage_comments`** muss in der Meta-App aktiv (für fremde Konten per App Review freigegeben) und in
+  der Login-Konfiguration ausgewählt sein. Danach den Kanal **neu verbinden**, damit das Token sie enthält.
+  Fehlt sie, meldet der Hub „Dem Kanal fehlt die Berechtigung „instagram_manage_comments““. Bild- und
+  Karussell-Posts brauchen nichts Neues (`instagram_content_publish`); Instagram nimmt nur **JPEG**-Bilder.
+- **TikTok – Foto-Posts** holt TikTok per `PULL_FROM_URL` selbst vom Hub ab. Dafür im TikTok-Developer-Portal
+  unter *URL properties* die **Domain** von `PUBLIC_BASE_URL` (per DNS-Eintrag, gilt dann für alle Pfade und
+  Subdomains) oder den **URL-Präfix** `https://<hub-domain>/public/media/` verifizieren. Ohne Verifizierung
+  scheitert der Post mit „Die Medien-URL gehört zu keiner bei TikTok verifizierten Domain“. Die URL muss HTTPS
+  sein und darf nicht umleiten. Kommentare bietet die TikTok-API nicht an (kein erster Kommentar, kein Postfach).
+- **YouTube** braucht nichts Neues: `youtube.force-ssl` deckt Kommentare, Titel- und Thumbnail-Wechsel ab.
+  Eigene Thumbnails setzen voraus, dass der Kanal verifiziert ist. Community-Posts lassen sich per API nicht
+  planen – der Hub erinnert zur geplanten Zeit („Jetzt in YouTube Studio posten“). Trend-Suchen kosten 101
+  Einheiten je Suchbegriff und Tag, A/B-Tests ~101 Einheiten je Wechsel – bei vielen Uploads ggf. mehr Quota beantragen.
+
 ## Repo-Struktur
 
 ```

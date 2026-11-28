@@ -16,7 +16,7 @@ use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use crate::storage::{self, clean_filename, content_type_for};
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Serialize, Clone, sqlx::FromRow)]
 pub struct Media {
     pub id: Uuid,
     pub filename: String,
@@ -131,12 +131,33 @@ pub async fn upload(
             });
         }
     };
-    let media: Media = sqlx::query_as(sqlx::AssertSqlSafe(format!("update media set size = $2 where id = $1 returning {MEDIA_COLUMNS}")))
-        .bind(id)
-        .bind(size as i64)
-        .fetch_one(&state.db)
-        .await?;
+    // Image dimensions come from the file itself (the header is enough); they decide aspect-ratio checks.
+    let probed = if IMAGE_TYPES.contains(&content_type.as_str()) { probe_image(&state, &key, size).await } else { None };
+    let media: Media = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "update media set size = $2, width = coalesce($3, width), height = coalesce($4, height) where id = $1 returning {MEDIA_COLUMNS}"
+    )))
+    .bind(id)
+    .bind(size as i64)
+    .bind(probed.map(|(w, _)| w))
+    .bind(probed.map(|(_, h)| h))
+    .fetch_one(&state.db)
+    .await?;
     Ok((StatusCode::CREATED, Json(media)))
+}
+
+/// Width and height of a stored image, read from its first bytes (JPEG may need more than PNG/WebP/GIF).
+async fn probe_image(state: &AppState, key: &str, size: u64) -> Option<(i32, i32)> {
+    for len in [64 * 1024, 1024 * 1024] {
+        let end = size.min(len);
+        let bytes = storage::get_range(state.store.as_ref(), key, 0, end).await.ok()?;
+        if let Ok(dim) = imagesize::blob_size(&bytes) {
+            return Some((i32::try_from(dim.width).ok()?, i32::try_from(dim.height).ok()?));
+        }
+        if end == size {
+            break;
+        }
+    }
+    None
 }
 
 /// Applied to every file the Hub serves: even if a browser renders it, scripts cannot run and nothing loads.
@@ -174,12 +195,13 @@ async fn stored(state: &AppState, id: Uuid) -> AppResult<(String, String, i64, S
     row.ok_or(AppError::NotFound)
 }
 
-/// Whether a post the user can view refers to this media file (as video, cover image or caption).
+/// Whether a post the user can view refers to this media file (as video, gallery item, cover image or caption).
 pub async fn viewable_via_post(state: &AppState, user: &CurrentUser, media_id: Uuid) -> AppResult<bool> {
     let posts: Vec<(Uuid, Vec<Uuid>)> = sqlx::query_as(
         "select p.id, coalesce(array_agg(t.channel_id) filter (where t.channel_id is not null), '{}')
          from posts p left join post_targets t on t.post_id = p.id
          where p.media_id = $1
+            or exists (select 1 from post_media_items i where i.post_id = p.id and i.media_id = $1)
             or p.cover ->> 'media_id' = $1::text
             or exists (select 1 from post_targets c
                        where c.post_id = p.id
