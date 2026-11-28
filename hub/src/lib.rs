@@ -3,10 +3,13 @@
 pub mod api;
 pub mod audit;
 pub mod auth;
+pub mod berlin;
 pub mod config;
 pub mod crypto;
 pub mod error;
+pub mod holidays;
 pub mod legal;
+pub mod notify;
 pub mod platforms;
 pub mod rbac;
 pub mod scheduler;
@@ -99,6 +102,7 @@ pub fn router(state: AppState) -> Router {
         .route("/analytics/posts/{id}", get(analytics::post))
         .route("/analytics/posts/{id}/youtube", get(analytics::youtube))
         .merge(uploads)
+        .merge(api::collab::routes())
         .fallback(api_not_found);
 
     let mut app = Router::new()
