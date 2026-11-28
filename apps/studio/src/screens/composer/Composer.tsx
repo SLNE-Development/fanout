@@ -3,22 +3,23 @@ import { Dialog } from '@fanout/ui/components/dialog';
 import { Field, Textarea } from '@fanout/ui/components/input';
 
 import { cn } from '@fanout/ui/cn';
+import { useNavigationGuard } from '@fanout/ui/navigation-guard';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { ArrowLeft, CalendarX2, Check, Copy, Ellipsis, LoaderCircle, PanelRight, Save, Send, ThumbsDown, Trash2, Upload, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActionMenu, type MenuAction } from '../../components/ActionMenu';
+import { ActionMenu, type MenuAction } from '@fanout/ui/components/action-menu';
 import { PostThumb } from '../../components/PostThumb';
 import { Main } from '../../components/Shell';
 import { ChannelLabel, ErrorState, LoadingState, Note, PlatformIcon, StatusBadge } from '../../components/ui';
-import { useConfirm } from '../../lib/confirm';
+import { useConfirm } from '@fanout/ui/components/confirm';
 import { aspectLabel, formatDuration, formatWhen, plural } from '../../lib/format';
 import { hub, type Channel, type Post, type TikTokCreatorInfo } from '../../lib/hub';
 import { canAnywhere, canEditPost, canOnAll } from '../../lib/permissions';
 import { effectiveTime, isActive, isEditableStatus } from '../../lib/posts';
 import { invalidatePosts, keys, queryClient } from '../../lib/query';
-import { useRouter } from '../../lib/router';
+import { LEAVE_MESSAGE, useRouter } from '../../lib/router';
 import { useSession } from '../../lib/session';
-import { useToast } from '../../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
 import { ChannelsSection } from './ChannelsSection';
 import { computeChecks, enabledTargets, fromPost, postScheduledAt, sameInput, toInput, type Draft } from './draft';
 import { PlatformSection } from './PlatformSection';
@@ -56,7 +57,7 @@ type Busy = null | 'save' | 'submit' | 'approve' | 'reject' | 'schedule' | 'unsc
 
 function Editor({ post }: { post: Post }) {
   const { me } = useSession();
-  const { navigate, setGuard } = useRouter();
+  const { navigate } = useRouter();
   const confirm = useConfirm();
   const { toast, fail } = useToast();
   const [baseline, setBaseline] = useState<Draft>(() => fromPost(post));
@@ -72,10 +73,7 @@ function Editor({ post }: { post: Post }) {
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
 
-  useEffect(() => {
-    setGuard(() => dirtyRef.current);
-    return () => setGuard(null);
-  }, [setGuard]);
+  useNavigationGuard(dirty, LEAVE_MESSAGE);
 
   // Server updates (polling while publishing, other editors) replace the form when nothing is pending locally.
   const lastSeen = useRef(post.updated_at + post.status);
@@ -268,9 +266,8 @@ function Editor({ post }: { post: Post }) {
         await hub.deletePost(post.id);
         invalidatePosts();
         queryClient.removeQueries({ queryKey: keys.post(post.id) });
-        setGuard(null);
         toast({ tone: 'success', title: 'Post gelöscht' });
-        await navigate({ name: 'library' });
+        await navigate({ name: 'library' }, { force: true });
       },
       'Löschen fehlgeschlagen',
     );

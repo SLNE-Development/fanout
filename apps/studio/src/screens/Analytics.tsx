@@ -17,7 +17,7 @@ import { canAnywhere } from '../lib/permissions';
 import { keys } from '../lib/query';
 import { useRouter } from '../lib/router';
 import { useSession } from '../lib/session';
-import { useToast } from '../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
 
 const PERIODS = [7, 28, 90] as const;
 type Period = (typeof PERIODS)[number];

@@ -1,4 +1,5 @@
 import { WindowControls } from './WindowControls';
+import { ActionMenu } from '@fanout/ui/components/action-menu';
 import { Button } from '@fanout/ui/components/button';
 import { BrandMark, Kbd } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
@@ -12,7 +13,6 @@ import { useRouter, type Route } from '../lib/router';
 import { hubHost, useSession } from '../lib/session';
 import { useSignOut } from '../lib/signOut';
 import { useUploads } from '../lib/uploads';
-import { ActionMenu } from './ActionMenu';
 import { CommandPalette } from './CommandPalette';
 
 /** One sidebar width, one dock width and one main padding for every screen. */
@@ -74,8 +74,8 @@ function useVisibleSync(): boolean {
 
 function TopBar({ onSearch }: { onSearch: () => void }) {
   const { hubUrl, me, online, logout } = useSession();
-  const { navigate, confirmLeave } = useRouter();
-  const { signOut, switchHub } = useSignOut(logout, confirmLeave);
+  const { navigate } = useRouter();
+  const { signOut, switchHub } = useSignOut(logout);
   const newPost = useNewPost();
   const syncing = useVisibleSync();
   const uploads = useUploads();

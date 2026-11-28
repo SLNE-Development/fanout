@@ -12,7 +12,7 @@ import { aspectLabel, formatBytes, formatDuration, formatTimecode } from '../../
 import { errorMessage, files, hub, type Cover, type Media } from '../../lib/hub';
 import { cachedBlobUrl, captureFrames, fileName, localSrc, mediaPlaybackSrc, probeImage, putThumb, thumbKey } from '../../lib/media';
 import { pickVideo, useMediaUpload } from '../../lib/newPost';
-import { useToast } from '../../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
 import { useUploads } from '../../lib/uploads';
 
 export const AUTO_LOAD_BYTES = 200 * 1024 * 1024;

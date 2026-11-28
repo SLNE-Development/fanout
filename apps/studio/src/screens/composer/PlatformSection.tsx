@@ -9,7 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { open } from '@tauri-apps/plugin-dialog';
 import { Captions, ChevronDown, Ellipsis, LoaderCircle, MapPin, Plus, RotateCcw, X } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
-import { ActionMenu } from '../../components/ActionMenu';
+import { ActionMenu } from '@fanout/ui/components/action-menu';
 import { TagInput } from '../../components/TagInput';
 import { ChannelLabel, FieldHead, Note, SwitchField } from '../../components/ui';
 import {
@@ -28,7 +28,7 @@ import { formatDuration, formatTimecode } from '../../lib/format';
 import { errorMessage, files, hub, type Cover, type InstagramOptions, type Media, type TikTokCreatorInfo, type TikTokOptions, type YouTubeOptions } from '../../lib/hub';
 import { fileName } from '../../lib/media';
 import { keys } from '../../lib/query';
-import { useToast } from '../../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
 import { useUploads } from '../../lib/uploads';
 import { Counter } from './TextSection';
 import { countHashtags, enabledTargets, youtubeTagsLength, type Draft, type TargetDraft } from './draft';

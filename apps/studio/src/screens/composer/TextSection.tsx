@@ -7,13 +7,13 @@ import { cn } from '@fanout/ui/cn';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ChevronDown, FileText, Plus } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
-import { ActionMenu } from '../../components/ActionMenu';
+import { ActionMenu } from '@fanout/ui/components/action-menu';
 import { Chip, FieldHead, PlatformIcon, SwitchField } from '../../components/ui';
 import { INSTAGRAM_MAX_HASHTAGS, TEXT_LIMIT, TITLE_LIMIT } from '../../lib/constants';
 import { formatInt } from '../../lib/format';
 import { hub, PLATFORMS, type Platform } from '../../lib/hub';
 import { keys, queryClient } from '../../lib/query';
-import { useToast } from '../../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
 import { countHashtags, enabledTargets, type Draft } from './draft';
 
 const HASHTAG_RE = /(^|\s)(#[\p{L}\p{N}_]+)/gu;

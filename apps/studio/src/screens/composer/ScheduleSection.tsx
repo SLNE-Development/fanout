@@ -10,13 +10,13 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { ExternalLink, RotateCcw } from 'lucide-react';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { ChannelLabel, FieldHead, PlatformLabel } from '../../components/ui';
-import { useConfirm } from '../../lib/confirm';
+import { useConfirm } from '@fanout/ui/components/confirm';
 import { TARGET_STATUS, YOUTUBE_PRIVACY } from '../../lib/constants';
 import { formatDateTime, formatTime, formatWhen, fromLocalInputs, timeZoneName, toLocalInputs, toRfc3339 } from '../../lib/format';
 import { hub, type Me, type Post, type Target, type YouTubeOptions, type YouTubePrivacy } from '../../lib/hub';
 import { canOnChannel } from '../../lib/permissions';
 import { invalidatePosts, keys, queryClient } from '../../lib/query';
-import { useToast } from '../../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
 import { enabledTargets, type Draft, type ScheduleMode, type TargetDraft } from './draft';
 
 /** Next full hour (local), used as default when switching to a scheduled mode. */

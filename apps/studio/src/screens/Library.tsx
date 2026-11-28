@@ -22,7 +22,7 @@ import { effectiveTime, isActive, targetTime } from '../lib/posts';
 import { keys } from '../lib/query';
 import { useRouter } from '../lib/router';
 import { useSession } from '../lib/session';
-import { useToast } from '../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
 import { useDebounced } from '../lib/useDebounced';
 
 type StatusFilter = 'all' | 'draft' | 'review' | 'approved' | 'scheduled' | 'live' | 'error';

@@ -1,4 +1,8 @@
 import { Button } from '@fanout/ui/components/button';
+import { ConfirmProvider } from '@fanout/ui/components/confirm';
+import { LoadingState } from '@fanout/ui/components/state';
+import { ToastProvider } from '@fanout/ui/components/toast';
+import { confirmLeave, NavigationGuardProvider } from '@fanout/ui/navigation-guard';
 import { BrandMark } from '@fanout/ui/components/misc';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -6,15 +10,12 @@ import { CloudOff, LogOut, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Shell } from './components/Shell';
-import { LoadingState } from './components/ui';
 import { UpdateBanner } from './components/UpdateBanner';
-import { ConfirmProvider } from './lib/confirm';
 import { errorMessage, onUnauthenticated, session, type Me } from './lib/hub';
 import { queryClient } from './lib/query';
 import { RouterProvider, useRouter } from './lib/router';
 import { SessionProvider, type SessionValue } from './lib/session';
 import { useSignOut } from './lib/signOut';
-import { ToastProvider } from './lib/toast';
 import { UpdaterProvider } from './lib/updater';
 import { UploadsProvider } from './lib/uploads';
 import { Analytics } from './screens/Analytics';
@@ -35,12 +36,16 @@ type Phase =
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <ToastProvider>
+      {/* Bottom-center: the right dock keeps its action buttons in its lower corner, and the main area stays clear
+          at the bottom (Main has extra bottom padding), so toasts never sit on top of a button. */}
+      <ToastProvider placement="bottom-center">
         <ConfirmProvider>
-          <UpdaterProvider>
-            <Root />
-            <UpdateBanner />
-          </UpdaterProvider>
+          <NavigationGuardProvider>
+            <UpdaterProvider>
+              <Root />
+              <UpdateBanner />
+            </UpdaterProvider>
+          </NavigationGuardProvider>
         </ConfirmProvider>
       </ToastProvider>
     </QueryClientProvider>
@@ -159,7 +164,6 @@ function Workspace({ hubUrl, initialMe, logout, onLoggedOut }: { hubUrl: string;
 
 /** Asks before the window closes while the composer holds unsaved changes. */
 function CloseGuard() {
-  const { confirmLeave } = useRouter();
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let disposed = false;
@@ -175,20 +179,17 @@ function CloseGuard() {
       disposed = true;
       unlisten?.();
     };
-  }, [confirmLeave]);
+  }, []);
   return null;
 }
 
 function ScreenBoundary() {
-  const { route, navigate, setGuard } = useRouter();
+  const { route, navigate } = useRouter();
   const key = route.name + ('postId' in route ? route.postId : '');
   return (
     <ErrorBoundary
       key={key}
-      onReset={() => {
-        setGuard(null);
-        void navigate({ name: 'library' });
-      }}
+      onReset={() => void navigate({ name: 'library' }, { force: true })}
     >
       <Screen />
     </ErrorBoundary>

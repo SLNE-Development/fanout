@@ -4,21 +4,22 @@ import { Card, CardBody, CardHeader, CardRow } from '@fanout/ui/components/card'
 import { Field, Input, Textarea } from '@fanout/ui/components/input';
 import { EmptyState, Segmented } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
+import { useNavigationGuard } from '@fanout/ui/navigation-guard';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Download, FileText, Hash, LoaderCircle, LogOut, Moon, Pencil, Plus, RefreshCw, Server, Sun, Trash2 } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Main, Sidebar } from '../components/Shell';
 import { ChannelLabel, ChipTag, ErrorState, KeyValue, LoadingState, NavRow, PanelHeader } from '../components/ui';
-import { useConfirm } from '../lib/confirm';
+import { useConfirm } from '@fanout/ui/components/confirm';
 import { formatDateTime } from '../lib/format';
 import { hub, type Template } from '../lib/hub';
 import { canAnywhere, PERMISSION_GROUPS, PERMISSION_LABELS, type Permission } from '../lib/permissions';
 import { keys, queryClient } from '../lib/query';
-import { useRouter, type SettingsSection } from '../lib/router';
+import { LEAVE_MESSAGE, useRouter, type SettingsSection } from '../lib/router';
 import { useSession } from '../lib/session';
 import { useSignOut } from '../lib/signOut';
 import { useTheme } from '../lib/theme';
-import { useToast } from '../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
 import { useUpdater } from '../lib/updater';
 
 const SECTIONS: { id: SettingsSection; label: string }[] = [
@@ -72,8 +73,7 @@ export function Settings({ section, create = false }: { section: SettingsSection
 
 function AccountSection() {
   const { hubUrl, me, online, logout } = useSession();
-  const { confirmLeave } = useRouter();
-  const { signOut, switchHub } = useSignOut(logout, confirmLeave);
+  const { signOut, switchHub } = useSignOut(logout);
   const channels = useQuery({ queryKey: keys.channels, queryFn: hub.channels });
   const granted = new Set(me.permissions);
 
@@ -265,7 +265,6 @@ type Editing = { id: string | null; name: string; body: string };
 
 function TemplateManager({ kind, create }: { kind: Template['kind']; create: boolean }) {
   const { me } = useSession();
-  const { setGuard } = useRouter();
   const { toast, fail } = useToast();
   const confirm = useConfirm();
   const templates = useQuery({ queryKey: keys.templates, queryFn: hub.templates });
@@ -280,10 +279,7 @@ function TemplateManager({ kind, create }: { kind: Template['kind']; create: boo
   const dirty = !!editing && (editing.id ? !!original && (editing.name !== original.name || editing.body !== original.body) : !!(editing.name.trim() || editing.body.trim()));
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
-  useEffect(() => {
-    setGuard(() => dirtyRef.current);
-    return () => setGuard(null);
-  }, [setGuard]);
+  useNavigationGuard(dirty, LEAVE_MESSAGE);
 
   // … and so does switching to another template or a new one.
   const setEditing = async (next: Editing | null) => {

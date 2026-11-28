@@ -30,12 +30,12 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
-import { ActionMenu } from '../components/ActionMenu';
+import { ActionMenu } from '@fanout/ui/components/action-menu';
 import { Dock, Main, Sidebar } from '../components/Shell';
 import { TagInput } from '../components/TagInput';
 import { Chip, ErrorState, KeyValue, LoadingState, NavRow, Note, PanelHeader, Refreshing, SearchField, Spinner } from '../components/ui';
 import { ASSET_KIND_LABEL, VIDEO_EXTENSIONS } from '../lib/constants';
-import { useConfirm } from '../lib/confirm';
+import { useConfirm } from '@fanout/ui/components/confirm';
 import { useFileDrop } from '../lib/fileDrop';
 import { aspectLabel, formatBytes, formatDate, formatDuration } from '../lib/format';
 import { files, hub, type Asset, type AssetFolder, type AssetKind } from '../lib/hub';
@@ -43,7 +43,7 @@ import { cachedBlobUrl, fileExt, fileName, localSrc, probeAudio, probeImage, pro
 import { can, canAnywhere } from '../lib/permissions';
 import { keys, queryClient } from '../lib/query';
 import { useSession } from '../lib/session';
-import { useToast } from '../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
 import { useUploads } from '../lib/uploads';
 import { useDebounced } from '../lib/useDebounced';
 import { useInView } from '../lib/useInView';

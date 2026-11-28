@@ -8,11 +8,11 @@ import { cn } from '@fanout/ui/cn';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarClock, ChevronLeft, ChevronRight, Ellipsis, ExternalLink, LoaderCircle } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { ActionMenu, type MenuAction } from '../components/ActionMenu';
+import { ActionMenu, type MenuAction } from '@fanout/ui/components/action-menu';
 import { PostThumb } from '../components/PostThumb';
 import { Main, Sidebar } from '../components/Shell';
 import { ChannelLabel, ErrorState, PlatformIcon } from '../components/ui';
-import { useConfirm } from '../lib/confirm';
+import { useConfirm } from '@fanout/ui/components/confirm';
 import { PLATFORM_ABBR, POST_STATUS } from '../lib/constants';
 import { formatTime, formatWhen, isoDate, sameDay, toLocalInputs, toRfc3339 } from '../lib/format';
 import { hub, type Platform, type Post } from '../lib/hub';
@@ -21,7 +21,7 @@ import { effectiveTime, isEditableStatus, isFailed, postPlatforms } from '../lib
 import { invalidatePosts, keys } from '../lib/query';
 import { useRouter } from '../lib/router';
 import { useSession } from '../lib/session';
-import { useToast } from '../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
 
 const START_HOUR = 8;
 const END_HOUR = 22;
