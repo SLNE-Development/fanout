@@ -188,7 +188,13 @@ pub fn install_at(path: &Path, entry: &ServerEntry, dry_run: bool) -> io::Result
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    if existing.is_some() {
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    // Permissions of the original (it may hold other servers' secrets); 0o600 for a new file.
+    let perms = std::fs::metadata(path).ok().map(|m| m.permissions());
+    if let Some(old_text) = &existing {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -197,14 +203,49 @@ pub fn install_at(path: &Path, entry: &ServerEntry, dry_run: bool) -> io::Result
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "config.json".into());
-        let backup = path.with_file_name(format!("{file}.{stamp}.bak"));
-        std::fs::copy(path, &backup)?;
+        let mut backup = path.with_file_name(format!("{file}.{stamp}.bak"));
+        let mut n = 1;
+        while backup.exists() {
+            backup = path.with_file_name(format!("{file}.{stamp}-{n}.bak"));
+            n += 1;
+        }
+        write_private(dir, old_text.as_bytes(), perms.clone(), &backup, false)?;
         report.backup_path = Some(backup);
     }
-    let tmp = path.with_extension("json.fanout-tmp");
-    std::fs::write(&tmp, &new)?;
-    std::fs::rename(&tmp, path)?;
+    write_private(dir, new.as_bytes(), perms, path, true)?;
     Ok(report)
+}
+
+/// Writes `data` to a fresh random temp file in `dir` (create_new), applies `perms` (or owner-only on
+/// Unix), syncs and moves it to `target` - replacing it only when `replace` is set.
+fn write_private(
+    dir: &Path,
+    data: &[u8],
+    perms: Option<std::fs::Permissions>,
+    target: &Path,
+    replace: bool,
+) -> io::Result<()> {
+    use std::io::Write;
+    let mut tmp = tempfile::Builder::new()
+        .prefix(".fanout-")
+        .suffix(".tmp")
+        .tempfile_in(dir)?;
+    #[cfg(unix)]
+    let perms = perms.or_else(|| {
+        use std::os::unix::fs::PermissionsExt;
+        Some(std::fs::Permissions::from_mode(0o600))
+    });
+    if let Some(p) = perms {
+        tmp.as_file().set_permissions(p)?;
+    }
+    tmp.write_all(data)?;
+    tmp.as_file().sync_all()?;
+    if replace {
+        tmp.persist(target).map_err(|e| e.error)?;
+    } else {
+        tmp.persist_noclobber(target).map_err(|e| e.error)?;
+    }
+    Ok(())
 }
 
 /// [`install_at`] on [`config_path`].
@@ -307,6 +348,45 @@ mod tests {
         assert!(third.changed);
         assert!(third.backup_path.as_ref().unwrap().is_file());
         assert!(third.diff.contains("- ") && third.diff.contains("+ "));
+    }
+
+    #[test]
+    fn writes_keep_permissions_and_leave_no_temp_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("claude_desktop_config.json");
+        std::fs::write(
+            &path,
+            r#"{"mcpServers":{"other":{"command":"x","env":{"TOKEN":"secret"}}}}"#,
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let before = std::fs::metadata(&path).unwrap().permissions();
+        let r = install_at(&path, &entry(), false).unwrap();
+        let backup = r.backup_path.unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions(), before);
+        assert_eq!(std::fs::metadata(&backup).unwrap().permissions(), before);
+        assert!(std::fs::read_to_string(&backup).unwrap().contains("secret"));
+        assert!(std::fs::read_to_string(&path).unwrap().contains("secret"));
+        let leftovers = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .count();
+        assert_eq!(leftovers, 0);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let fresh = dir.path().join("new.json");
+            install_at(&fresh, &entry(), false).unwrap();
+            assert_eq!(
+                std::fs::metadata(&fresh).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
     }
 
     #[test]
