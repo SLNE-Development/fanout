@@ -1,3 +1,4 @@
+import { ErrorState, LoadingState } from '@fanout/ui/components/state';
 import { Badge } from '@fanout/ui/components/badge';
 import { Card, CardHeader, CardRow } from '@fanout/ui/components/card';
 import { EmptyState, PLATFORM_LABEL } from '@fanout/ui/components/misc';
@@ -6,7 +7,7 @@ import { Radio } from 'lucide-react';
 import { YOUTUBE_SHORT_MAX_MS } from '../../lib/constants';
 import type { Channel, ChannelRef, ChannelStatus, InstagramOptions, Me, TikTokCreatorInfo } from '../../lib/hub';
 import { canOnChannel } from '../../lib/permissions';
-import { ChannelLabel, ErrorState, LoadingState } from '../../components/ui';
+import { ChannelLabel } from '../../components/ui';
 import { newTarget, type Draft } from './draft';
 
 type ChannelLike = ChannelRef & { status?: ChannelStatus };
@@ -93,7 +94,7 @@ export function ChannelsSection({
                   onCheckedChange={(v) => toggle(channel, v)}
                   aria-label={`${PLATFORM_LABEL[channel.platform]} – ${channel.display_name}`}
                 />
-                <ChannelLabel channel={channel} bold className="text-[13px]" />
+                <ChannelLabel channel={channel} bold className="text-sm" />
               </label>
               <div className="ml-auto flex items-center gap-2.5">
                 {!allowed && <span className="text-xs text-muted">keine Berechtigung</span>}

@@ -1,24 +1,27 @@
+import { RelativeTime } from '@fanout/ui/components/time';
+import { Chip } from '@fanout/ui/components/chip';
+import { ErrorState, LoadingState, Spinner } from '@fanout/ui/components/state';
 import { Badge } from '@fanout/ui/components/badge';
 import { Button } from '@fanout/ui/components/button';
 import { Card, CardBody, CardHeader, CardRow } from '@fanout/ui/components/card';
 import { Field, Input, Textarea } from '@fanout/ui/components/input';
 import { EmptyState, Segmented } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
+import { useNavigationGuard } from '@fanout/ui/navigation-guard';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Download, FileText, Hash, LoaderCircle, LogOut, Moon, Pencil, Plus, RefreshCw, Server, Sun, Trash2 } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { Download, FileText, Hash, LogOut, Moon, Pencil, Plus, RefreshCw, Server, Sun, Trash2 } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
 import { Main, Sidebar } from '../components/Shell';
-import { ChannelLabel, ChipTag, ErrorState, KeyValue, LoadingState, NavRow, PanelHeader } from '../components/ui';
-import { useConfirm } from '../lib/confirm';
-import { formatDateTime } from '../lib/format';
+import { ChannelLabel, KeyValue, NavRow, PanelHeader } from '../components/ui';
+import { useConfirm } from '@fanout/ui/components/confirm';
 import { hub, type Template } from '../lib/hub';
 import { canAnywhere, PERMISSION_GROUPS, PERMISSION_LABELS, type Permission } from '../lib/permissions';
 import { keys, queryClient } from '../lib/query';
-import { useRouter, type SettingsSection } from '../lib/router';
+import { LEAVE_MESSAGE, useRouter, type SettingsSection } from '../lib/router';
 import { useSession } from '../lib/session';
 import { useSignOut } from '../lib/signOut';
 import { useTheme } from '../lib/theme';
-import { useToast } from '../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
 import { useUpdater } from '../lib/updater';
 
 const SECTIONS: { id: SettingsSection; label: string }[] = [
@@ -72,8 +75,7 @@ export function Settings({ section, create = false }: { section: SettingsSection
 
 function AccountSection() {
   const { hubUrl, me, online, logout } = useSession();
-  const { confirmLeave } = useRouter();
-  const { signOut, switchHub } = useSignOut(logout, confirmLeave);
+  const { signOut, switchHub } = useSignOut(logout);
   const channels = useQuery({ queryKey: keys.channels, queryFn: hub.channels });
   const granted = new Set(me.permissions);
 
@@ -100,7 +102,7 @@ function AccountSection() {
                   <span className="flex flex-wrap gap-x-3 gap-y-1">
                     {channels.data.map((c) => (
                       <span key={c.id} className="flex items-center gap-1.5">
-                        <ChannelLabel channel={c} className="text-[12.5px]" />
+                        <ChannelLabel channel={c} className="text-ui" />
                         {c.status !== 'connected' && <Badge tone={c.status === 'expired' ? 'danger' : 'warning'}>{c.status === 'expired' ? 'abgelaufen' : 'läuft ab'}</Badge>}
                       </span>
                     ))}
@@ -137,9 +139,9 @@ function AccountSection() {
                   <span className="text-xs text-muted">keine</span>
                 ) : (
                   has.map((k) => (
-                    <ChipTag key={k} title={k}>
+                    <Chip key={k} title={k}>
                       {PERMISSION_LABELS[k]}
-                    </ChipTag>
+                    </Chip>
                   ))
                 )}
               </span>
@@ -153,11 +155,11 @@ function AccountSection() {
             </span>
             <span className="flex flex-wrap gap-1.5">
               {extra.map((k) => (
-                <ChipTag key={k} title={k}>
+                <Chip key={k} title={k}>
                   {PERMISSION_LABELS[k as Permission] ?? k}
-                </ChipTag>
+                </Chip>
               ))}
-              <span className="self-center text-[11px] text-muted">nur auf diesem Kanal</span>
+              <span className="self-center text-micro text-muted">nur auf diesem Kanal</span>
             </span>
           </CardRow>
         ))}
@@ -177,7 +179,7 @@ function AboutCard() {
     status.kind === 'checking' ? (
       <span className="text-muted">Suche nach Updates…</span>
     ) : status.kind === 'up-to-date' ? (
-      <span className="text-muted">Aktuell · geprüft {formatDateTime(status.checkedAt)}</span>
+      <span className="text-muted">Aktuell · geprüft <RelativeTime value={status.checkedAt} /></span>
     ) : status.kind === 'available' ? (
       <span className="flex items-center gap-2">
         <Badge tone="accent">Version {status.version} verfügbar</Badge>
@@ -205,7 +207,7 @@ function AboutCard() {
         />
         <div className="flex gap-2">
           <Button onClick={() => void checkNow(true)} disabled={checking || busy}>
-            {checking ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
+            {checking ? <Spinner /> : <RefreshCw />}
             Nach Updates suchen
           </Button>
           {status.kind === 'available' && (
@@ -227,7 +229,7 @@ function AppearanceSection() {
       <CardHeader title="Darstellung" />
       <CardBody className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
-          <span className="text-[12.5px] font-semibold">Modus</span>
+          <span className="text-ui font-semibold">Modus</span>
           <Segmented
             name="theme"
             label="Modus"
@@ -265,7 +267,6 @@ type Editing = { id: string | null; name: string; body: string };
 
 function TemplateManager({ kind, create }: { kind: Template['kind']; create: boolean }) {
   const { me } = useSession();
-  const { setGuard } = useRouter();
   const { toast, fail } = useToast();
   const confirm = useConfirm();
   const templates = useQuery({ queryKey: keys.templates, queryFn: hub.templates });
@@ -280,10 +281,7 @@ function TemplateManager({ kind, create }: { kind: Template['kind']; create: boo
   const dirty = !!editing && (editing.id ? !!original && (editing.name !== original.name || editing.body !== original.body) : !!(editing.name.trim() || editing.body.trim()));
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
-  useEffect(() => {
-    setGuard(() => dirtyRef.current);
-    return () => setGuard(null);
-  }, [setGuard]);
+  useNavigationGuard(dirty, LEAVE_MESSAGE);
 
   // … and so does switching to another template or a new one.
   const setEditing = async (next: Editing | null) => {
@@ -345,7 +343,7 @@ function TemplateManager({ kind, create }: { kind: Template['kind']; create: boo
       <div className="flex justify-end gap-2">
         <Button onClick={() => void setEditing(null)}>Abbrechen</Button>
         <Button type="submit" variant="primary" disabled={!e.name.trim() || !e.body.trim() || saveTpl.isPending}>
-          {saveTpl.isPending && <LoaderCircle className="animate-spin" />}
+          {saveTpl.isPending && <Spinner />}
           Speichern
         </Button>
       </div>
@@ -389,7 +387,7 @@ function TemplateManager({ kind, create }: { kind: Template['kind']; create: boo
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="font-semibold">{t.name}</span>
                 <p className={cn('line-clamp-3 text-xs whitespace-pre-line text-muted', kind === 'hashtags' && 'font-mono')}>{t.body}</p>
-                <span className="text-[11px] text-muted">geändert {formatDateTime(t.updated_at)}</span>
+                <span className="text-micro text-muted">geändert <RelativeTime value={t.updated_at} /></span>
               </div>
               {canWrite && (
                 <div className="flex shrink-0 gap-1">

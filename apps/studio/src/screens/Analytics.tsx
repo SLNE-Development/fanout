@@ -1,3 +1,7 @@
+import { RelativeTime } from '@fanout/ui/components/time';
+import { formatCompact, formatDate, formatNumber } from '@fanout/ui/format';
+import { Notice } from '@fanout/ui/components/notice';
+import { ErrorState, LoadingState, Spinner } from '@fanout/ui/components/state';
 import { Button } from '@fanout/ui/components/button';
 import { Card, CardBody, CardHeader } from '@fanout/ui/components/card';
 import { Checkbox } from '@fanout/ui/components/checkbox';
@@ -5,19 +9,19 @@ import { EmptyState, PLATFORM_LABEL, SectionLabel } from '@fanout/ui/components/
 import { Table, Td, Th } from '@fanout/ui/components/table';
 import { useQuery } from '@tanstack/react-query';
 import { save } from '@tauri-apps/plugin-dialog';
-import { ChartLine, Download, LoaderCircle } from 'lucide-react';
+import { ChartLine, Download } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { axisTick, PLATFORM_COLOR, tickCompact, tooltipLabelStyle, tooltipStyle, valueInt } from '../components/charts';
 import { Main, Sidebar } from '../components/Shell';
-import { ChannelLabel, Delta, ErrorState, KpiCard, LoadingState, NavRow, Note, PanelHeader, PlatformIcon, PlatformLabel, Refreshing } from '../components/ui';
-import { formatAgo, formatCompact, formatDate, formatDuration, formatInt, formatPercent, formatSigned, isoDate } from '../lib/format';
+import { ChannelLabel, Delta, KpiCard, NavRow, PanelHeader, PlatformIcon, PlatformLabel, Refreshing } from '../components/ui';
+import { formatDuration, formatPercent, formatSigned, isoDate } from '../lib/format';
 import { files, hub, PLATFORMS } from '../lib/hub';
 import { canAnywhere } from '../lib/permissions';
 import { keys } from '../lib/query';
 import { useRouter } from '../lib/router';
 import { useSession } from '../lib/session';
-import { useToast } from '../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
 
 const PERIODS = [7, 28, 90] as const;
 type Period = (typeof PERIODS)[number];
@@ -47,7 +51,7 @@ function shortDate(iso: string): string {
 
 /** Compact number with the exact value as tooltip. */
 function Num({ value }: { value: number | null | undefined }) {
-  return <span title={value === null || value === undefined ? undefined : formatInt(value)}>{formatCompact(value)}</span>;
+  return <span title={value === null || value === undefined ? undefined : formatNumber(value)}>{formatCompact(value)}</span>;
 }
 
 export function Analytics() {
@@ -135,9 +139,9 @@ export function Analytics() {
         </div>
         <div className="flex-1" />
         <div className="m-2.5">
-          <Note className="text-[11.5px]">
-            Der Hub holt alle {SYNC_HOURS} Stunden neue Zahlen. Zuletzt: <b>{data ? formatAgo(data.last_sync_at) : '…'}</b>
-          </Note>
+          <Notice className="text-micro">
+            Der Hub holt alle {SYNC_HOURS} Stunden neue Zahlen. Zuletzt: <b>{data ? <RelativeTime value={data.last_sync_at} fallback="noch nie" /> : '…'}</b>
+          </Notice>
         </div>
       </Sidebar>
 
@@ -151,7 +155,7 @@ export function Analytics() {
           </div>
           {canExport && (
             <Button onClick={() => void exportCsv()} disabled={exporting} title={channelFilter ? 'Exportiert nur die ausgewählten Kanäle' : undefined}>
-              {exporting ? <LoaderCircle className="animate-spin" /> : <Download />}
+              {exporting ? <Spinner /> : <Download />}
               CSV exportieren
             </Button>
           )}

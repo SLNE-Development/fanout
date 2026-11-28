@@ -1,3 +1,8 @@
+import { RelativeTime } from '@fanout/ui/components/time';
+import { formatBytes } from '@fanout/ui/format';
+import { ToggleChip } from '@fanout/ui/components/chip';
+import { Notice } from '@fanout/ui/components/notice';
+import { ErrorState, LoadingState, Spinner } from '@fanout/ui/components/state';
 import { Badge } from '@fanout/ui/components/badge';
 import { Button } from '@fanout/ui/components/button';
 import { Dialog } from '@fanout/ui/components/dialog';
@@ -22,7 +27,6 @@ import {
   Image as ImageIcon,
   LayoutGrid,
   List,
-  LoaderCircle,
   Music,
   Pencil,
   Trash2,
@@ -30,20 +34,20 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
-import { ActionMenu } from '../components/ActionMenu';
+import { ActionMenu } from '@fanout/ui/components/action-menu';
 import { Dock, Main, Sidebar } from '../components/Shell';
 import { TagInput } from '../components/TagInput';
-import { Chip, ErrorState, KeyValue, LoadingState, NavRow, Note, PanelHeader, Refreshing, SearchField, Spinner } from '../components/ui';
+import { KeyValue, NavRow, PanelHeader, Refreshing, SearchField } from '../components/ui';
 import { ASSET_KIND_LABEL, VIDEO_EXTENSIONS } from '../lib/constants';
-import { useConfirm } from '../lib/confirm';
+import { useConfirm } from '@fanout/ui/components/confirm';
 import { useFileDrop } from '../lib/fileDrop';
-import { aspectLabel, formatBytes, formatDate, formatDuration } from '../lib/format';
+import { aspectLabel, formatDuration } from '../lib/format';
 import { files, hub, type Asset, type AssetFolder, type AssetKind } from '../lib/hub';
 import { cachedBlobUrl, fileExt, fileName, localSrc, probeAudio, probeImage, probeVideo } from '../lib/media';
 import { can, canAnywhere } from '../lib/permissions';
 import { keys, queryClient } from '../lib/query';
 import { useSession } from '../lib/session';
-import { useToast } from '../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
 import { useUploads } from '../lib/uploads';
 import { useDebounced } from '../lib/useDebounced';
 import { useInView } from '../lib/useInView';
@@ -146,7 +150,7 @@ function Preview({ asset, large = false }: { asset: Asset; large?: boolean }) {
         ) : image.isError ? (
           <ImageIcon aria-hidden="true" className="size-5" />
         ) : (
-          <Spinner label="Vorschau lädt" />
+          <Spinner label="Vorschau wird geladen" className="text-muted" />
         )
       ) : asset.kind === 'audio' ? (
         <Music aria-hidden="true" className="size-6 text-primary" />
@@ -159,7 +163,7 @@ function Preview({ asset, large = false }: { asset: Asset; large?: boolean }) {
       ) : (
         <span className="flex flex-col items-center gap-1">
           <File aria-hidden="true" className="size-6" />
-          <span className="font-mono text-[11px] uppercase">{fileExt(asset.name) || 'Datei'}</span>
+          <span className="font-mono text-micro uppercase">{fileExt(asset.name) || 'Datei'}</span>
         </span>
       )}
       {label && label !== '–' && <span className="absolute right-1.5 bottom-1.5 rounded-[3px] bg-black/70 px-1.5 font-mono text-[10.5px] text-white">{label}</span>}
@@ -297,7 +301,7 @@ export function Assets() {
         <li key={f.id} role="treeitem" aria-expanded={kids.length > 0 ? isOpen : undefined} aria-selected={folder === f.id}>
           <div
             className={cn(
-              'group flex h-7 items-center gap-1 rounded-sm pr-1 text-[13px] hover:bg-surface-raised',
+              'group flex h-7 items-center gap-1 rounded-sm pr-1 text-sm hover:bg-surface-raised',
               folder === f.id && 'bg-surface-raised shadow-[inset_2px_0_0_var(--accent)]',
             )}
             style={{ paddingLeft: 4 + depth * 16 }}
@@ -362,9 +366,9 @@ export function Assets() {
           <SearchField value={query} onChange={setQuery} placeholder="Name oder Tag…" label="Assets suchen" />
           <div className="flex flex-wrap gap-[5px]" role="group" aria-label="Art filtern">
             {KINDS.map((k) => (
-              <Chip key={k.value} active={kind === k.value} onClick={() => setKind(k.value)}>
+              <ToggleChip key={k.value} pressed={kind === k.value} onClick={() => setKind(k.value)}>
                 {k.label}
-              </Chip>
+              </ToggleChip>
             ))}
           </div>
         </div>
@@ -392,7 +396,7 @@ export function Assets() {
             </span>
           </div>
           {quota ? <Progress value={((usage.data?.bytes ?? 0) / quota) * 100} label="Speicherbelegung" /> : null}
-          <span className="text-[11px] text-muted">{quota ? 'Speicherlimit im Hub festgelegt' : 'Kein Speicherlimit festgelegt'}</span>
+          <span className="text-micro text-muted">{quota ? 'Speicherlimit im Hub festgelegt' : 'Kein Speicherlimit festgelegt'}</span>
         </div>
       </Sidebar>
 
@@ -461,7 +465,7 @@ export function Assets() {
             <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-x-4 gap-y-1.5">
               {assetUploads.slice(0, 6).map((u) => (
                 <div key={u.id} className="flex flex-col gap-1">
-                  <div className="flex items-center gap-1.5 text-[11px]">
+                  <div className="flex items-center gap-1.5 text-micro">
                     <span className="min-w-0 truncate font-mono">{u.name}</span>
                     <span className="ml-auto font-mono text-muted">{u.status === 'queued' ? 'wartet' : `${u.total ? Math.floor((u.sent / u.total) * 100) : 0} %`}</span>
                     <button type="button" aria-label={`Upload ${u.name} abbrechen`} onClick={() => uploads.cancel(u.id)} className="grid size-4 cursor-pointer place-items-center border-0 bg-transparent p-0 text-muted hover:text-text">
@@ -472,7 +476,7 @@ export function Assets() {
                 </div>
               ))}
             </div>
-            {assetUploads.length > 6 && <span className="text-[11px] text-muted">+ {assetUploads.length - 6} weitere</span>}
+            {assetUploads.length > 6 && <span className="text-micro text-muted">+ {assetUploads.length - 6} weitere</span>}
           </div>
         )}
 
@@ -508,7 +512,7 @@ export function Assets() {
                 <Preview asset={a} />
                 <span className="flex min-w-0 flex-col gap-[3px] px-[11px] pt-[9px] pb-[11px]">
                   <span className="truncate font-mono text-xs">{a.name}</span>
-                  <span className="truncate text-[11px] text-muted">{a.license_note ? `${a.license_note} · ${formatBytes(a.size)}` : assetMeta(a)}</span>
+                  <span className="truncate text-micro text-muted">{a.license_note ? `${a.license_note} · ${formatBytes(a.size)}` : assetMeta(a)}</span>
                 </span>
               </button>
             ))}
@@ -536,7 +540,9 @@ export function Assets() {
                     <Td>{ASSET_KIND_LABEL[a.kind]}</Td>
                     <Td className="font-mono text-xs text-muted">{assetMeta(a)}</Td>
                     <Td className="text-xs text-muted">{a.tags.join(', ') || '–'}</Td>
-                    <Td className="text-right text-xs text-muted">{formatDate(a.created_at)}</Td>
+                    <Td className="text-right text-xs text-muted">
+                      <RelativeTime value={a.created_at} />
+                    </Td>
                   </tr>
                 ))}
               </tbody>
@@ -577,7 +583,7 @@ export function Assets() {
           <>
             <Button onClick={() => setFolderDialog(null)}>Abbrechen</Button>
             <Button variant="primary" disabled={!folderDialog?.name.trim() || saveFolder.isPending} onClick={() => folderDialog && saveFolder.mutate(folderDialog)}>
-              {saveFolder.isPending && <LoaderCircle className="animate-spin" />}
+              {saveFolder.isPending && <Spinner />}
               {folderDialog?.mode === 'rename' ? 'Umbenennen' : 'Anlegen'}
             </Button>
           </>
@@ -672,7 +678,7 @@ function AssetDetails({ asset, folders, onClose, onChanged }: { asset: Asset; fo
   return (
     <Dock label="Asset-Details">
       <div className="flex items-center justify-between border-b border-line px-3 pt-3 pb-2">
-        <h2 className="text-[15px] font-semibold">Details</h2>
+        <h2 className="text-title font-semibold">Details</h2>
         <Button variant="ghost" size="icon" aria-label="Details schließen" onClick={onClose}>
           <X />
         </Button>
@@ -683,7 +689,7 @@ function AssetDetails({ asset, folders, onClose, onChanged }: { asset: Asset; fo
         ) : asset.kind === 'audio' ? (
           <div className="flex flex-col gap-2.5 rounded-md border border-line p-3.5" style={{ background: TINT.audio }}>
             <Music aria-hidden="true" className="size-6 text-primary" />
-            {blob.data ? <audio controls src={blob.data} className="w-full" aria-label={`${asset.name} abspielen`} /> : blob.isError ? <span className="text-xs text-danger">Konnte nicht geladen werden.</span> : <Spinner />}
+            {blob.data ? <audio controls src={blob.data} className="w-full" aria-label={`${asset.name} abspielen`} /> : blob.isError ? <span className="text-xs text-danger">Konnte nicht geladen werden.</span> : <Spinner label="Wird geladen…" className="text-muted" />}
           </div>
         ) : asset.kind === 'video' ? (
           videoSrc ? (
@@ -691,7 +697,7 @@ function AssetDetails({ asset, folders, onClose, onChanged }: { asset: Asset; fo
           ) : (
             <div className="grid h-[150px] place-items-center rounded-md" style={{ background: TINT.video }}>
               <Button onClick={() => void loadVideo()} disabled={videoState === 'loading'}>
-                {videoState === 'loading' ? <LoaderCircle className="animate-spin" /> : <Film />}
+                {videoState === 'loading' ? <Spinner /> : <Film />}
                 Vorschau laden ({formatBytes(asset.size)})
               </Button>
             </div>
@@ -699,7 +705,7 @@ function AssetDetails({ asset, folders, onClose, onChanged }: { asset: Asset; fo
         ) : asset.kind === 'font' ? (
           <div className="flex flex-col gap-1 rounded-md border border-line bg-surface-sunken p-3.5" style={font ? { fontFamily: font } : undefined}>
             <span className="text-[40px] leading-none font-semibold">Aa</span>
-            <span className="text-[15px]">Zwölf Boxkämpfer jagen Viktor quer über den großen Sylter Deich.</span>
+            <span className="text-title">Zwölf Boxkämpfer jagen Viktor quer über den großen Sylter Deich.</span>
           </div>
         ) : (
           <Preview asset={asset} large />
@@ -720,8 +726,8 @@ function AssetDetails({ asset, folders, onClose, onChanged }: { asset: Asset; fo
             }}
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
           />
-          <span className="text-[11px] text-muted">
-            hochgeladen von {asset.uploaded_by.name} · {formatDate(asset.created_at)}
+          <span className="text-micro text-muted">
+            hochgeladen von {asset.uploaded_by.name} · <RelativeTime value={asset.created_at} />
           </span>
         </div>
 
@@ -775,12 +781,12 @@ function AssetDetails({ asset, folders, onClose, onChanged }: { asset: Asset; fo
         </div>
 
         {asset.kind === 'audio' && (
-          <Note>Musik wird vor dem Upload ins Video geschnitten. Sounds aus der TikTok- oder Instagram-Bibliothek lassen sich beim Veröffentlichen nicht anhängen.</Note>
+          <Notice>Musik wird vor dem Upload ins Video geschnitten. Sounds aus der TikTok- oder Instagram-Bibliothek lassen sich beim Veröffentlichen nicht anhängen.</Notice>
         )}
 
         <div className="flex items-center gap-2">
           <Button onClick={() => void download()} disabled={downloading}>
-            {downloading ? <LoaderCircle className="animate-spin" /> : <Download />}
+            {downloading ? <Spinner /> : <Download />}
             Herunterladen
           </Button>
           {update.isPending && <Badge tone="muted">speichert…</Badge>}

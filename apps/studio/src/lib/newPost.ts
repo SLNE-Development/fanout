@@ -5,7 +5,7 @@ import { errorMessage, hub, type Media } from './hub';
 import { baseName, captureFrames, fileExt, localSrc, probeVideo, putThumb, rememberLocalMedia, thumbKey } from './media';
 import { invalidatePosts } from './query';
 import { sameRoute, useRouter, type Route } from './router';
-import { useToast } from './toast';
+import { useToast } from '@fanout/ui/components/toast';
 import { useUploads } from './uploads';
 
 export async function pickVideo(): Promise<string | null> {
@@ -50,7 +50,7 @@ const isCanceled = (err: unknown) => err instanceof Error && 'code' in err && (e
 
 /**
  * "Neuer Post": pick (or take a dropped) video → upload → create a draft. The composer opens only if the user
- * is still on the screen where they started; otherwise a toast and the upload list offer to open it. If the
+ * is still on the screen where they started; otherwise a toast with "Öffnen" (and the upload list) offers to open it. If the
  * draft cannot be created after the upload, the upload list offers to try again with the uploaded media.
  */
 export function useNewPost() {
@@ -70,8 +70,14 @@ export function useNewPost() {
         if (sameRoute(current(), origin)) {
           await navigate({ name: 'composer', postId: post.id });
         } else {
-          // The user moved on while the upload ran – do not pull them away; the upload list has "Öffnen".
-          toast({ tone: 'success', title: 'Entwurf angelegt', description: `„${post.title}“ – öffnen über die Upload-Liste in der Bibliothek.` });
+          // The user moved on while the upload ran – do not pull them away; offer to open it instead.
+          toast({
+            tone: 'success',
+            title: 'Entwurf angelegt',
+            description: `„${post.title || 'Ohne Titel'}“ ist bereit zum Bearbeiten.`,
+            duration: 10_000,
+            action: { label: 'Öffnen', onClick: openPost },
+          });
         }
       } catch (err) {
         uploads.setFollowUp(uploadId, {

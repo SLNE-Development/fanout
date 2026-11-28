@@ -1,6 +1,7 @@
+import { formatBytes } from '@fanout/ui/format';
+import { Spinner } from '@fanout/ui/components/state';
 import { Button } from '@fanout/ui/components/button';
-import { CircleAlert, Download, LoaderCircle, X } from 'lucide-react';
-import { formatBytes } from '../lib/format';
+import { CircleAlert, Download, X } from 'lucide-react';
 import { useUpdater } from '../lib/updater';
 
 /** Unobtrusive bottom-left card announcing a new release, with download progress. */
@@ -22,20 +23,20 @@ export function UpdateBanner() {
         {status.kind === 'error' ? (
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-danger" />
         ) : busy ? (
-          <LoaderCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0 animate-spin text-primary" />
+          <Spinner className="mt-0.5 text-primary" />
         ) : (
           <Download aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
         )}
         <div className="min-w-0 flex-1">
           {status.kind === 'available' && (
             <>
-              <p className="text-[12.5px] font-semibold">Version {status.version} ist verfügbar</p>
+              <p className="text-ui font-semibold">Version {status.version} ist verfügbar</p>
               {status.notes && <p className="mt-0.5 line-clamp-3 text-xs break-words text-muted">{status.notes}</p>}
             </>
           )}
           {status.kind === 'downloading' && (
             <>
-              <p className="text-[12.5px] font-semibold">Version {status.version} wird geladen…</p>
+              <p className="text-ui font-semibold">Version {status.version} wird geladen…</p>
               <p className="mt-0.5 text-xs text-muted tabular-nums">
                 {formatBytes(status.downloaded)}
                 {status.total ? ` von ${formatBytes(status.total)} · ${percent} %` : ''}
@@ -44,13 +45,13 @@ export function UpdateBanner() {
           )}
           {status.kind === 'installing' && (
             <>
-              <p className="text-[12.5px] font-semibold">Version {status.version} wird installiert…</p>
+              <p className="text-ui font-semibold">Version {status.version} wird installiert…</p>
               <p className="mt-0.5 text-xs text-muted">Fanout Studio startet gleich neu.</p>
             </>
           )}
           {status.kind === 'error' && (
             <>
-              <p className="text-[12.5px] font-semibold">Update fehlgeschlagen</p>
+              <p className="text-ui font-semibold">Update fehlgeschlagen</p>
               <p className="mt-0.5 text-xs break-words text-muted">{status.message}</p>
             </>
           )}

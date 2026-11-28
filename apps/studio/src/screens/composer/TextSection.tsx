@@ -1,3 +1,5 @@
+import { formatNumber } from '@fanout/ui/format';
+import { ToggleChip } from '@fanout/ui/components/chip';
 import { Button } from '@fanout/ui/components/button';
 import { Card, CardBody, CardHeader } from '@fanout/ui/components/card';
 import { Dialog } from '@fanout/ui/components/dialog';
@@ -7,13 +9,12 @@ import { cn } from '@fanout/ui/cn';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ChevronDown, FileText, Plus } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
-import { ActionMenu } from '../../components/ActionMenu';
-import { Chip, FieldHead, PlatformIcon, SwitchField } from '../../components/ui';
+import { ActionMenu } from '@fanout/ui/components/action-menu';
+import { FieldHead, PlatformIcon, SwitchField } from '../../components/ui';
 import { INSTAGRAM_MAX_HASHTAGS, TEXT_LIMIT, TITLE_LIMIT } from '../../lib/constants';
-import { formatInt } from '../../lib/format';
 import { hub, PLATFORMS, type Platform } from '../../lib/hub';
 import { keys, queryClient } from '../../lib/query';
-import { useToast } from '../../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
 import { countHashtags, enabledTargets, type Draft } from './draft';
 
 const HASHTAG_RE = /(^|\s)(#[\p{L}\p{N}_]+)/gu;
@@ -65,7 +66,7 @@ export function Counter({ platform, length, hashtags }: { platform: Platform; le
     <span className={cn('inline-flex items-center gap-1.5 text-xs', over && 'text-danger')}>
       <PlatformIcon platform={platform} label />
       <span className={cn('font-mono', over && 'font-semibold')}>
-        {formatInt(length)} / {formatInt(TEXT_LIMIT[platform])}
+        {formatNumber(length)} / {formatNumber(TEXT_LIMIT[platform])}
         {hashtags !== undefined && ` · ${hashtags} / ${INSTAGRAM_MAX_HASHTAGS} Hashtags`}
       </span>
     </span>
@@ -132,7 +133,7 @@ export function TextSection({
           textTemplates.length > 0 && (
             <ActionMenu
               label="Text-Vorlage einfügen"
-              triggerClassName="inline-flex h-7 w-auto gap-1.5 border-line bg-surface-raised px-2.5 text-[12.5px] font-medium hover:border-line-strong [&_svg]:size-3.5"
+              triggerClassName="inline-flex h-7 w-auto gap-1.5 border-line bg-surface-raised px-2.5 text-ui font-medium hover:border-line-strong [&_svg]:size-3.5"
               trigger={
                 <>
                   <FileText aria-hidden="true" />
@@ -194,27 +195,27 @@ export function TextSection({
         </div>
         {(hashtagSets.length > 0 || (canWriteTemplates && !readOnly)) && (
           <div className="flex flex-col gap-1.5">
-            <span className="text-[12.5px] font-semibold">Hashtag-Sets</span>
+            <span className="text-ui font-semibold">Hashtag-Sets</span>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Hashtag-Sets">
               {hashtagSets.map((set) => {
                 const on = setHasAll(draft.description, set.body);
                 return (
-                  <Chip
+                  <ToggleChip
                     key={set.id}
-                    active={on}
+                    pressed={on}
                     disabled={readOnly}
                     title={set.body}
                     onClick={() => update((d) => ({ ...d, description: on ? removeSet(d.description, set.body) : addSet(d.description, set.body) }))}
                   >
                     {set.name}
-                  </Chip>
+                  </ToggleChip>
                 );
               })}
               {canWriteTemplates && !readOnly && (
-                <Chip onClick={() => setNewSet({ name: '', body: hashtagsOf(draft.description).join(' ') })}>
+                <Button size="sm" className="rounded-full font-normal" onClick={() => setNewSet({ name: '', body: hashtagsOf(draft.description).join(' ') })}>
                   <Plus aria-hidden="true" />
                   Set anlegen
-                </Chip>
+                </Button>
               )}
             </div>
           </div>

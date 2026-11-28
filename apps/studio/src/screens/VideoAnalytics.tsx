@@ -1,3 +1,6 @@
+import { formatCompact, formatDateTime, formatDay, formatNumber, formatShortDateTime, plural } from '@fanout/ui/format';
+import { Notice } from '@fanout/ui/components/notice';
+import { ErrorState, LoadingState } from '@fanout/ui/components/state';
 import { Badge } from '@fanout/ui/components/badge';
 import { Button } from '@fanout/ui/components/button';
 import { Card, CardBody, CardHeader } from '@fanout/ui/components/card';
@@ -10,9 +13,9 @@ import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, X
 import { axisTick, PLATFORM_COLOR, tickCompact, tooltipLabelStyle, tooltipStyle, valueInt } from '../components/charts';
 import { PostThumb } from '../components/PostThumb';
 import { Main } from '../components/Shell';
-import { ErrorState, KpiCard, LoadingState, Note, PlatformLabel, StatusBadge } from '../components/ui';
+import { KpiCard, PlatformLabel, StatusBadge } from '../components/ui';
 import { PLATFORM_ABBR, YOUTUBE_TRAFFIC_SOURCES } from '../lib/constants';
-import { aspectLabel, formatCompact, formatDateTime, formatDuration, formatInt, formatPercent, plural } from '../lib/format';
+import { aspectLabel, formatDuration, formatPercent } from '../lib/format';
 import { errorMessage, hub, PLATFORMS, type Metrics, type Platform, type PostAnalytics } from '../lib/hub';
 import { keys } from '../lib/query';
 import { useRouter } from '../lib/router';
@@ -57,8 +60,7 @@ function Stat({ label, value, sub }: { label: string; value: ReactNode; sub?: Re
 
 /** Readable x-axis ticks: whole days for longer ranges, every few hours for the first days. */
 function timeTicks(min: number | undefined, max: number | undefined): { values?: number[]; format: (v: number) => string } {
-  const day = (v: number) => new Date(v).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
-  if (min === undefined || max === undefined || max <= min) return { format: day };
+  if (min === undefined || max === undefined || max <= min) return { format: formatDay };
   const hours = (max - min) / 3_600_000;
   const values: number[] = [];
   if (hours <= 48) {
@@ -67,13 +69,13 @@ function timeTicks(min: number | undefined, max: number | undefined): { values?:
     start.setMinutes(0, 0, 0);
     start.setHours(Math.ceil(start.getHours() / step) * step);
     for (let t = start.getTime(); t <= max; t += step * 3_600_000) values.push(t);
-    return { values, format: (v) => new Date(v).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) };
+    return { values, format: formatShortDateTime };
   }
   const stepDays = Math.max(1, Math.ceil(hours / 24 / 8));
   const start = new Date(min);
   start.setHours(24, 0, 0, 0);
   for (let d = new Date(start); d.getTime() <= max; d.setDate(d.getDate() + stepDays)) values.push(d.getTime());
-  return { values, format: day };
+  return { values, format: formatDay };
 }
 
 const daysSince = (iso: string) => Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000));
@@ -202,7 +204,7 @@ export function VideoAnalytics({ postId }: { postId: string }) {
               <KpiCard
                 key={key}
                 label={label}
-                value={<span title={formatInt(totals[key])}>{formatCompact(totals[key])}</span>}
+                value={<span title={formatNumber(totals[key])}>{formatCompact(totals[key])}</span>}
                 delta={<span className="text-muted">{breakdown(key)}</span>}
               />
             ))}
@@ -254,10 +256,10 @@ export function VideoAnalytics({ postId }: { postId: string }) {
                 <CardHeader title={<PlatformLabel platform="youtube" />} actions={youtube.isError ? <Badge tone="warning">Details nicht abrufbar</Badge> : undefined} />
                 <CardBody className="flex flex-col gap-3.5">
                   {youtube.isPending && hasYouTube && <p className="text-xs text-muted">Daten werden live von YouTube geladen…</p>}
-                  {youtube.isError && <Note tone="warning">{errorMessage(youtube.error)}</Note>}
+                  {youtube.isError && <Notice tone="warning">{errorMessage(youtube.error)}</Notice>}
                   {retention.length > 1 && (
                     <div className="flex flex-col gap-1.5">
-                      <span className="text-[12.5px] font-semibold">Zuschauerbindung</span>
+                      <span className="text-ui font-semibold">Zuschauerbindung</span>
                       <div className="h-[80px]" role="img" aria-label={`Zuschauerbindung fällt auf ${formatPercent(lastRetention?.watch_ratio ?? 0)} am Ende`}>
                         <ResponsiveContainer width="100%" height="100%">
                           <LineChart data={retention} margin={{ top: 4, right: 2, bottom: 0, left: 2 }}>
@@ -273,7 +275,7 @@ export function VideoAnalytics({ postId }: { postId: string }) {
                           </LineChart>
                         </ResponsiveContainer>
                       </div>
-                      <span className="flex justify-between text-[11px] text-muted">
+                      <span className="flex justify-between text-micro text-muted">
                         <span>0:00 · {formatPercent(retention[0]?.watch_ratio ?? 1)}</span>
                         <span>
                           {formatDuration(p.media?.duration_ms ?? null)} · {formatPercent(lastRetention?.watch_ratio ?? 0)}
@@ -287,13 +289,13 @@ export function VideoAnalytics({ postId }: { postId: string }) {
                       value={yt.avg_view_duration_s === null ? '–' : formatDuration(yt.avg_view_duration_s * 1000)}
                       sub={yt.avg_view_duration_s !== null && p.media?.duration_ms ? formatPercent((yt.avg_view_duration_s * 1000) / p.media.duration_ms) : undefined}
                     />
-                    <Stat label="Wiedergabezeit" value={yt.watch_time_minutes === null ? '–' : `${formatInt(Math.round(yt.watch_time_minutes / 60))} h`} />
-                    <Stat label="Aufrufe" value={formatInt(yt.views)} />
-                    <Stat label="Likes" value={formatInt(yt.likes)} />
+                    <Stat label="Wiedergabezeit" value={yt.watch_time_minutes === null ? '–' : `${formatNumber(Math.round(yt.watch_time_minutes / 60))} h`} />
+                    <Stat label="Aufrufe" value={formatNumber(yt.views)} />
+                    <Stat label="Likes" value={formatNumber(yt.likes)} />
                   </div>
                   {trafficTotal > 0 && (
                     <div className="flex flex-col gap-[7px]">
-                      <span className="text-[12.5px] font-semibold">Herkunft der Aufrufe</span>
+                      <span className="text-ui font-semibold">Herkunft der Aufrufe</span>
                       {youtube.data!.traffic_sources
                         .slice()
                         .sort((a, b) => b.views - a.views)
@@ -322,14 +324,14 @@ export function VideoAnalytics({ postId }: { postId: string }) {
                 <CardHeader title={<PlatformLabel platform="tiktok" />} actions={<Badge tone="muted">nur Gesamtwerte</Badge>} />
                 <CardBody className="flex flex-col gap-3.5">
                   <div className="grid grid-cols-2 gap-3">
-                    <Stat label="Aufrufe" value={formatInt(tt.views)} />
-                    <Stat label="Likes" value={formatInt(tt.likes)} />
-                    <Stat label="Kommentare" value={formatInt(tt.comments)} />
-                    <Stat label="Geteilt" value={formatInt(tt.shares)} />
+                    <Stat label="Aufrufe" value={formatNumber(tt.views)} />
+                    <Stat label="Likes" value={formatNumber(tt.likes)} />
+                    <Stat label="Kommentare" value={formatNumber(tt.comments)} />
+                    <Stat label="Geteilt" value={formatNumber(tt.shares)} />
                   </div>
-                  <Note>
+                  <Notice>
                     TikTok meldet nur Gesamtzahlen. Den Verlauf oben berechnet der Hub aus seinen regelmäßigen Abrufen; Wiedergabedauer und Herkunft der Aufrufe gibt TikTok nicht heraus.
-                  </Note>
+                  </Notice>
                 </CardBody>
               </Card>
             )}
@@ -338,12 +340,12 @@ export function VideoAnalytics({ postId }: { postId: string }) {
                 <CardHeader title={<PlatformLabel platform="instagram" />} />
                 <CardBody>
                   <div className="grid grid-cols-2 gap-3">
-                    <Stat label="Aufrufe" value={formatInt(ig.views)} />
-                    <Stat label="Erreichte Konten" value={formatInt(ig.reach)} />
-                    <Stat label="Gespeichert" value={formatInt(ig.saves)} />
-                    <Stat label="Geteilt" value={formatInt(ig.shares)} />
+                    <Stat label="Aufrufe" value={formatNumber(ig.views)} />
+                    <Stat label="Erreichte Konten" value={formatNumber(ig.reach)} />
+                    <Stat label="Gespeichert" value={formatNumber(ig.saves)} />
+                    <Stat label="Geteilt" value={formatNumber(ig.shares)} />
                     <Stat label="Ø Wiedergabe" value={ig.avg_view_duration_s === null ? '–' : formatDuration(ig.avg_view_duration_s * 1000)} />
-                    <Stat label="Likes" value={formatInt(ig.likes)} />
+                    <Stat label="Likes" value={formatNumber(ig.likes)} />
                   </div>
                 </CardBody>
               </Card>

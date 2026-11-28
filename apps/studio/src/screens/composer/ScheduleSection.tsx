@@ -1,3 +1,4 @@
+import { formatDateTime, formatTime } from '@fanout/ui/format';
 import { Badge } from '@fanout/ui/components/badge';
 import { Button } from '@fanout/ui/components/button';
 import { Card, CardBody, CardHeader } from '@fanout/ui/components/card';
@@ -10,13 +11,13 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { ExternalLink, RotateCcw } from 'lucide-react';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { ChannelLabel, FieldHead, PlatformLabel } from '../../components/ui';
-import { useConfirm } from '../../lib/confirm';
+import { useConfirm } from '@fanout/ui/components/confirm';
 import { TARGET_STATUS, YOUTUBE_PRIVACY } from '../../lib/constants';
-import { formatDateTime, formatTime, formatWhen, fromLocalInputs, timeZoneName, toLocalInputs, toRfc3339 } from '../../lib/format';
+import { formatWhen, fromLocalInputs, timeZoneName, toLocalInputs, toRfc3339 } from '../../lib/format';
 import { hub, type Me, type Post, type Target, type YouTubeOptions, type YouTubePrivacy } from '../../lib/hub';
 import { canOnChannel } from '../../lib/permissions';
 import { invalidatePosts, keys, queryClient } from '../../lib/query';
-import { useToast } from '../../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
 import { enabledTargets, type Draft, type ScheduleMode, type TargetDraft } from './draft';
 
 /** Next full hour (local), used as default when switching to a scheduled mode. */
@@ -140,8 +141,8 @@ export function ScheduleSection({ draft, update, readOnly }: { draft: Draft; upd
           <div className="grid grid-cols-3 gap-x-4 gap-y-3.5">
             <DateTimeInputs value={draft.sharedAt} disabled={readOnly} onChange={(iso) => update((d) => ({ ...d, sharedAt: iso }))} />
             <div className="flex min-w-0 flex-col gap-1.5">
-              <span className="text-[12.5px] font-semibold">Zeitzone</span>
-              <span className="flex h-7.5 items-center text-[13px] text-muted">{tz}</span>
+              <span className="text-ui font-semibold">Zeitzone</span>
+              <span className="flex h-7.5 items-center text-sm text-muted">{tz}</span>
             </div>
           </div>
         )}
@@ -150,7 +151,7 @@ export function ScheduleSection({ draft, update, readOnly }: { draft: Draft; upd
             <span className="text-xs text-muted">Zeiten in {tz}</span>
             {targets.map((t) => (
               <div key={t.channel.id} className="grid grid-cols-[180px_minmax(0,1fr)_minmax(0,1fr)] items-center gap-3">
-                <ChannelLabel channel={t.channel} bold className="text-[13px]" />
+                <ChannelLabel channel={t.channel} bold className="text-sm" />
                 <DateTimeInputs
                   compact
                   label={t.channel.display_name}
@@ -247,7 +248,7 @@ function TargetRow({ post, target, me }: { post: Post; target: Target; me: Me })
   return (
     <div className="flex flex-col gap-1.5 border-t border-line px-3.5 py-2.5">
       <div className="flex min-w-0 items-center gap-3">
-        <ChannelLabel channel={target.channel} bold className="w-[180px] shrink-0 text-[13px]" />
+        <ChannelLabel channel={target.channel} bold className="w-[180px] shrink-0 text-sm" />
         <Badge tone={s.tone}>{s.label}</Badge>
         <span className="text-xs text-muted">
           {target.published_at ? `veröffentlicht ${formatDateTime(target.published_at)}` : time ? `geplant ${formatWhen(time)}` : ''}

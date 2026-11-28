@@ -1,3 +1,6 @@
+import { formatAbsolute, formatTime } from '@fanout/ui/format';
+import { ToggleChip } from '@fanout/ui/components/chip';
+import { ErrorState, LoadingState } from '@fanout/ui/components/state';
 import { Badge } from '@fanout/ui/components/badge';
 import { Checkbox } from '@fanout/ui/components/checkbox';
 import { EmptyState, PLATFORM_LABEL, SectionLabel } from '@fanout/ui/components/misc';
@@ -10,10 +13,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { PostThumb } from '../components/PostThumb';
 import { Dock, Main, Sidebar } from '../components/Shell';
 import { UploadList } from '../components/UploadList';
-import { ChannelLabel, Chip, ErrorState, LoadingState, NavRow, PanelHeader, PlatformIcon, Refreshing, SearchField, StatusBadge } from '../components/ui';
+import { ChannelLabel, NavRow, PanelHeader, PlatformIcon, Refreshing, SearchField, StatusBadge } from '../components/ui';
 import { POST_STATUS, TARGET_STATUS, VIDEO_EXTENSIONS, VIDEO_FORMATS_LABEL } from '../lib/constants';
 import { useFileDrop } from '../lib/fileDrop';
-import { formatDay, formatTime, formatWhen } from '../lib/format';
+import { formatWhen, relativeDay } from '../lib/format';
 import { hub, PLATFORMS, type Channel, type Post, type PostStatus } from '../lib/hub';
 import { fileExt } from '../lib/media';
 import { useNewPost } from '../lib/newPost';
@@ -22,7 +25,7 @@ import { effectiveTime, isActive, targetTime } from '../lib/posts';
 import { keys } from '../lib/query';
 import { useRouter } from '../lib/router';
 import { useSession } from '../lib/session';
-import { useToast } from '../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
 import { useDebounced } from '../lib/useDebounced';
 
 type StatusFilter = 'all' | 'draft' | 'review' | 'approved' | 'scheduled' | 'live' | 'error';
@@ -136,9 +139,9 @@ export function Library() {
           <SearchField value={query} onChange={setQuery} placeholder="Posts suchen…" label="Posts suchen" />
           <div className="flex flex-wrap gap-[5px]" role="group" aria-label="Status filtern">
             {STATUS_FILTERS.map((f) => (
-              <Chip key={f.value} active={status === f.value} onClick={() => setStatus(f.value)}>
+              <ToggleChip key={f.value} pressed={status === f.value} onClick={() => setStatus(f.value)}>
                 {f.label}
-              </Chip>
+              </ToggleChip>
             ))}
           </div>
         </div>
@@ -248,13 +251,13 @@ export function Library() {
                       >
                         <span className={cn('w-[54px] shrink-0 font-mono text-xs', p.status === 'scheduled' ? 'text-primary' : 'text-muted')}>{formatTime(t)}</span>
                         <span className="flex min-w-0 flex-col gap-0.5">
-                          <span className="truncate text-[13px]">{p.title || 'Ohne Titel'}</span>
+                          <span className="truncate text-sm">{p.title || 'Ohne Titel'}</span>
                           <span className="flex items-center gap-1">
                             {[...new Set(p.targets.map((tg) => tg.channel.platform))].map((pl) => (
                               <PlatformIcon key={pl} platform={pl} label className="size-3" />
                             ))}
-                            <span className="text-[11px] text-muted">
-                              {formatDay(t)}
+                            <span className="text-micro text-muted" title={formatAbsolute(t)}>
+                              {relativeDay(t)}
                               {p.status !== 'scheduled' && ` · ${p.status === 'in_review' ? 'wartet auf Freigabe' : 'noch nicht geplant'}`}
                             </span>
                           </span>
@@ -295,6 +298,7 @@ function PostCard({ post, channels, onOpen }: { post: Post; channels: Channel[];
           const time = targetTime(post, t);
           let text: string;
           let tone = 'text-muted';
+          let exact: string | undefined;
           if (t.status === 'published') {
             text = TARGET_STATUS.published.label;
             tone = 'text-success';
@@ -306,11 +310,12 @@ function PostCard({ post, channels, onOpen }: { post: Post; channels: Channel[];
             tone = 'text-primary';
           } else {
             text = time ? formatWhen(time) : 'ohne Termin';
+            if (time) exact = formatAbsolute(time);
           }
           return (
             <div key={t.id} className="flex min-w-0 items-center gap-[7px] text-xs">
               <ChannelLabel channel={t.channel} className="min-w-0" />
-              <span className={cn('ml-auto max-w-[55%] shrink-0 truncate font-mono text-[11px]', tone)} title={text}>
+              <span className={cn('ml-auto max-w-[55%] shrink-0 truncate font-mono text-micro', tone)} title={exact ?? text}>
                 {text}
               </span>
             </div>
@@ -320,11 +325,11 @@ function PostCard({ post, channels, onOpen }: { post: Post; channels: Channel[];
           <div key={p} className="flex items-center gap-[7px] text-xs text-muted">
             <PlatformIcon platform={p} className="opacity-40 grayscale" />
             {PLATFORM_LABEL[p]}
-            <span className="ml-auto font-mono text-[11px]">aus</span>
+            <span className="ml-auto font-mono text-micro">aus</span>
           </div>
         ))}
         {post.targets.length === 0 && missing.length === 0 && <Badge tone="muted">Noch keine Kanäle</Badge>}
-        {post.campaign && <span className="truncate text-[11px] text-muted">{post.campaign}</span>}
+        {post.campaign && <span className="truncate text-micro text-muted">{post.campaign}</span>}
       </div>
     </button>
   );

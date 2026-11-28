@@ -1,8 +1,9 @@
+import { formatBytes } from '@fanout/ui/format';
+import { Spinner } from '@fanout/ui/components/state';
 import { Button } from '@fanout/ui/components/button';
 import { Progress } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
-import { CircleAlert, CircleCheck, Film, LoaderCircle, X } from 'lucide-react';
-import { formatBytes } from '../lib/format';
+import { CircleAlert, CircleCheck, Film, X } from 'lucide-react';
 import { uploadSpeed, useUploads, type UploadItem } from '../lib/uploads';
 
 function statusText(item: UploadItem): string {
@@ -55,7 +56,7 @@ export function UploadList({ kinds }: { kinds?: UploadItem['kind'][] }) {
               {failed(item) ? (
                 <CircleAlert aria-hidden="true" className="size-4 shrink-0 text-danger" />
               ) : item.followUp?.state === 'pending' ? (
-                <LoaderCircle aria-hidden="true" className="size-4 shrink-0 animate-spin text-muted" />
+                <Spinner className="text-muted" />
               ) : item.status === 'done' ? (
                 <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-success" />
               ) : (
@@ -76,7 +77,7 @@ export function UploadList({ kinds }: { kinds?: UploadItem['kind'][] }) {
             )}
             {(detail(item) || item.followUp?.action) && (
               <div className="flex min-w-0 items-center gap-2">
-                <span className={cn('min-w-0 flex-1 text-[11px] text-muted', failed(item) && 'text-danger', item.followUp?.state === 'done' && 'text-success')}>{detail(item)}</span>
+                <span className={cn('min-w-0 flex-1 text-micro text-muted', failed(item) && 'text-danger', item.followUp?.state === 'done' && 'text-success')}>{detail(item)}</span>
                 {item.followUp?.action && (
                   <Button size="sm" variant={item.followUp.state === 'error' ? 'default' : 'link'} className="shrink-0" onClick={item.followUp.action.run}>
                     {item.followUp.action.label}

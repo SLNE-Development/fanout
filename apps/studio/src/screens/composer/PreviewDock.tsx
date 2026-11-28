@@ -70,7 +70,7 @@ function Phone({ platform, target, draft, image }: { platform: Platform; target:
     >
       {image && <img src={image} alt="" className={cn('absolute inset-0 size-full', landscape ? 'object-contain' : 'object-cover')} />}
       {landscape && !image && <div className="absolute inset-x-0 top-1/2 h-[135px] -translate-y-1/2 bg-black/30" />}
-      <div className="absolute inset-x-0 top-0 flex items-center justify-between px-3 pt-2.5 text-[11px] font-semibold drop-shadow">
+      <div className="absolute inset-x-0 top-0 flex items-center justify-between px-3 pt-2.5 text-micro font-semibold drop-shadow">
         <span>{platform === 'youtube' ? 'Shorts' : platform === 'instagram' ? (story ? name : 'Reels') : 'Für dich'}</span>
         {story && <span className="h-0.5 flex-1 rounded-full bg-white/60 ml-2" />}
       </div>
@@ -174,7 +174,7 @@ export function PreviewDock({ draft, checks, playbackSrc, onClose }: { draft: Dr
         {sorted.map((c, i) => {
           const Icon = CHECK_ICON[c.level];
           return (
-            <li key={i} className={cn('flex items-start gap-2.5 px-3.5 py-2.5 text-[12.5px]', i > 0 && 'border-t border-line')}>
+            <li key={i} className={cn('flex items-start gap-2.5 px-3.5 py-2.5 text-ui', i > 0 && 'border-t border-line')}>
               <Icon aria-label={c.level === 'ok' ? 'in Ordnung' : c.level === 'warn' ? 'Hinweis' : 'Fehler'} className={cn('mt-0.5 size-3.5 shrink-0', CHECK_TONE[c.level])} />
               <span>{c.text}</span>
             </li>
