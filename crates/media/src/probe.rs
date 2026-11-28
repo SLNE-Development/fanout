@@ -94,7 +94,10 @@ pub async fn probe(
             "json".as_ref(),
             "-show_format".as_ref(),
             "-show_streams".as_ref(),
-            path.as_os_str(),
+            crate::paths::INPUT_GUARD[0].as_ref(),
+            crate::paths::INPUT_GUARD[1].as_ref(),
+            "-i".as_ref(),
+            crate::paths::file_url(path).as_os_str(),
         ],
         cancel,
     )

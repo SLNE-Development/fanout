@@ -334,6 +334,8 @@ impl<'a> Builder<'a> {
         let mut it = parts.into_iter();
         let (mut v, mut a, mut len, _) = it.next().expect("at least one segment");
         for (vi, ai, li, xf) in it {
+            // Never fade longer than half of either neighbour (keeps offsets non-negative).
+            let xf = xf.min(len / 2).min(li / 2);
             if xf > 0 {
                 let d = secs(xf);
                 if let (Some(pv), Some(cv)) = (&v, &vi) {
@@ -347,7 +349,7 @@ impl<'a> Builder<'a> {
                 let la = self.label("a");
                 self.chain(format!("{a}{ai}acrossfade=d={d}:c1=tri:c2=tri{la}"));
                 a = la;
-                len = len + li - xf;
+                len = len.saturating_add(li).saturating_sub(xf);
             } else {
                 match (&v, &vi) {
                     (Some(pv), Some(cv)) => {
@@ -394,12 +396,30 @@ fn local(source: &crate::project::MediaSource) -> Result<&str> {
         .ok_or_else(|| MediaError::UnresolvedSource(source.to_string()))
 }
 
-fn clip_segment<'p>(clip: &'p Clip, facts: &Facts, first: bool) -> Result<Segment<'p>> {
+/// Rejects ranges that start at or after the end of a (non-image) source.
+fn check_in_source(at: &str, in_ms: u64, f: &SourceFacts) -> Result<()> {
+    if !f.is_image && f.duration_ms > 0 && in_ms >= f.duration_ms {
+        return Err(MediaError::InvalidProject(vec![
+            crate::project::ValidationError {
+                path: at.to_string(),
+                kind: crate::project::ValidationErrorKind::OutsideSource {
+                    in_ms,
+                    duration_ms: f.duration_ms,
+                },
+            },
+        ]));
+    }
+    Ok(())
+}
+
+fn clip_segment<'p>(clip: &'p Clip, facts: &Facts, index: usize) -> Result<Segment<'p>> {
+    let first = index == 0;
     let path = local(&clip.source)?;
     let f = *facts_for(facts, path)?;
     if !f.has_video {
         return Err(MediaError::NoVideoStream(PathBuf::from(path)));
     }
+    check_in_source(&format!("video[{index}]"), clip.in_ms, &f)?;
     let out = if f.is_image || f.duration_ms == 0 {
         clip.out_ms
     } else {
@@ -422,17 +442,18 @@ fn clip_segment<'p>(clip: &'p Clip, facts: &Facts, first: bool) -> Result<Segmen
     })
 }
 
-fn ref_segment<'p>(r: &'p ClipRef, facts: &Facts) -> Result<Segment<'p>> {
+fn ref_segment<'p>(r: &'p ClipRef, facts: &Facts, at: &str) -> Result<Segment<'p>> {
     let path = local(&r.source)?;
     let f = *facts_for(facts, path)?;
     if !f.has_video {
         return Err(MediaError::NoVideoStream(PathBuf::from(path)));
     }
+    check_in_source(at, r.in_ms, &f)?;
     let end = r.out_ms.unwrap_or(f.duration_ms);
     let end = if f.is_image {
-        end.max(r.in_ms + 1)
+        end.max(r.in_ms.saturating_add(1))
     } else {
-        end.min(f.duration_ms.max(r.in_ms + 1))
+        end.min(f.duration_ms.max(r.in_ms.saturating_add(1)))
     };
     Ok(Segment {
         path,
@@ -473,7 +494,7 @@ pub fn build(project: &Project, facts: &Facts, opts: &GraphOptions) -> Result<Pl
     // --- main timeline -------------------------------------------------------------------------
     let mut parts = Vec::new();
     for (i, clip) in project.video.iter().enumerate() {
-        let seg = clip_segment(clip, facts, i == 0)?;
+        let seg = clip_segment(clip, facts, i)?;
         let (v, a) = b.segment(&seg);
         parts.push((v, a, seg.out_ms(), seg.crossfade_ms));
     }
@@ -553,6 +574,9 @@ pub fn build(project: &Project, facts: &Facts, opts: &GraphOptions) -> Result<Pl
                     let path = local(src)?;
                     let f = *facts_for(facts, path)?;
                     let still = f.is_image || o.kind == OverlayKind::Image;
+                    if !still {
+                        check_in_source(&format!("overlays[{i}]"), o.in_ms, &f)?;
+                    }
                     let pre = if still {
                         vec![
                             "-loop".into(),
@@ -668,7 +692,7 @@ pub fn build(project: &Project, facts: &Facts, opts: &GraphOptions) -> Result<Pl
     let mut voice = vec![main_audio];
     let mut ducked = Vec::new();
     let mut plain = Vec::new();
-    for t in &project.audio {
+    for (ti, t) in project.audio.iter().enumerate() {
         if t.start_ms >= main_ms {
             continue;
         }
@@ -679,6 +703,7 @@ pub fn build(project: &Project, facts: &Facts, opts: &GraphOptions) -> Result<Pl
                 .push(format!("audio track {path} has no audio stream, skipped"));
             continue;
         }
+        check_in_source(&format!("audio[{ti}]"), t.in_ms, &f)?;
         let len = t.length_ms().min(main_ms - t.start_ms);
         let k = b.input(
             vec!["-ss".into(), secs(t.in_ms), "-t".into(), secs(len)],
@@ -751,13 +776,13 @@ pub fn build(project: &Project, facts: &Facts, opts: &GraphOptions) -> Result<Pl
     if project.intro.is_some() || project.outro.is_some() {
         let mut parts = Vec::new();
         if let Some(r) = &project.intro {
-            let seg = ref_segment(r, facts)?;
+            let seg = ref_segment(r, facts, "intro")?;
             let (sv, sa) = b.segment(&seg);
             parts.push((sv, sa, seg.out_ms(), 0));
         }
         parts.push((v.clone(), a.clone(), main_ms, 0));
         if let Some(r) = &project.outro {
-            let seg = ref_segment(r, facts)?;
+            let seg = ref_segment(r, facts, "outro")?;
             let (sv, sa) = b.segment(&seg);
             parts.push((sv, sa, seg.out_ms(), 0));
         }
@@ -1217,6 +1242,78 @@ anullsrc=r=48000:cl=stereo,atrim=end=1[a4];
             prev.filter
                 .contains("loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[aout]")
         );
+    }
+
+    fn opts_for(s: &EncodeSettings) -> GraphOptions<'_> {
+        GraphOptions {
+            settings: s,
+            subtitles_ass: None,
+            work_dir: Path::new("."),
+            default_font: None,
+            loudnorm: LoudnormStage::Off,
+            audio_only: false,
+        }
+    }
+
+    #[test]
+    fn oversized_crossfade_is_clamped() {
+        // Bypasses validation on purpose: the builder itself must not underflow.
+        let mut p = Project::new(1920, 1080, 30.0);
+        p.video.push(clip("a.mp4", 0, 1000));
+        let mut b = clip("a.mp4", 0, 600);
+        b.transition_in = Some(Transition {
+            kind: TransitionKind::Crossfade,
+            duration_ms: u64::MAX,
+        });
+        p.video.push(b);
+        let s = Preset::Youtube.settings(&p.canvas);
+        let plan = build(&p, &facts(), &opts_for(&s)).unwrap();
+        // Clamped to half of the shorter neighbour: 300 ms.
+        assert!(
+            plan.filter
+                .contains("xfade=transition=fade:duration=0.3:offset=0.7"),
+            "{}",
+            plan.filter
+        );
+        assert_eq!(plan.duration_ms, 1300);
+    }
+
+    #[test]
+    fn ranges_outside_the_source_fail() {
+        let mut p = Project::new(1920, 1080, 30.0);
+        let s = Preset::Youtube.settings(&p.canvas);
+        p.video.push(clip("a.mp4", 60_000, 61_000));
+        match build(&p, &facts(), &opts_for(&s)) {
+            Err(MediaError::InvalidProject(e)) => {
+                assert_eq!(e[0].path, "video[0]");
+                assert!(matches!(
+                    e[0].kind,
+                    ValidationErrorKind::OutsideSource {
+                        in_ms: 60_000,
+                        duration_ms: 60_000
+                    }
+                ));
+            }
+            other => panic!("{other:?}"),
+        }
+        let mut p = Project::new(1920, 1080, 30.0);
+        p.video.push(clip("a.mp4", 0, 1000));
+        p.audio.push(AudioTrack {
+            id: String::new(),
+            source: MediaSource::path("music.mp3"),
+            role: AudioRole::Music,
+            start_ms: 0,
+            in_ms: 70_000,
+            out_ms: 80_000,
+            gain_db: 0.0,
+            duck: false,
+            fade_in_ms: 0,
+            fade_out_ms: 0,
+        });
+        match build(&p, &facts(), &opts_for(&s)) {
+            Err(MediaError::InvalidProject(e)) => assert_eq!(e[0].path, "audio[0]"),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

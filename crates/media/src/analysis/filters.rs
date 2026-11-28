@@ -40,13 +40,9 @@ fn null_output(args: &mut Vec<OsString>) {
 }
 
 fn input_args(path: &Path) -> Vec<OsString> {
-    vec![
-        "-hide_banner".into(),
-        "-nostdin".into(),
-        "-nostats".into(),
-        "-i".into(),
-        path.as_os_str().into(),
-    ]
+    let mut v: Vec<OsString> = vec!["-hide_banner".into(), "-nostdin".into(), "-nostats".into()];
+    v.extend(crate::paths::input_args(path));
+    v
 }
 
 /// Silent stretches (silencedetect). A silence running to the end is closed at `duration_ms`.

@@ -523,28 +523,59 @@ pub struct ValidationError {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "code", rename_all = "snake_case")]
 pub enum ValidationErrorKind {
-    UnsupportedVersion { found: u32, supported: u32 },
+    UnsupportedVersion {
+        found: u32,
+        supported: u32,
+    },
     InvalidCanvas,
     InvalidFps,
     EmptyTimeline,
-    InvalidRange { start_ms: u64, end_ms: u64 },
-    InvalidSpeed { speed: f64 },
+    InvalidRange {
+        start_ms: u64,
+        end_ms: u64,
+    },
+    InvalidSpeed {
+        speed: f64,
+    },
     KeyframesNotSorted,
-    KeyframeOutsideClip { at_ms: u64 },
+    KeyframeOutsideClip {
+        at_ms: u64,
+    },
     InvalidCrop,
     CropSizeChanges,
-    InvalidZoom { scale: f64 },
+    InvalidZoom {
+        scale: f64,
+    },
     InvalidRect,
     InvalidOpacity,
     InvalidVolume,
     MissingSource,
     MissingText,
-    InvalidColor { value: String },
-    TransitionTooLong { duration_ms: u64, max_ms: u64 },
+    InvalidColor {
+        value: String,
+    },
+    TransitionTooLong {
+        duration_ms: u64,
+        max_ms: u64,
+    },
     FadesTooLong,
-    InvalidLoudness { lufs: f32 },
+    InvalidLoudness {
+        lufs: f32,
+    },
     InvalidWatermarkSize,
-    OutsideTimeline { end_ms: u64, timeline_ms: u64 },
+    OutsideTimeline {
+        end_ms: u64,
+        timeline_ms: u64,
+    },
+    /// A path that is not a plain local file (URL/protocol, leading `-`, control characters).
+    UnsafePath {
+        reason: String,
+    },
+    /// Range starts at or after the end of the source (checked by the renderer after probing).
+    OutsideSource {
+        in_ms: u64,
+        duration_ms: u64,
+    },
 }
 
 /// Parses `#RRGGBB` / `#RRGGBBAA` into `(r, g, b, a)`.
@@ -822,12 +853,18 @@ impl Project {
             if !(o.opacity.is_finite() && (0.0..=1.0).contains(&o.opacity)) {
                 e.push(format!("{p}.opacity"), K::InvalidOpacity);
             }
-            if o.fade_ms * 2 > o.end_ms.saturating_sub(o.start_ms) {
+            if o.fade_ms
+                .checked_mul(2)
+                .is_none_or(|f| f > o.end_ms.saturating_sub(o.start_ms))
+            {
                 e.push(format!("{p}.fade_ms"), K::FadesTooLong);
             }
             match o.kind {
                 OverlayKind::Text => match &o.text {
                     Some(t) if !t.text.trim().is_empty() => {
+                        if let Some(font) = &t.font_file {
+                            validate_local_path(&mut e, &format!("{p}.text.font_file"), font);
+                        }
                         for (field, col) in [
                             ("color", Some(&t.color)),
                             ("box_color", t.box_color.as_ref()),
@@ -866,7 +903,10 @@ impl Project {
             if !(a.gain_db.is_finite() && (-60.0..=24.0).contains(&a.gain_db)) {
                 e.push(format!("{p}.gain_db"), K::InvalidVolume);
             }
-            if a.fade_in_ms + a.fade_out_ms > a.length_ms() {
+            if a.fade_in_ms
+                .checked_add(a.fade_out_ms)
+                .is_none_or(|f| f > a.length_ms())
+            {
                 e.push(p.clone(), K::FadesTooLong);
             }
         }
@@ -916,12 +956,33 @@ pub(crate) fn transition_overlap(c: &Clip) -> u64 {
 }
 
 fn validate_source(e: &mut Errors, path: &str, s: &MediaSource) {
-    let empty = match s {
-        MediaSource::Path { path } => path.trim().is_empty(),
-        MediaSource::Asset { id } | MediaSource::Media { id } => id.trim().is_empty(),
-    };
-    if empty {
-        e.push(path, ValidationErrorKind::MissingSource);
+    match s {
+        MediaSource::Path { path: p } => validate_local_path(e, path, p),
+        MediaSource::Asset { id } | MediaSource::Media { id } => {
+            if id.trim().is_empty() {
+                e.push(path, ValidationErrorKind::MissingSource);
+            }
+        }
+    }
+}
+
+fn validate_local_path(e: &mut Errors, path: &str, value: &str) {
+    use crate::paths::PathProblem;
+    match crate::paths::check_local_path(value) {
+        Ok(()) => {}
+        Err(PathProblem::Empty) => e.push(path, ValidationErrorKind::MissingSource),
+        Err(problem) => e.push(
+            path,
+            ValidationErrorKind::UnsafePath {
+                reason: match problem {
+                    PathProblem::LeadingDash => "leading_dash",
+                    PathProblem::Scheme => "scheme",
+                    PathProblem::ControlCharacter => "control_character",
+                    PathProblem::Empty => "empty",
+                }
+                .to_string(),
+            },
+        ),
     }
 }
 
@@ -1168,6 +1229,127 @@ mod tests {
                 "{path} {code}: {got:?}"
             );
         }
+    }
+
+    fn track(path: &str, fade_in_ms: u64, fade_out_ms: u64) -> AudioTrack {
+        AudioTrack {
+            id: String::new(),
+            source: MediaSource::path(path),
+            role: AudioRole::Music,
+            start_ms: 0,
+            in_ms: 0,
+            out_ms: 1000,
+            gain_db: 0.0,
+            duck: false,
+            fade_in_ms,
+            fade_out_ms,
+        }
+    }
+
+    fn overlay(
+        kind: OverlayKind,
+        source: Option<&str>,
+        text: Option<TextStyle>,
+        fade_ms: u64,
+    ) -> Overlay {
+        Overlay {
+            id: String::new(),
+            kind,
+            source: source.map(MediaSource::path),
+            start_ms: 0,
+            end_ms: 500,
+            in_ms: 0,
+            rect: Rect::FULL,
+            opacity: 1.0,
+            text,
+            fade_ms,
+        }
+    }
+
+    fn text(font_file: Option<&str>) -> TextStyle {
+        TextStyle {
+            text: "x".into(),
+            font_size: 10,
+            color: "#FFFFFF".into(),
+            font_file: font_file.map(String::from),
+            box_color: None,
+            align: TextAlign::Center,
+        }
+    }
+
+    #[test]
+    fn rejects_unsafe_paths_everywhere() {
+        let mut p = Project::new(1080, 1920, 30.0);
+        p.video.push(clip("concat:a.mp4|b.mp4", 0, 1000));
+        p.video.push(clip("-f", 0, 1000));
+        p.intro = Some(ClipRef {
+            source: MediaSource::path("http://evil.example/x.mp4"),
+            in_ms: 0,
+            out_ms: None,
+        });
+        p.audio
+            .push(track("subfile,,start,0,end,9,,:/etc/passwd", 0, 0));
+        p.watermark = Some(Watermark {
+            source: MediaSource::path("pipe:0"),
+            position: Corner::TopLeft,
+            opacity: 1.0,
+            size: 0.1,
+            margin: 0.0,
+        });
+        p.overlays.push(overlay(
+            OverlayKind::Text,
+            None,
+            Some(text(Some("file:/etc/passwd"))),
+            0,
+        ));
+        p.overlays
+            .push(overlay(OverlayKind::Video, Some("a\nb.mp4"), None, 0));
+        let got = codes(&p);
+        for path in [
+            "video[0].source",
+            "video[1].source",
+            "intro.source",
+            "audio[0].source",
+            "watermark.source",
+            "overlays[0].text.font_file",
+            "overlays[1].source",
+        ] {
+            assert!(
+                got.iter().any(|(p, c)| p == path && c == "unsafe_path"),
+                "{path}: {got:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn huge_values_do_not_overflow() {
+        let mut p = Project::new(1080, 1920, 30.0);
+        p.video.push(clip("a.mp4", 0, 1000));
+        p.overlays
+            .push(overlay(OverlayKind::Text, None, Some(text(None)), u64::MAX));
+        p.audio.push(track("m.mp3", u64::MAX, u64::MAX));
+        p.intro = Some(ClipRef {
+            source: MediaSource::path("i.mp4"),
+            in_ms: u64::MAX,
+            out_ms: Some(u64::MAX),
+        });
+        let got = codes(&p);
+        assert!(
+            got.iter()
+                .any(|(p, c)| p == "overlays[0].fade_ms" && c == "fades_too_long"),
+            "{got:?}"
+        );
+        assert!(
+            got.iter()
+                .any(|(p, c)| p == "audio[0]" && c == "fades_too_long"),
+            "{got:?}"
+        );
+        assert!(
+            got.iter()
+                .any(|(p, c)| p == "intro" && c == "invalid_range"),
+            "{got:?}"
+        );
+        p.derive();
     }
 
     #[test]

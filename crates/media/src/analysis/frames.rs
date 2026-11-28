@@ -21,19 +21,21 @@ pub enum ImageFormat {
 pub const SHARPNESS_WIDTH: u32 = 320;
 
 fn frame_args(path: &Path, at_ms: u64, vf: &str) -> Vec<OsString> {
-    vec![
+    let mut v: Vec<OsString> = vec![
         "-hide_banner".into(),
         "-nostdin".into(),
         "-ss".into(),
         crate::render::secs(at_ms).into(),
-        "-i".into(),
-        path.as_os_str().into(),
+    ];
+    v.extend(crate::paths::input_args(path));
+    v.extend::<[OsString; 5]>([
         "-frames:v".into(),
         "1".into(),
         "-an".into(),
         "-vf".into(),
         vf.into(),
-    ]
+    ]);
+    v
 }
 
 /// Encodes the frame at `at_ms` as JPEG or PNG. `max_width` downsizes (keeps aspect, never upscales).

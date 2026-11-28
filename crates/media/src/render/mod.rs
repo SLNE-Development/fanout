@@ -121,8 +121,7 @@ fn ffmpeg_args(ff: &Ffmpeg, plan: &Plan, script: &Path) -> Vec<OsString> {
     ];
     for input in &plan.inputs {
         args.extend(input.pre_args.iter().map(OsString::from));
-        args.push("-i".into());
-        args.push(input.path.clone().into());
+        args.extend(crate::paths::input_args(Path::new(&input.path)));
     }
     if ff.version.major() >= 7 {
         args.push("-/filter_complex".into());
@@ -166,6 +165,23 @@ pub async fn render(
     cancel: Option<&CancellationToken>,
 ) -> Result<RenderReport> {
     project.validate().map_err(MediaError::InvalidProject)?;
+    for (field, p) in [
+        ("subtitles_ass", opts.subtitles_ass.as_ref()),
+        ("default_font", opts.default_font.as_ref()),
+    ] {
+        if let Some(p) = p
+            && crate::paths::check_local_path(&p.to_string_lossy()).is_err()
+        {
+            return Err(MediaError::InvalidProject(vec![
+                crate::project::ValidationError {
+                    path: field.to_string(),
+                    kind: crate::project::ValidationErrorKind::UnsafePath {
+                        reason: "not_a_local_file".into(),
+                    },
+                },
+            ]));
+        }
+    }
     let facts = collect_facts(ff, project, cancel).await?;
     let settings = opts.preset.settings(&project.canvas);
 
@@ -279,7 +295,7 @@ pub async fn render(
         "pipe:1",
         "-nostats",
     ]));
-    tail.push(opts.output.as_os_str().into());
+    tail.push(crate::paths::file_url(&opts.output));
     let result = run_plan(ff, &plan, &work_dir, "render", tail, cancel, |us| {
         emit(
             progress.as_ref(),

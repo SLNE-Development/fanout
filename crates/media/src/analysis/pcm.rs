@@ -36,8 +36,7 @@ pub async fn decode_mono(
         args.push("-t".into());
         args.push(crate::render::secs(end.saturating_sub(start)).into());
     }
-    args.push("-i".into());
-    args.push(path.as_os_str().into());
+    args.extend(crate::paths::input_args(path));
     for a in ["-map", "0:a:0", "-vn", "-ac", "1", "-ar"] {
         args.push(a.into());
     }

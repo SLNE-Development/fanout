@@ -13,6 +13,7 @@
 pub mod analysis;
 pub mod error;
 pub mod ffmpeg;
+pub mod paths;
 pub mod probe;
 mod process;
 pub mod project;
