@@ -111,7 +111,7 @@ export function Library() {
 
   return (
     <>
-      <Sidebar label="Kampagnen und Filter">
+      <Sidebar label="Kampagnen und Filter" collapseKey="library">
         <PanelHeader title="Kampagnen" />
         <div className="flex flex-col gap-3.5 px-2.5 pb-2">
           <label className="flex h-7 items-center gap-2 rounded-sm border border-line bg-surface-sunken px-2 text-muted focus-within:outline-2 focus-within:outline-primary">

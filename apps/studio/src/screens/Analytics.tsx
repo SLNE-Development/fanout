@@ -85,7 +85,7 @@ export function Analytics() {
 
   return (
     <>
-      <Sidebar label="Filter" width={230}>
+      <Sidebar label="Filter" width={230} collapseKey="analytics">
         <PanelHeader title="Filter" />
         <SideLabel className="pt-1">Zeitraum</SideLabel>
         <nav aria-label="Zeitraum" className="flex flex-col gap-0.5 px-2">

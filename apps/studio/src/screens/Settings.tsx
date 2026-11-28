@@ -41,7 +41,7 @@ export function Settings({ section }: { section: SettingsSection }) {
 
   return (
     <>
-      <Sidebar label="Einstellungsbereiche" width={220}>
+      <Sidebar label="Einstellungsbereiche" width={220} collapseKey="settings">
         <PanelHeader title="Einstellungen" />
         <nav aria-label="Einstellungen" className="flex flex-col gap-0.5 px-2">
           {SECTIONS.map((s) => (

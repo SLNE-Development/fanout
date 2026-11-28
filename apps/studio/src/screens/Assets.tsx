@@ -352,7 +352,7 @@ export function Assets() {
 
   return (
     <>
-      <Sidebar label="Asset-Ordner">
+      <Sidebar label="Asset-Ordner" collapseKey="assets">
         <PanelHeader
           title="Assets"
           actions={

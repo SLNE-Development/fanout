@@ -275,7 +275,7 @@ export function Calendar() {
 
   return (
     <>
-      <Sidebar label="Monat, Filter und Entwürfe">
+      <Sidebar label="Monat, Filter und Entwürfe" collapseKey="calendar">
         <PanelHeader
           title={<span className="capitalize">{monthFmt.format(month)}</span>}
           actions={

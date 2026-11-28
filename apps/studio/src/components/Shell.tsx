@@ -3,8 +3,8 @@ import { Button } from '@fanout/ui/components/button';
 import { BrandMark, Kbd } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
 import { useIsFetching } from '@tanstack/react-query';
-import { CalendarDays, ChartLine, Check, CloudOff, LayoutGrid, LogOut, Music, Plus, RefreshCw, Search, Settings, Upload } from 'lucide-react';
-import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
+import { CalendarDays, ChartLine, Check, ChevronLeft, ChevronRight, CloudOff, LayoutGrid, LogOut, Music, Plus, RefreshCw, Search, Settings, Upload } from 'lucide-react';
+import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { initials } from '../lib/format';
 import { useNewPost } from '../lib/newPost';
 import { canAnywhere } from '../lib/permissions';
@@ -165,12 +165,146 @@ function ActivityBar() {
   );
 }
 
-/** Optional left sidebar (250px by default). */
-export function Sidebar({ label, width = 250, className, children }: { label: string; width?: number; className?: string; children: ReactNode }) {
+const SIDEBAR_MIN = 180;
+const SIDEBAR_MAX = 480;
+/** Dragging the edge below this width collapses the sidebar; dragging a collapsed one past it reopens it. */
+const SIDEBAR_SNAP = 130;
+const SIDEBAR_RAIL = 24;
+
+type SidebarState = { collapsed: boolean; width: number | null };
+
+function readSidebarState(key: string): SidebarState {
+  try {
+    const raw = JSON.parse(localStorage.getItem(`sidebar:${key}`) ?? '{}') as Partial<SidebarState>;
+    return { collapsed: raw.collapsed === true, width: typeof raw.width === 'number' ? raw.width : null };
+  } catch {
+    return { collapsed: false, width: null };
+  }
+}
+
+function writeSidebarState(key: string, state: SidebarState) {
+  try {
+    localStorage.setItem(`sidebar:${key}`, JSON.stringify(state));
+  } catch {
+    /* storage unavailable: the state just isn't remembered */
+  }
+}
+
+const clampWidth = (w: number) => Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(w)));
+
+/**
+ * Left sidebar. It can be collapsed to a slim rail with the edge button, or resized by dragging the
+ * edge (keyboard: arrow keys on the focused edge). Size and state are remembered per `collapseKey`.
+ */
+export function Sidebar({
+  label,
+  width: defaultWidth = 250,
+  className,
+  collapseKey,
+  children,
+}: {
+  label: string;
+  width?: number;
+  className?: string;
+  collapseKey: string;
+  children: ReactNode;
+}) {
+  const [state, setState] = useState<SidebarState>(() => readSidebarState(collapseKey));
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{ startX: number; startWidth: number } | null>(null);
+  const width = state.width ?? defaultWidth;
+
+  const update = (next: SidebarState) => {
+    setState(next);
+    writeSidebarState(collapseKey, next);
+  };
+  const toggle = () => update({ ...state, collapsed: !state.collapsed });
+
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { startX: e.clientX, startWidth: state.collapsed ? SIDEBAR_RAIL : width };
+    setDragging(true);
+  };
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return;
+    const raw = drag.current.startWidth + (e.clientX - drag.current.startX);
+    if (raw < SIDEBAR_SNAP) {
+      if (!state.collapsed) setState((s) => ({ ...s, collapsed: true }));
+    } else {
+      setState({ collapsed: false, width: clampWidth(raw) });
+    }
+  };
+  const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return;
+    e.currentTarget.releasePointerCapture(e.pointerId);
+    drag.current = null;
+    setDragging(false);
+    writeSidebarState(collapseKey, state);
+  };
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      toggle();
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      const delta = e.key === 'ArrowRight' ? 16 : -16;
+      if (state.collapsed) {
+        if (delta > 0) update({ collapsed: false, width });
+      } else update({ collapsed: false, width: clampWidth(width + delta) });
+    }
+  };
+
   return (
-    <aside aria-label={label} className={cn('flex min-h-0 shrink-0 flex-col overflow-y-auto border-r border-line bg-surface', className)} style={{ width }}>
-      {children}
-    </aside>
+    <div
+      className={cn('relative flex min-h-0 shrink-0', !dragging && 'transition-[width] duration-150 ease-out')}
+      style={{ width: state.collapsed ? SIDEBAR_RAIL : width }}
+    >
+      {!state.collapsed && (
+        <aside aria-label={label} className={cn('flex min-h-0 w-full min-w-0 flex-col overflow-y-auto bg-surface', className)}>
+          {children}
+        </aside>
+      )}
+      {state.collapsed && <div aria-hidden="true" className="h-full w-full bg-surface" />}
+
+      {/* Edge: 1px border line, wider invisible grab area, drag to resize. */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={`${label}: Breite ändern`}
+        aria-valuemin={SIDEBAR_MIN}
+        aria-valuemax={SIDEBAR_MAX}
+        aria-valuenow={state.collapsed ? 0 : width}
+        tabIndex={0}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onKeyDown={onKeyDown}
+        onDoubleClick={toggle}
+        className={cn(
+          'group absolute inset-y-0 -right-[3px] z-10 w-[7px] cursor-col-resize touch-none outline-none',
+          'after:absolute after:inset-y-0 after:left-[3px] after:w-px after:bg-line after:transition-colors',
+          'hover:after:w-0.5 hover:after:bg-primary focus-visible:after:w-0.5 focus-visible:after:bg-primary',
+          dragging && 'after:w-0.5 after:bg-primary',
+        )}
+      />
+
+      <button
+        type="button"
+        onClick={toggle}
+        aria-label={`${label} ${state.collapsed ? 'einblenden' : 'ausblenden'}`}
+        aria-expanded={!state.collapsed}
+        title={state.collapsed ? 'Einblenden' : 'Ausblenden'}
+        className={cn(
+          'absolute top-3 z-20 grid size-5 cursor-pointer place-items-center rounded-full border border-line bg-surface text-muted shadow-sm',
+          'transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground focus-visible:outline-2 focus-visible:outline-primary [&_svg]:size-3',
+          state.collapsed ? 'left-1/2 -translate-x-1/2' : '-right-2.5',
+        )}
+      >
+        {state.collapsed ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}
+      </button>
+    </div>
   );
 }
 
