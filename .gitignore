@@ -5,3 +5,6 @@ target/
 *.log
 .vite/
 .env.dev
+
+# Agent worktrees
+.claude/worktrees/

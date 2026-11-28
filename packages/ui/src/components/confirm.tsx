@@ -4,7 +4,8 @@ import { Dialog } from './dialog';
 import { InlineError, Spinner } from './state';
 
 /**
- * A confirmation dialog. The confirm button gets the focus; while `pending` the dialog cannot be closed and the
+ * A confirmation dialog. The confirm button gets the focus – for `danger` dialogs the cancel button does, so Enter never
+ * destroys anything by accident; while `pending` the dialog cannot be closed and the
  * button shows a spinner; `error` is shown above the buttons and keeps the dialog open.
  */
 export function ConfirmDialog({
@@ -43,10 +44,10 @@ export function ConfirmDialog({
       title={title}
       footer={
         <>
-          <Button onClick={() => close(false)} disabled={pending}>
+          <Button data-autofocus={danger || undefined} onClick={() => close(false)} disabled={pending}>
             {cancelLabel}
           </Button>
-          <Button data-autofocus variant={danger ? 'danger-solid' : 'primary'} disabled={pending} onClick={onConfirm}>
+          <Button data-autofocus={!danger || undefined} variant={danger ? 'danger-solid' : 'primary'} disabled={pending} onClick={onConfirm}>
             {pending && <Spinner />}
             {confirmLabel}
           </Button>
