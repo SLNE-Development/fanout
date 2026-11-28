@@ -75,9 +75,11 @@ export function Login({ onLoggedIn }: { onLoggedIn: (hubUrl: string, me: Me) => 
       setProbe({ state: 'idle' });
       return;
     }
-    setProbe({ state: 'checking' });
+    // Clear the old result while typing; "Prüfe Adresse…" appears only once the debounced check starts.
+    setProbe({ state: 'idle' });
     let current = true;
     const timer = setTimeout(() => {
+      setProbe({ state: 'checking' });
       session
         .probe(target)
         .then((res) => {
@@ -234,7 +236,7 @@ export function Login({ onLoggedIn }: { onLoggedIn: (hubUrl: string, me: Me) => 
             </div>
             <label className="flex cursor-pointer items-center gap-2 text-xs">
               <Checkbox checked={remember} onCheckedChange={(v) => setRemember(v)} />
-              Angemeldet bleiben (Token im Schlüsselbund)
+              Angemeldet bleiben (Zugang sicher im Schlüsselbund speichern)
             </label>
             {error && (
               <p role="alert" className="rounded-sm border border-danger px-2.5 py-2 text-xs text-danger">

@@ -1,7 +1,8 @@
 import { Badge } from '@fanout/ui/components/badge';
 import { Button } from '@fanout/ui/components/button';
 import { Card, CardBody, CardHeader } from '@fanout/ui/components/card';
-import { EmptyState, PLATFORM_LABEL, PlatformDot } from '@fanout/ui/components/misc';
+import { EmptyState, PLATFORM_LABEL, Segmented } from '@fanout/ui/components/misc';
+import { cn } from '@fanout/ui/cn';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ChartLine } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
@@ -9,13 +10,13 @@ import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, X
 import { axisTick, PLATFORM_COLOR, tickCompact, tooltipLabelStyle, tooltipStyle, valueInt } from '../components/charts';
 import { PostThumb } from '../components/PostThumb';
 import { Main } from '../components/Shell';
-import { ErrorState, KpiCard, LoadingState, Note, StatusBadge, Tabs } from '../components/ui';
-import { aspectLabel, formatCompact, formatDateTime, formatDuration, formatInt, formatPercent } from '../lib/format';
+import { ErrorState, KpiCard, LoadingState, Note, PlatformLabel, StatusBadge } from '../components/ui';
+import { PLATFORM_ABBR, YOUTUBE_TRAFFIC_SOURCES } from '../lib/constants';
+import { aspectLabel, formatCompact, formatDateTime, formatDuration, formatInt, formatPercent, plural } from '../lib/format';
 import { errorMessage, hub, PLATFORMS, type Metrics, type Platform, type PostAnalytics } from '../lib/hub';
 import { keys } from '../lib/query';
 import { useRouter } from '../lib/router';
 
-const ABBR: Record<Platform, string> = { youtube: 'YT', tiktok: 'TT', instagram: 'IG' };
 type MetricKey = 'views' | 'likes' | 'comments' | 'shares';
 
 function sumMetrics(list: (Metrics | null)[]): Metrics {
@@ -95,7 +96,7 @@ export function VideoAnalytics({ postId }: { postId: string }) {
       ? platforms
           .map((p) => ({ p, v: perPlatform[p]?.[key] ?? 0 }))
           .sort((a, b) => b.v - a.v)
-          .map(({ p, v }) => `${ABBR[p]} ${formatCompact(v)}`)
+          .map(({ p, v }) => `${PLATFORM_ABBR[p]} ${formatCompact(v)}`)
           .join(' · ')
       : undefined;
 
@@ -140,9 +141,11 @@ export function VideoAnalytics({ postId }: { postId: string }) {
   const trafficTotal = (youtube.data?.traffic_sources ?? []).reduce((s, x) => s + x.views, 0);
   const retention = youtube.data?.retention ?? [];
   const lastRetention = retention[retention.length - 1];
+  const cards = [yt && (tab === 'all' || tab === 'youtube'), tt && (tab === 'all' || tab === 'tiktok'), ig && (tab === 'all' || tab === 'instagram')].filter(Boolean).length;
+  const liveDays = published ? daysSince(published) : 0;
 
   return (
-    <Main label="Video-Analytics" className="flex flex-col gap-4 px-[26px]">
+    <Main label="Video-Analytics" className="flex flex-col gap-4">
       <div className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 items-start gap-3.5">
           <Button variant="ghost" size="icon" aria-label="Zurück zu Analytics" onClick={() => void navigate({ name: 'analytics' })}>
@@ -151,21 +154,15 @@ export function VideoAnalytics({ postId }: { postId: string }) {
           <PostThumb post={p} className="size-11 shrink-0" showMeta={false} />
           <div className="flex min-w-0 flex-col gap-1">
             <div className="flex min-w-0 items-center gap-2.5">
-              <h1 className="truncate text-xl font-semibold">{p.title || 'Ohne Titel'}</h1>
+              <h1 className="truncate text-xl font-semibold" title={`Post-ID ${p.id}`}>
+                {p.title || 'Ohne Titel'}
+              </h1>
               <StatusBadge status={p.status}>
-                {p.status === 'published' && published ? (daysSince(published) === 0 ? 'Live seit heute' : `Live seit ${daysSince(published)} ${daysSince(published) === 1 ? 'Tag' : 'Tagen'}`) : undefined}
+                {p.status === 'published' && published ? (liveDays === 0 ? 'Live seit heute' : `Live seit ${plural(liveDays, 'Tag', 'Tagen')}`) : undefined}
               </StatusBadge>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-              <span className="font-mono text-text" title={p.id}>
-                {p.id.slice(0, 8)}
-              </span>
-              {published && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>veröffentlicht {formatDateTime(published)}</span>
-                </>
-              )}
+              {published && <span>veröffentlicht {formatDateTime(published)}</span>}
               {p.media && (
                 <>
                   <span aria-hidden="true">·</span>
@@ -177,11 +174,12 @@ export function VideoAnalytics({ postId }: { postId: string }) {
         </div>
         <div className="flex shrink-0 items-center gap-2.5">
           {platforms.length > 1 && (
-            <Tabs
+            <Segmented
+              name="video-analytics-platform"
               label="Plattform"
               value={tab}
               onChange={setTab}
-              tabs={[{ value: 'all' as const, label: 'Gesamt' }, ...platforms.map((pl) => ({ value: pl, label: <PlatformDot platform={pl} /> }))]}
+              options={[{ value: 'all' as const, label: 'Gesamt' }, ...platforms.map((pl) => ({ value: pl, label: <PlatformLabel platform={pl} /> }))]}
             />
           )}
           <Button onClick={() => void navigate({ name: 'composer', postId })}>Post öffnen</Button>
@@ -193,17 +191,28 @@ export function VideoAnalytics({ postId }: { postId: string }) {
       ) : (
         <>
           <div className="grid grid-cols-4 gap-3">
-            <KpiCard label="Aufrufe" value={formatCompact(totals.views)} delta={<span className="text-muted">{breakdown('views')}</span>} />
-            <KpiCard label="Likes" value={formatInt(totals.likes)} delta={<span className="text-muted">{breakdown('likes')}</span>} />
-            <KpiCard label="Kommentare" value={formatInt(totals.comments)} delta={<span className="text-muted">{breakdown('comments')}</span>} />
-            <KpiCard label="Shares" value={formatInt(totals.shares)} delta={<span className="text-muted">{breakdown('shares')}</span>} />
+            {(
+              [
+                ['Aufrufe', 'views'],
+                ['Likes', 'likes'],
+                ['Kommentare', 'comments'],
+                ['Geteilt', 'shares'],
+              ] as const
+            ).map(([label, key]) => (
+              <KpiCard
+                key={key}
+                label={label}
+                value={<span title={formatInt(totals[key])}>{formatCompact(totals[key])}</span>}
+                delta={<span className="text-muted">{breakdown(key)}</span>}
+              />
+            ))}
           </div>
 
           <Card>
-            <CardHeader title="Aufrufe seit Veröffentlichung" meta="kumuliert · aus den Snapshots des Hubs" />
+            <CardHeader title="Aufrufe seit Veröffentlichung" meta="aufsummiert · aus den regelmäßigen Abrufen des Hubs" />
             <CardBody className="px-3.5 pt-2.5 pb-1.5">
               {!hasSeries ? (
-                <p className="py-10 text-center text-xs text-muted">Noch keine Snapshots vorhanden.</p>
+                <p className="py-10 text-center text-xs text-muted">Noch keine Messwerte – der Hub ruft die Zahlen alle paar Stunden ab.</p>
               ) : (
                 <div className="h-[240px]" role="img" aria-label={`Kumulierte Aufrufe: ${series.map((s) => `${s.name} ${formatCompact(s.data[s.data.length - 1]?.views ?? 0)}`).join(', ')}`}>
                   <ResponsiveContainer width="100%" height="100%">
@@ -239,10 +248,10 @@ export function VideoAnalytics({ postId }: { postId: string }) {
             </CardBody>
           </Card>
 
-          <div className="grid grid-cols-3 gap-4">
+          <div className={cn('grid gap-4', cards >= 3 ? 'grid-cols-3' : cards === 2 ? 'grid-cols-2' : 'grid-cols-1')}>
             {yt && (tab === 'all' || tab === 'youtube') && (
               <Card>
-                <CardHeader title={<PlatformDot platform="youtube" />} actions={<Badge tone={youtube.isError ? 'warning' : 'success'}>Analytics API</Badge>} />
+                <CardHeader title={<PlatformLabel platform="youtube" />} actions={youtube.isError ? <Badge tone="warning">Details nicht abrufbar</Badge> : undefined} />
                 <CardBody className="flex flex-col gap-3.5">
                   {youtube.isPending && hasYouTube && <p className="text-xs text-muted">Daten werden live von YouTube geladen…</p>}
                   {youtube.isError && <Note tone="warning">{errorMessage(youtube.error)}</Note>}
@@ -284,7 +293,7 @@ export function VideoAnalytics({ postId }: { postId: string }) {
                   </div>
                   {trafficTotal > 0 && (
                     <div className="flex flex-col gap-[7px]">
-                      <span className="text-[12.5px] font-semibold">Traffic-Quellen</span>
+                      <span className="text-[12.5px] font-semibold">Herkunft der Aufrufe</span>
                       {youtube.data!.traffic_sources
                         .slice()
                         .sort((a, b) => b.views - a.views)
@@ -293,8 +302,8 @@ export function VideoAnalytics({ postId }: { postId: string }) {
                           const share = s.views / trafficTotal;
                           return (
                             <div key={s.source} className="flex items-center gap-2.5 text-xs">
-                              <span className="w-[96px] truncate" title={s.source}>
-                                {s.source}
+                              <span className="w-[120px] truncate" title={YOUTUBE_TRAFFIC_SOURCES[s.source] ?? s.source}>
+                                {YOUTUBE_TRAFFIC_SOURCES[s.source] ?? s.source}
                               </span>
                               <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-line" aria-hidden="true">
                                 <span className="block h-full rounded-full bg-yt" style={{ width: `${share * 100}%` }} />
@@ -310,29 +319,29 @@ export function VideoAnalytics({ postId }: { postId: string }) {
             )}
             {tt && (tab === 'all' || tab === 'tiktok') && (
               <Card>
-                <CardHeader title={<PlatformDot platform="tiktok" />} actions={<Badge tone="warning">nur Summen</Badge>} />
+                <CardHeader title={<PlatformLabel platform="tiktok" />} actions={<Badge tone="muted">nur Gesamtwerte</Badge>} />
                 <CardBody className="flex flex-col gap-3.5">
                   <div className="grid grid-cols-2 gap-3">
                     <Stat label="Aufrufe" value={formatInt(tt.views)} />
                     <Stat label="Likes" value={formatInt(tt.likes)} />
                     <Stat label="Kommentare" value={formatInt(tt.comments)} />
-                    <Stat label="Shares" value={formatInt(tt.shares)} />
+                    <Stat label="Geteilt" value={formatInt(tt.shares)} />
                   </div>
                   <Note>
-                    Die TikTok-API liefert nur Gesamtzähler. Den Verlauf oben baut der Hub aus seinen Snapshots. Wiedergabedauer und Herkunft gibt es über die API nicht.
+                    TikTok meldet nur Gesamtzahlen. Den Verlauf oben berechnet der Hub aus seinen regelmäßigen Abrufen; Wiedergabedauer und Herkunft der Aufrufe gibt TikTok nicht heraus.
                   </Note>
                 </CardBody>
               </Card>
             )}
             {ig && (tab === 'all' || tab === 'instagram') && (
               <Card>
-                <CardHeader title={<PlatformDot platform="instagram" />} actions={<Badge tone="success">Insights</Badge>} />
+                <CardHeader title={<PlatformLabel platform="instagram" />} />
                 <CardBody>
                   <div className="grid grid-cols-2 gap-3">
-                    <Stat label="Views" value={formatInt(ig.views)} />
+                    <Stat label="Aufrufe" value={formatInt(ig.views)} />
                     <Stat label="Erreichte Konten" value={formatInt(ig.reach)} />
                     <Stat label="Gespeichert" value={formatInt(ig.saves)} />
-                    <Stat label="Shares" value={formatInt(ig.shares)} />
+                    <Stat label="Geteilt" value={formatInt(ig.shares)} />
                     <Stat label="Ø Wiedergabe" value={ig.avg_view_duration_s === null ? '–' : formatDuration(ig.avg_view_duration_s * 1000)} />
                     <Stat label="Likes" value={formatInt(ig.likes)} />
                   </div>
