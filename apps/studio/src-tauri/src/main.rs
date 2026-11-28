@@ -7,6 +7,7 @@ mod hub;
 mod localai;
 mod media;
 mod session;
+mod synth;
 mod transcribe;
 
 fn main() {
@@ -59,6 +60,7 @@ fn main() {
             localai::localai_classify_comments,
             localai::localai_highlights,
             localai::localai_broll_keywords,
+            synth::synth_presets, synth::synth_instantiate, synth::synth_check, synth::synth_convert, synth::synth_render, synth::synth_beat_grid, synth::synth_sfx, synth::synth_docs, synth::clip_sharpness,
         ])
         .run(tauri::generate_context!())
         .expect("Fanout Studio konnte nicht gestartet werden");
