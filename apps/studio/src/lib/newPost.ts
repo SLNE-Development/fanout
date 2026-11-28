@@ -3,6 +3,7 @@ import { useCallback } from 'react';
 import { VIDEO_EXTENSIONS, VIDEO_FORMATS_LABEL } from './constants';
 import { errorMessage, hub, type Media } from './hub';
 import { baseName, captureFrames, fileExt, localSrc, probeVideo, putThumb, rememberLocalMedia, thumbKey } from './media';
+import { settings as engineSettings } from './engine';
 import { invalidatePosts } from './query';
 import { sameRoute, useRouter, type Route } from './router';
 import { useToast } from '@fanout/ui/components/toast';
@@ -37,6 +38,8 @@ export function useMediaUpload() {
       }
       const media = await uploads.start<Media>({ kind: 'media', path, query, note: options.note, id: options.id });
       rememberLocalMedia(media.id, path);
+      // The user picked this file: the editor may use it for projects from the Hub too.
+      void engineSettings.allowFile(path).catch(() => undefined);
       if (src) {
         void captureFrames(src, [0], 240).then(([frame]) => frame && putThumb(thumbKey(media.id, 0), frame));
       }

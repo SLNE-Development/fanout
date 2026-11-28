@@ -3,6 +3,7 @@
  * adds the bearer token – the token never reaches JavaScript.
  */
 import { invoke } from '@tauri-apps/api/core';
+import type { Project } from './project';
 
 // ---------------------------------------------------------------------------------------------------------
 // Shared shapes
@@ -100,11 +101,18 @@ export type Target = {
   remote_url: string | null;
   error: string | null;
   published_at: string | null;
+  /** Own file for this target (platform encoding); only on Hubs with per-target media. */
+  media?: Media | null;
 };
 
 export type Cover = { kind: 'frame'; time_ms: number } | { kind: 'image'; media_id: string } | null;
 
 export type Post = {
+  /**
+   * Edit decision list of the editor (`posts.project`, see lib/project.ts). `undefined` = this Hub does not
+   * store projects yet (the Studio then keeps it in a local cache, see screens/composer/editor/persistence.ts).
+   */
+  project?: Project | null;
   id: string;
   title: string;
   description: string;
@@ -120,7 +128,13 @@ export type Post = {
   targets: Target[];
 };
 
-export type TargetInput = { channel_id: string; options: TargetOptions; scheduled_at?: string | null };
+export type TargetInput = {
+  channel_id: string;
+  options: TargetOptions;
+  scheduled_at?: string | null;
+  /** Rendered file for this target only (platform encoding); ignored by Hubs without per-target media. */
+  media_id?: string | null;
+};
 
 export type PostInput = {
   title: string;
@@ -130,6 +144,8 @@ export type PostInput = {
   cover?: Cover;
   scheduled_at?: string | null;
   targets: TargetInput[];
+  /** Editor project; Hubs that do not know the field ignore it. */
+  project?: Project | null;
 };
 
 export type Campaign = { name: string; count: number };
@@ -216,21 +232,24 @@ export type YouTubeAnalytics = {
 export class HubError extends Error {
   readonly status: number;
   readonly code: string;
-  constructor(status: number, code: string, message: string) {
+  /** Technical detail from local commands (tooltips, logs); never the main text. */
+  readonly detail?: string;
+  constructor(status: number, code: string, message: string, detail?: string) {
     super(message);
     this.name = 'HubError';
     this.status = status;
     this.code = code;
+    this.detail = detail;
   }
 }
 
-type RawError = { code?: string; message?: string; status?: number };
+type RawError = { code?: string; message?: string; status?: number; detail?: string };
 
-function toHubError(err: unknown): HubError {
+export function toHubError(err: unknown): HubError {
   if (err instanceof HubError) return err;
   if (err && typeof err === 'object' && 'message' in err) {
     const raw = err as RawError;
-    return new HubError(raw.status ?? 0, raw.code ?? 'internal', raw.message ?? 'Unbekannter Fehler.');
+    return new HubError(raw.status ?? 0, raw.code ?? 'internal', raw.message ?? 'Unbekannter Fehler.', raw.detail);
   }
   return new HubError(0, 'internal', typeof err === 'string' ? err : 'Unbekannter Fehler.');
 }
@@ -309,7 +328,11 @@ export const files = {
   cancelUpload: (uploadId: string) => call<void>('cancel_upload', { uploadId }),
   saveDownload: (path: string, targetFile: string) => call<number>('save_download', { path, targetFile }),
   cacheMedia: (path: string, cacheKey: string) => call<string>('cache_media', { path, cacheKey }),
-  registerLocal: (path: string) => call<void>('register_local_file', { path }),
+  /**
+   * Lets the webview read a local file. `trusted` only for files the user picked on this computer; paths from a
+   * project of the Hub or an agent pass `restricted` and must lie in an allowed media folder or the cache.
+   */
+  registerLocal: (path: string, trust: 'trusted' | 'restricted') => call<void>('register_local_file', { path, trust }),
   size: (path: string) => call<number>('file_size', { path }),
 };
 

@@ -23,10 +23,12 @@ import { useSignOut } from '../lib/signOut';
 import { useTheme } from '../lib/theme';
 import { useToast } from '@fanout/ui/components/toast';
 import { useUpdater } from '../lib/updater';
+import { MediaSettingsSection } from './MediaSettings';
 
 const SECTIONS: { id: SettingsSection; label: string }[] = [
   { id: 'account', label: 'Konto & Hub' },
   { id: 'appearance', label: 'Darstellung' },
+  { id: 'media', label: 'Medien & lokale KI' },
   { id: 'templates', label: 'Text-Vorlagen' },
   { id: 'hashtags', label: 'Hashtag-Sets' },
 ];
@@ -65,6 +67,7 @@ export function Settings({ section, create = false }: { section: SettingsSection
           <h1 className="text-xl font-semibold">{SECTIONS.find((s) => s.id === section)?.label}</h1>
           {section === 'account' && <AccountSection />}
           {section === 'appearance' && <AppearanceSection />}
+          {section === 'media' && <MediaSettingsSection />}
           {section === 'templates' && <TemplateManager key={`text-${create}`} kind="text" create={create} />}
           {section === 'hashtags' && <TemplateManager key={`hashtags-${create}`} kind="hashtags" create={create} />}
         </div>

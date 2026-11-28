@@ -132,12 +132,20 @@ export type AudioFx = {
 };
 
 export type MarkerKind = 'beat' | 'cut_suggestion' | 'filler' | 'silence' | 'highlight';
+/** Review state of a suggested marker (default 'pending'). */
+export type MarkerStatus = 'pending' | 'accepted' | 'rejected';
 export type Marker = {
+  /** Stable id for accept/reject; may be missing in projects written by older tools. */
+  id?: string;
+  /** Timeline time. */
   at_ms: number;
   kind: MarkerKind;
   duration_ms?: number | null;
   label?: string | null;
   score?: number | null;
+  status?: MarkerStatus;
+  /** Who suggested it, free text (`analysis`, `transcript`, `ai`, `user` …). */
+  origin?: string | null;
 };
 
 export type Project = {

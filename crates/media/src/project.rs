@@ -499,8 +499,21 @@ pub enum MarkerKind {
     Highlight,
 }
 
+/// Review state of a marker suggested by analysis or AI (the editor shows accept/reject).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkerStatus {
+    #[default]
+    Pending,
+    Accepted,
+    Rejected,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Marker {
+    /// Stable id for the editor (accept/reject, delete); empty for markers written by older tools.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
     /// Timeline time.
     pub at_ms: u64,
     pub kind: MarkerKind,
@@ -510,6 +523,11 @@ pub struct Marker {
     pub label: Option<String>,
     #[serde(default)]
     pub score: Option<f32>,
+    #[serde(default)]
+    pub status: MarkerStatus,
+    /// Who suggested it (e.g. `analysis`, `transcript`, `ai`), free text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
 }
 
 /// One validation problem; `path` is a JSON-pointer-like location such as `video[2].crop[0]`.
@@ -1129,6 +1147,9 @@ mod tests {
             duration_ms: None,
             label: None,
             score: None,
+            status: MarkerStatus::Pending,
+            origin: None,
+            id: String::new(),
         });
         let v = serde_json::to_value(&p).unwrap();
         assert_eq!(v["video"][0]["transition_in"]["kind"], "crossfade");
