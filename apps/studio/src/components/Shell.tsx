@@ -4,7 +4,7 @@ import { Button } from '@fanout/ui/components/button';
 import { BrandMark, Kbd } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
 import { useIsFetching, useIsMutating } from '@tanstack/react-query';
-import { CalendarDays, ChartLine, Check, CloudOff, LayoutGrid, Library, LogOut, Plus, RefreshCw, Search, Server, Settings, Upload } from 'lucide-react';
+import { CalendarDays, ChartLine, Check, Clapperboard, CloudOff, LayoutGrid, Library, LogOut, Plus, RefreshCw, Search, Server, Settings, Upload } from 'lucide-react';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { initials } from '../lib/format';
 import { useNewPost } from '../lib/newPost';
@@ -128,6 +128,12 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
           </>
         )}
       </span>
+      {canCreate && (
+        <Button onClick={() => void navigate({ name: 'make-video' })} title="Mehrere Clips zu einem Video mit Musik schneiden">
+          <Clapperboard />
+          Aus Clips erstellen
+        </Button>
+      )}
       {canCreate && (
         <Button variant="primary" onClick={() => void newPost()}>
           <Plus />

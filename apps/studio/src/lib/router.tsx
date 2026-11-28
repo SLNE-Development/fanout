@@ -12,6 +12,8 @@ export type Route =
   | { name: 'analytics' }
   | { name: 'video-analytics'; postId: string }
   | { name: 'assets' }
+  /** "Aus Clips erstellen": video from several clips with generated music (screens/makeVideo). */
+  | { name: 'make-video' }
   /** `create` opens the "new template" form of the templates/hashtags section. */
   | { name: 'settings'; section?: SettingsSection; create?: boolean };
 
