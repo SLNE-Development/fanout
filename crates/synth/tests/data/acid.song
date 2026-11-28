@@ -1,0 +1,28 @@
+# A small acid track written in the text DSL.
+song title="Text acid" bpm=128 key=E scale=minor seed=3
+section intro 4
+section drop 8
+section outro 4
+arrange intro drop outro
+
+track kick kick tune=48 decay=0.5 drive=0.3
+  pattern main lib=kick.four_on_floor
+  play *=main
+
+track hat hat tone=0.7 gain=-14
+  pattern main steps="x5x5 X5x5 x5x5 X5x5" humanize=0.2
+  play intro=- *=main
+
+track clap clap gain=-8 reverb=0.3
+  pattern main steps="....x.......x..."
+  play drop=main
+
+track acid synth preset=acid cutoff=0.3 gain=-8 sidechain=0.5 delay=0.25
+  pattern a notes="1 . 1' 1 . 1 3^ 5 1 . 1'! . 1 7, 1^ 1"
+  pattern b notes="1! 1 . <3 5> . 1 1^ 3 . 1 1'! 1 . 5, 1^ 1"
+  play intro=a drop=a,a,a,b outro=a
+  auto cutoff section=drop curve=exp points=0:0.22,8:0.5
+
+track pad synth preset=pad gain=-8 reverb=0.5 sidechain=0.6
+  pattern main notes="1:tri _ 6,:tri _" grid=1
+  play drop=main outro=main

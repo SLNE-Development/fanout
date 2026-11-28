@@ -1506,6 +1506,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fanout-synth"
+version = "0.1.0"
+dependencies = [
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "fanout-transcribe"
 version = "0.1.0"
 dependencies = [
