@@ -30,6 +30,8 @@ pub struct Ctx {
     pub settings: Settings,
     /// `None` = trusted (CLI); `Some` = restricted (MCP / agents).
     pub policy: Option<SourcePolicy>,
+    /// Trusted mode only: overwrite existing output files (`--force`).
+    pub force: bool,
 }
 
 fn allow_hint() -> String {
@@ -41,6 +43,7 @@ impl Ctx {
         Ctx {
             settings,
             policy: None,
+            force: false,
         }
     }
 
@@ -49,6 +52,7 @@ impl Ctx {
         Ok(Ctx {
             settings,
             policy: Some(policy),
+            force: false,
         })
     }
 
@@ -73,7 +77,7 @@ impl Ctx {
                 Ok(p)
             }
             Some(policy) => match policy.check(path) {
-                Ok(Some(real)) => Ok(real),
+                Ok(Some(real)) => Ok(fanout_connect::settings::strip_verbatim(real)),
                 Ok(None) => Ok(PathBuf::from(path)),
                 Err(problem) if problem.code() == "not_found" => Err(Error::new("not_found", format!("Datei nicht gefunden: {path}"))),
                 Err(_) => Err(Error::new(
@@ -107,6 +111,13 @@ impl Ctx {
             }
         };
         let Some(policy) = &self.policy else {
+            if path.exists() && !self.force {
+                return Err(
+                    Error::new("exists", format!("{} existiert schon.", path.display())).with_hint(
+                        "Mit --force überschreiben oder einen anderen Dateinamen wählen.",
+                    ),
+                );
+            }
             if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
                 std::fs::create_dir_all(dir)?;
             }
@@ -137,7 +148,7 @@ impl Ctx {
             )
             .with_hint(allow_hint()));
         }
-        let out = real_parent.join(file);
+        let out = fanout_connect::settings::strip_verbatim(real_parent.join(file));
         let in_cache = std::fs::canonicalize(&cache).is_ok_and(|c| real_parent.starts_with(c));
         if out.exists() && !in_cache {
             return Err(Error::new(
@@ -696,6 +707,26 @@ pub fn synth_render(
     };
     let name = format!("{stem}-{}.wav", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
     let out = ctx.output(output, "music", &name)?;
+    // Every stem path goes through the same policy/exists check, before anything is rendered.
+    let mut stem_paths: Vec<(String, PathBuf)> = Vec::new();
+    if args.stems {
+        let names = song
+            .tracks
+            .iter()
+            .map(|t| t.name.clone())
+            .chain(["fx_returns".to_owned()]);
+        for n in names {
+            let candidate = out.with_file_name(format!("{}-{}.wav", file_stem(&out), sanitize(&n)));
+            let checked = ctx.output(Some(&candidate.to_string_lossy()), "music", "")?;
+            if stem_paths.iter().any(|(_, p)| p == &checked) {
+                return Err(Error::invalid(format!(
+                    "Zwei Spuren ergeben denselben Dateinamen ({}).",
+                    checked.display()
+                )));
+            }
+            stem_paths.push((n, checked));
+        }
+    }
     let opts = fanout_synth::RenderOptions {
         stems: args.stems,
         ..Default::default()
@@ -707,9 +738,12 @@ pub fn synth_render(
     r.mix.write_wav(&out, args.bit_depth)?;
     let mut stems = Vec::new();
     for s in &r.stems {
-        let p = out.with_file_name(format!("{}-{}.wav", file_stem(&out), sanitize(&s.name)));
-        s.pcm.write_wav(&p, args.bit_depth)?;
-        stems.push(json!({ "name": s.name, "path": config::display(&p) }));
+        // Only paths validated above are written.
+        let Some((_, p)) = stem_paths.iter().find(|(n, _)| n == &s.name) else {
+            continue;
+        };
+        s.pcm.write_wav(p, args.bit_depth)?;
+        stems.push(json!({ "name": s.name, "path": config::display(p) }));
     }
     Ok(json!({
         "path": config::display(&out),
@@ -816,6 +850,50 @@ mod tests {
             none.input(&inside.to_string_lossy()).unwrap_err().code,
             "path_not_allowed"
         );
+    }
+
+    #[test]
+    fn stems_never_overwrite_or_escape() {
+        let allowed = tempfile::tempdir().unwrap();
+        let mut settings = Settings::default();
+        settings.allow_folder(allowed.path()).unwrap();
+        let song = synth_instantiate(
+            "techno_minimal",
+            &fanout_synth::PresetParams {
+                seconds: Some(2.0),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let out = allowed.path().join("m.wav");
+        // A file where a stem would go: nothing may be rendered or written.
+        let victim = allowed
+            .path()
+            .join(format!("m-{}.wav", sanitize(&song.tracks[0].name)));
+        std::fs::write(&victim, b"keep").unwrap();
+        let args = SynthRenderArgs {
+            stems: true,
+            ..Default::default()
+        };
+        let ctx = Ctx::restricted(settings.clone()).unwrap();
+        let err =
+            synth_render(&ctx, &song, Some(&out.to_string_lossy()), &args, |_| {}).unwrap_err();
+        assert_eq!(err.code, "exists");
+        assert!(!out.exists());
+        assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
+        // Trusted CLI: same refusal without --force, overwrite with it.
+        let mut cli = Ctx::trusted(settings);
+        assert_eq!(
+            synth_render(&cli, &song, Some(&out.to_string_lossy()), &args, |_| {})
+                .unwrap_err()
+                .code,
+            "exists"
+        );
+        cli.force = true;
+        let v = synth_render(&cli, &song, Some(&out.to_string_lossy()), &args, |_| {}).unwrap();
+        assert!(out.is_file());
+        assert!(!v["stems"].as_array().unwrap().is_empty());
+        assert_ne!(std::fs::read(&victim).unwrap(), b"keep");
     }
 
     #[test]

@@ -105,6 +105,34 @@ async fn wait_for_callback(listener: TcpListener) -> Result<Vec<(String, String)
     }
 }
 
+/// Validates an endpoint from the Hub's OAuth metadata: an absolute URL with the same origin (scheme,
+/// host, port) as the normalised `hub_url`, which itself is https or loopback http. Anything else could
+/// send the browser, the code or the PKCE verifier to another host.
+pub fn endpoint_on_hub(hub_url: &str, endpoint: &str) -> Result<Url> {
+    let bad = || {
+        Error::new(
+            "oauth",
+            format!(
+                "Der Hub nennt eine fremde Anmeldeadresse ({endpoint}) – Anmeldung abgebrochen."
+            ),
+        )
+    };
+    let hub = Url::parse(&crate::session::normalize_hub_url(hub_url)?).map_err(|_| bad())?;
+    let url = Url::parse(endpoint).map_err(|_| bad())?;
+    let secure = url.scheme() == "https"
+        || (url.scheme() == "http"
+            && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")));
+    if !secure
+        || url.origin() != hub.origin()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(bad());
+    }
+    Ok(url)
+}
+
 /// Runs the browser login against `hub_url` (already normalised). `open_browser` = false only prints
 /// the URL. Returns the new session (not stored yet).
 pub async fn browser_login(
@@ -124,15 +152,21 @@ pub async fn browser_login(
         }
         resp.json().await?
     };
+    // Every endpoint must be on the Hub itself (same origin, https or loopback http).
+    let authorization_endpoint = endpoint_on_hub(hub_url, &meta.authorization_endpoint)?;
+    let token_endpoint = endpoint_on_hub(hub_url, &meta.token_endpoint)?;
+    let registration = endpoint_on_hub(
+        hub_url,
+        meta.registration_endpoint
+            .as_deref()
+            .unwrap_or(&format!("{hub_url}/oauth2/register")),
+    )?;
     let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
     let port = listener.local_addr()?.port();
     let redirect_uri = format!("http://127.0.0.1:{port}/callback");
 
-    let registration = meta
-        .registration_endpoint
-        .unwrap_or_else(|| format!("{hub_url}/oauth2/register"));
     let reg = http
-        .post(&registration)
+        .post(registration)
         .json(&json!({ "client_name": client_name, "redirect_uris": [redirect_uri] }))
         .send()
         .await?;
@@ -153,8 +187,7 @@ pub async fn browser_login(
 
     let verifier = random_b64(48)?;
     let state = random_b64(24)?;
-    let mut auth = Url::parse(&meta.authorization_endpoint)
-        .map_err(|_| Error::new("oauth", "Ungültige Anmeldeadresse des Hubs."))?;
+    let mut auth = authorization_endpoint;
     auth.query_pairs_mut()
         .append_pair("response_type", "code")
         .append_pair("client_id", &client_id)
@@ -204,7 +237,7 @@ pub async fn browser_login(
     let code = get("code").ok_or_else(|| Error::new("oauth", "Keine Bestätigung erhalten."))?;
 
     let resp = http
-        .post(&meta.token_endpoint)
+        .post(token_endpoint)
         .form(&[
             ("grant_type", "authorization_code"),
             ("code", code.as_str()),
@@ -233,6 +266,33 @@ pub async fn browser_login(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn endpoints_must_be_on_the_hub() {
+        let hub = "https://hub.example";
+        assert!(endpoint_on_hub(hub, "https://hub.example/oauth2/authorize").is_ok());
+        assert!(
+            endpoint_on_hub(
+                "http://127.0.0.1:8080",
+                "http://127.0.0.1:8080/oauth2/token"
+            )
+            .is_ok()
+        );
+        for bad in [
+            "https://evil.example/oauth2/authorize",
+            "http://hub.example/oauth2/authorize",
+            "https://hub.example:444/oauth2/authorize",
+            "https://hub.example.evil.example/x",
+            "https://user@hub.example/x",
+            "/oauth2/authorize",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+        ] {
+            assert!(endpoint_on_hub(hub, bad).is_err(), "{bad}");
+        }
+        assert!(endpoint_on_hub("http://127.0.0.1:8080", "http://127.0.0.1:9999/x").is_err());
+        assert!(endpoint_on_hub("http://127.0.0.1:8080", "http://localhost:8080/x").is_err());
+    }
 
     #[test]
     fn pkce_matches_rfc7636_example() {

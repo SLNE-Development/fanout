@@ -16,6 +16,9 @@ use clap::{Args, Parser, Subcommand};
     disable_help_subcommand = true
 )]
 pub struct Cli {
+    /// Vorhandene Ausgabedateien überschreiben (lokale Werkzeuge).
+    #[arg(long, global = true)]
+    pub force: bool,
     #[command(subcommand)]
     pub command: Command,
 }

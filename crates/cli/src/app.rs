@@ -16,7 +16,11 @@ use crate::output::{self, print};
 use crate::session::{self, Session, TokenKind};
 use crate::upload::{media_query, progress_line};
 
+/// `--force` of this invocation (overwrite existing output files in trusted mode).
+static FORCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub async fn run(cli: Cli) -> Result<()> {
+    FORCE.store(cli.force, std::sync::atomic::Ordering::Relaxed);
     match cli.command {
         Command::Login(a) => login(a).await,
         Command::Logout => logout(),
@@ -42,7 +46,9 @@ pub async fn run(cli: Cli) -> Result<()> {
 }
 
 fn trusted() -> Result<Ctx> {
-    Ok(Ctx::trusted(config::load()?))
+    let mut ctx = Ctx::trusted(config::load()?);
+    ctx.force = FORCE.load(std::sync::atomic::Ordering::Relaxed);
+    Ok(ctx)
 }
 
 fn ask(question: &str) -> Result<String> {
@@ -769,6 +775,7 @@ async fn synth(s: SynthCmd) -> Result<()> {
             let body = if text { song.to_text() } else { song.to_json() };
             match out {
                 Some(p) => {
+                    let p = ctx.output(Some(&p.to_string_lossy()), "music", "")?;
                     std::fs::write(&p, body)?;
                     eprintln!("Gespeichert: {}", p.display());
                 }
