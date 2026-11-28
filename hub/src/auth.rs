@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::LazyLock;
 
-use axum::extract::{ConnectInfo, FromRequestParts, State};
+use axum::extract::{ConnectInfo, FromRequestParts, OriginalUri, State};
 use axum::http::header::{AUTHORIZATION, COOKIE, ORIGIN, SET_COOKIE};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
@@ -29,18 +29,59 @@ const VERIFY_QUEUE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs
 /// Hash used to keep login timing equal for unknown e-mails.
 static DUMMY_HASH: LazyLock<String> = LazyLock::new(|| hash_password("timing-equaliser").expect("argon2"));
 
+/// How a request is authenticated: a login session (admin UI, Studio), a personal access token or an agent token
+/// (agent PAT, MCP OAuth token).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ActorKind {
+    Session,
+    Human,
+    Agent,
+}
+
+impl ActorKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ActorKind::Session => "session",
+            ActorKind::Human => "human",
+            ActorKind::Agent => "agent",
+        }
+    }
+}
+
+/// Who is acting, recorded in the audit log next to the user.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Actor {
+    pub kind: ActorKind,
+    /// The API token used, if any.
+    pub token_id: Option<Uuid>,
+}
+
 #[derive(Clone, Debug)]
 pub struct CurrentUser {
     pub id: Uuid,
     pub email: String,
     pub name: String,
+    /// Effective permissions: the user's current grants, narrowed to the token's scopes.
     pub grants: Grants,
+    pub actor: Actor,
     token_hash: Vec<u8>,
 }
 
 impl CurrentUser {
     pub fn require(&self, permission: &str) -> AppResult<()> {
         self.grants.require(permission)
+    }
+
+    /// Agent callers go through the approval gate for risky commands.
+    pub fn is_agent(&self) -> bool {
+        self.actor.kind == ActorKind::Agent
+    }
+
+    /// The same user acting as an agent (every MCP call counts as one).
+    pub fn as_agent(mut self) -> Self {
+        self.actor.kind = ActorKind::Agent;
+        self
     }
 }
 
@@ -70,10 +111,15 @@ fn same_origin(parts: &Parts, state: &AppState) -> bool {
     if matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS) {
         return true;
     }
-    if let Some(origin) = parts.headers.get(ORIGIN).and_then(|v| v.to_str().ok()) {
+    is_same_origin_write(&parts.headers, state)
+}
+
+/// The origin part of the CSRF check, also used for the OAuth consent form.
+pub fn is_same_origin_write(headers: &HeaderMap, state: &AppState) -> bool {
+    if let Some(origin) = headers.get(ORIGIN).and_then(|v| v.to_str().ok()) {
         return state.cfg.is_allowed_origin(origin);
     }
-    parts.headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()).is_some_and(|v| v.eq_ignore_ascii_case("same-origin"))
+    headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()).is_some_and(|v| v.eq_ignore_ascii_case("same-origin"))
 }
 
 /// The client's IP address when the server runs with `into_make_service_with_connect_info` (absent in tests).
@@ -87,6 +133,73 @@ impl<S: Send + Sync> FromRequestParts<S> for PeerIp {
     }
 }
 
+/// Writes an agent token may send outside `/api/commands` (and `/mcp`): only the binary uploads, which have no
+/// command. Everything else that changes data goes through the commands, so the approval gate cannot be skipped.
+const AGENT_WRITE_PATHS: [&str; 2] = ["/api/media", "/api/assets"];
+
+fn agent_may_call(parts: &Parts) -> bool {
+    if matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS) {
+        return true;
+    }
+    let path = parts.extensions.get::<OriginalUri>().map_or_else(|| parts.uri.path().to_owned(), |u| u.0.path().to_owned());
+    path == "/mcp" || path.starts_with("/api/commands/") || AGENT_WRITE_PATHS.contains(&path.as_str())
+}
+
+/// `(token id, kind, scopes, user id, email, name)` of an API token.
+type TokenRow = (Uuid, String, Option<Vec<String>>, Uuid, String, String);
+
+/// Resolves a bearer or cookie token to the user behind it (login sessions and API tokens).
+pub async fn authenticate_token(state: &AppState, token: &str) -> AppResult<CurrentUser> {
+    let token_hash = sha256(token.as_bytes());
+    if token.starts_with(crate::tokens::PREFIX) {
+        let row: Option<TokenRow> = sqlx::query_as(
+            "select t.id, t.kind, t.scopes, u.id, u.email, u.name from api_tokens t join users u on u.id = t.user_id
+             where t.token_hash = $1 and (t.expires_at is null or t.expires_at > now()) and u.is_active",
+        )
+        .bind(&token_hash)
+        .fetch_optional(&state.db)
+        .await?;
+        let (token_id, kind, scopes, id, email, name) = row.ok_or(AppError::Unauthenticated)?;
+        sqlx::query(
+            "update api_tokens set last_used_at = now()
+             where id = $1 and (last_used_at is null or last_used_at < now() - interval '1 minute')",
+        )
+        .bind(token_id)
+        .execute(&state.db)
+        .await?;
+        let mut grants = load_grants(&state.db, id).await?;
+        if let Some(scopes) = scopes {
+            grants = crate::tokens::restrict(grants, &scopes);
+        }
+        let kind = if kind == "agent" { ActorKind::Agent } else { ActorKind::Human };
+        return Ok(CurrentUser { id, email, name, grants, actor: Actor { kind, token_id: Some(token_id) }, token_hash });
+    }
+    let row: Option<(Uuid, String, String)> = sqlx::query_as(
+        "select u.id, u.email, u.name from sessions s join users u on u.id = s.user_id
+         where s.token_hash = $1 and s.expires_at > now() and u.is_active",
+    )
+    .bind(&token_hash)
+    .fetch_optional(&state.db)
+    .await?;
+    let (id, email, name) = row.ok_or(AppError::Unauthenticated)?;
+    let grants = load_grants(&state.db, id).await?;
+    Ok(CurrentUser { id, email, name, grants, actor: Actor { kind: ActorKind::Session, token_id: None }, token_hash })
+}
+
+/// The bearer token of the request, ignoring cookies (for `/mcp`, which never accepts cookie auth).
+pub fn bearer_token(headers: &HeaderMap) -> Option<String> {
+    token_from(headers).filter(|(_, source)| *source == TokenSource::Bearer).map(|(t, _)| t)
+}
+
+/// The session behind the `fanout_session` cookie, if any (the OAuth consent page).
+pub async fn cookie_user(state: &AppState, headers: &HeaderMap) -> Option<CurrentUser> {
+    let (token, source) = token_from(headers)?;
+    if source != TokenSource::Cookie {
+        return None;
+    }
+    authenticate_token(state, &token).await.ok().filter(|u| u.actor.kind == ActorKind::Session)
+}
+
 impl FromRequestParts<AppState> for CurrentUser {
     type Rejection = AppError;
 
@@ -95,17 +208,14 @@ impl FromRequestParts<AppState> for CurrentUser {
         if source == TokenSource::Cookie && !same_origin(parts, state) {
             return Err(AppError::Forbidden);
         }
-        let token_hash = sha256(token.as_bytes());
-        let row: Option<(Uuid, String, String)> = sqlx::query_as(
-            "select u.id, u.email, u.name from sessions s join users u on u.id = s.user_id
-             where s.token_hash = $1 and s.expires_at > now() and u.is_active",
-        )
-        .bind(&token_hash)
-        .fetch_optional(&state.db)
-        .await?;
-        let (id, email, name) = row.ok_or(AppError::Unauthenticated)?;
-        let grants = load_grants(&state.db, id).await?;
-        Ok(CurrentUser { id, email, name, grants, token_hash })
+        let user = authenticate_token(state, &token).await?;
+        if user.is_agent() && !agent_may_call(parts) {
+            return Err(AppError::Forbidden);
+        }
+        if let Some(slot) = parts.extensions.get::<crate::audit::ActorSlot>() {
+            slot.set(user.actor);
+        }
+        Ok(user)
     }
 }
 
@@ -161,12 +271,14 @@ fn session_cookie(state: &AppState, value: &str, max_age: i64) -> HeaderValue {
         .expect("cookie header")
 }
 
-pub async fn login(State(state): State<AppState>, PeerIp(ip): PeerIp, Json(input): Json<LoginInput>) -> AppResult<Response> {
+/// Checks e-mail and password under the login limits (per e-mail and per IP) and returns the active user's
+/// `(id, email, name)`. Used by the login endpoint and the OAuth consent page.
+pub async fn verify_credentials(state: &AppState, ip: Option<IpAddr>, email: &str, password: String) -> AppResult<(Uuid, String, String)> {
     // Cheap checks first: nothing below may be triggered with oversized input.
-    if input.email.len() > MAX_EMAIL_LEN || input.password.len() > MAX_PASSWORD_LEN {
+    if email.len() > MAX_EMAIL_LEN || password.len() > MAX_PASSWORD_LEN {
         return Err(AppError::InvalidCredentials);
     }
-    let email = normalize_email(&input.email);
+    let email = normalize_email(email);
     let ip_key = ip.map(|ip| ip.to_string());
 
     // Reserve the attempt before the slow verification so parallel requests cannot exceed the limits.
@@ -193,17 +305,16 @@ pub async fn login(State(state): State<AppState>, PeerIp(ip): PeerIp, Json(input
         {
             Ok(row) => row,
             Err(e) => {
-                release(&state);
+                release(state);
                 return Err(e.into());
             }
         };
 
     let hash = row.as_ref().map(|r| r.3.clone()).unwrap_or_else(|| DUMMY_HASH.clone());
-    let password = input.password;
     let permit = match tokio::time::timeout(VERIFY_QUEUE_TIMEOUT, state.password_permits.clone().acquire_owned()).await {
         Ok(Ok(permit)) => permit,
         _ => {
-            release(&state);
+            release(state);
             return Err(AppError::TooManyAttempts);
         }
     };
@@ -222,7 +333,11 @@ pub async fn login(State(state): State<AppState>, PeerIp(ip): PeerIp, Json(input
     if let Some(key) = &ip_key {
         state.ip_limiter.release(key);
     }
+    Ok((id, email_db, name))
+}
 
+pub async fn login(State(state): State<AppState>, PeerIp(ip): PeerIp, Json(input): Json<LoginInput>) -> AppResult<Response> {
+    let (id, email_db, name) = verify_credentials(&state, ip, &input.email, input.password).await?;
     let token = random_token();
     let token_hash = sha256(token.as_bytes());
     sqlx::query("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, $3)")
@@ -235,7 +350,7 @@ pub async fn login(State(state): State<AppState>, PeerIp(ip): PeerIp, Json(input
     sqlx::query("delete from sessions where expires_at < now()").execute(&state.db).await?;
 
     let grants = load_grants(&state.db, id).await?;
-    let user = CurrentUser { id, email: email_db, name, grants, token_hash };
+    let user = CurrentUser { id, email: email_db, name, grants, actor: Actor { kind: ActorKind::Session, token_id: None }, token_hash };
     let me = me_of(&state, &user).await?;
     let mut response = Json(LoginOutput { token: token.clone(), user: me }).into_response();
     response.headers_mut().insert(SET_COOKIE, session_cookie(&state, &token, SESSION_DAYS * 24 * 3600));
