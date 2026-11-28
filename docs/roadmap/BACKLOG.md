@@ -44,7 +44,7 @@ design FX (riser, impact, whoosh) aligned to markers, beat grid export
 
 ## Wave 2 – features on top (parallel, after wave 1 is merged)
 
-- **C1** `fanout` CLI + local MCP server (`fanout mcp`) + Claude skill "Fanout" + Studio "Mit Claude verbinden"
+- [x] **C1** `fanout` CLI + local MCP server (`fanout mcp`) + Claude skill "Fanout" + Studio "Mit Claude verbinden"
 - **E1** Studio editor: timeline (trim/split/join), render + platform encoding, intro/outro/watermark,
   music with auto-ducking, audio optimisation, safe-zone overlay
 - **E2** Studio subtitles: auto subtitles, editor, brand styles/karaoke, burn-in / caption upload; pauses &
