@@ -200,6 +200,11 @@ export function rememberLocalMedia(mediaId: string, path: string) {
   }
 }
 
+/** The local file an uploaded media came from on this computer, if remembered. */
+export function localMediaPath(mediaId: string): string | null {
+  return readLocal()[mediaId] ?? null;
+}
+
 /**
  * URL for playing a post's media: the original local file if it still exists, otherwise a copy downloaded
  * once into the app cache.

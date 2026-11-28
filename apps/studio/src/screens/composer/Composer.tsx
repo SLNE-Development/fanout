@@ -4,6 +4,7 @@ import { ErrorState, LoadingState, Spinner } from '@fanout/ui/components/state';
 import { Button } from '@fanout/ui/components/button';
 import { Dialog } from '@fanout/ui/components/dialog';
 import { Field, Textarea } from '@fanout/ui/components/input';
+import { Segmented } from '@fanout/ui/components/misc';
 
 import { cn } from '@fanout/ui/cn';
 import { useNavigationGuard } from '@fanout/ui/navigation-guard';
@@ -16,7 +17,7 @@ import { Main } from '../../components/Shell';
 import { ChannelLabel, PlatformIcon, StatusBadge } from '../../components/ui';
 import { useConfirm } from '@fanout/ui/components/confirm';
 import { aspectLabel, formatDuration, formatWhen } from '../../lib/format';
-import { hub, type Channel, type Post, type TikTokCreatorInfo } from '../../lib/hub';
+import { hub, type Channel, type Post, type PostInput, type TikTokCreatorInfo } from '../../lib/hub';
 import { canAnywhere, canEditPost, canOnAll } from '../../lib/permissions';
 import { effectiveTime, isActive, isEditableStatus } from '../../lib/posts';
 import { invalidatePosts, keys, queryClient } from '../../lib/query';
@@ -30,6 +31,11 @@ import { PreviewDock } from './PreviewDock';
 import { PublishSection, ScheduleSection } from './ScheduleSection';
 import { TextSection } from './TextSection';
 import { AUTO_LOAD_BYTES, usePlayback, VideoSection } from './VideoSection';
+import { EditorWorkspace } from './editor/EditorWorkspace';
+import { isPlainOriginal } from './editor/ops';
+import { hubStoresProjects } from './editor/persistence';
+import { usePublishRender } from './editor/RenderStep';
+import { useEditorProject } from './editor/useEditorProject';
 
 export function Composer({ postId }: { postId: string }) {
   const post = useQuery({
@@ -70,9 +76,13 @@ function Editor({ post }: { post: Post }) {
   const [rejectReason, setRejectReason] = useState('');
   const [dockOpen, setDockOpen] = useState(true);
   const [activeSection, setActiveSection] = useState('sec-video');
+  const [mode, setMode] = useState<'post' | 'edit'>('post');
   const stackRef = useRef<HTMLDivElement>(null);
+  const editor = useEditorProject(post);
+  const publishRender = usePublishRender();
 
-  const dirty = !sameInput(draft, baseline);
+  const draftDirty = !sameInput(draft, baseline);
+  const dirty = draftDirty || editor.dirty;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
 
@@ -88,8 +98,9 @@ function Editor({ post }: { post: Post }) {
       const next = fromPost(post);
       setBaseline(next);
       setDraft(next);
+      editor.sync(post);
     }
-  }, [post]);
+  }, [post, editor]);
 
   const update = useCallback((fn: (d: Draft) => Draft) => setDraft((d) => fn(d)), []);
 
@@ -156,9 +167,15 @@ function Editor({ post }: { post: Post }) {
     invalidatePosts(next.id);
   };
 
-  const saveIfDirty = async (): Promise<Post> => {
-    if (!dirtyRef.current || !canEdit) return post;
-    const saved = await hub.updatePost(post.id, toInput(draft));
+  /** Saves form and editor project (plus `extra` fields, e.g. the rendered media) when anything changed. */
+  const saveIfDirty = async (extra: Partial<PostInput> = {}): Promise<Post> => {
+    if (!canEdit) return post;
+    const hasExtra = Object.keys(extra).length > 0;
+    // Only the project changed and this Hub cannot store it: keep it locally, no update needed.
+    if (!draftDirty && !hasExtra && editor.saveLocally(post)) return post;
+    if (!dirtyRef.current && !hasExtra) return post;
+    const saved = await hub.updatePost(post.id, { ...toInput(draft), ...editor.forSave(), ...extra });
+    editor.afterSave(saved);
     adopt(saved);
     return saved;
   };
@@ -234,10 +251,38 @@ function Editor({ post }: { post: Post }) {
       });
       if (!ok) return;
     }
+    // An edited video is rendered per platform and uploaded before the post is handed to the Hub.
+    let extra: Partial<PostInput> = {};
+    const project = editor.store.project;
+    if (project && !isPlainOriginal(project, draft.media?.id ?? null, draft.media?.duration_ms ?? null)) {
+      const targetList = enabledTargets(draft);
+      const prepared = await publishRender.prepare({
+        post,
+        project,
+        trust: editor.trust,
+        targets: targetList.map((t) => ({ channelId: t.channel.id, platform: t.channel.platform })),
+      });
+      if (!prepared) return;
+      const changes = prepared.media.id !== post.media?.id || !!prepared.perTarget;
+      if (changes && post.status === 'approved' && !canOnAll(me, 'post.approve', targetIds)) {
+        toast({
+          tone: 'error',
+          title: 'Neue Freigabe nötig',
+          description: 'Das bearbeitete Video weicht von der freigegebenen Fassung ab. Bitte speichern und erneut zur Freigabe einreichen.',
+        });
+        return;
+      }
+      if (changes) {
+        extra = {
+          media_id: prepared.media.id,
+          ...(prepared.perTarget ? { targets: toInput(draft).targets.map((t) => ({ ...t, media_id: prepared.perTarget![t.channel_id] ?? null })) } : {}),
+        };
+      }
+    }
     await run(
       'schedule',
       async () => {
-        await saveIfDirty();
+        await saveIfDirty(extra);
         adopt(await hub.schedulePost(post.id, at));
         toast({ tone: 'success', title: at ? `Geplant für ${formatWhen(at)}` : 'Wird veröffentlicht' });
       },
@@ -398,8 +443,18 @@ function Editor({ post }: { post: Post }) {
             </div>
           </div>
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            <Segmented
+              name="composer-mode"
+              label="Ansicht"
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: 'post', label: 'Beitrag' },
+                { value: 'edit', label: 'Bearbeiten' },
+              ]}
+            />
             {canEdit && (
-              <Button onClick={() => void save()} disabled={!dirty || !!busy}>
+              <Button onClick={() => void save()} disabled={!dirty || !!busy || publishRender.busy}>
                 {spin('save', <Save />)}
                 Speichern
               </Button>
@@ -434,7 +489,7 @@ function Editor({ post }: { post: Post }) {
                 {draft.mode === 'now' ? 'Jetzt veröffentlichen' : 'Planen'}
               </Button>
             )}
-            {!dockOpen && (
+            {!dockOpen && mode === 'post' && (
               <Button variant="ghost" size="icon" aria-label="Vorschau und Checks einblenden" onClick={() => setDockOpen(true)}>
                 <PanelRight />
               </Button>
@@ -454,7 +509,19 @@ function Editor({ post }: { post: Post }) {
             <b>Geplant.</b> Zum Bearbeiten zuerst „Planung aufheben“. YouTube-Ziele, die schon hochgeladen sind, bleiben dabei erhalten.
           </Notice>
         )}
+        {mode === 'edit' && !hubStoresProjects(post) && (
+          <Notice>Dieser Hub speichert Bearbeitungen noch nicht – sie bleiben vorerst auf diesem Computer und werden später mitgeschickt.</Notice>
+        )}
 
+        {mode === 'edit' ? (
+          <EditorWorkspace
+            editor={editor}
+            post={post}
+            media={draft.media}
+            readOnly={readOnly}
+            channelIds={enabledTargets(draft).map((t) => t.channel.id)}
+          />
+        ) : (
         <div className="flex items-start gap-6">
           <nav aria-label="Abschnitte" className="sticky top-0 hidden w-[170px] shrink-0 flex-col gap-0.5 xl:flex">
             {sections.map((s) => (
@@ -500,8 +567,10 @@ function Editor({ post }: { post: Post }) {
             <ScheduleSection draft={view} update={update} readOnly={readOnly} />
           </div>
         </div>
+        )}
       </Main>
-      {dockOpen && <PreviewDock draft={view} checks={checks} playbackSrc={playback.src} onClose={() => setDockOpen(false)} />}
+      {dockOpen && mode === 'post' && <PreviewDock draft={view} checks={checks} playbackSrc={playback.src} onClose={() => setDockOpen(false)} />}
+      {publishRender.dialog}
 
       <Dialog
         open={rejectOpen}
