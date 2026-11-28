@@ -416,7 +416,7 @@ pub async fn cache_media(app: AppHandle, state: State<'_, AppState>, path: Strin
     if key.is_empty() || key.starts_with('.') {
         return Err(AppError::invalid("Ungültiger Cache-Schlüssel."));
     }
-    let dir = app.path().app_cache_dir()?.join("media");
+    let dir = crate::engine::media_cache(&app, crate::engine::HUB_DOWNLOADS)?;
     let target = dir.join(&key);
     let cached = tokio::fs::metadata(&target).await.map(|m| m.is_file() && m.len() > 0).unwrap_or(false);
     if !cached {

@@ -175,6 +175,10 @@ pub fn cache_dir(app: &AppHandle) -> AppResult<PathBuf> {
     Ok(app.path().app_cache_dir()?)
 }
 
+/// Sub folder of `<cache>/media` holding files downloaded from the Hub (assets, post media). The only cache folder
+/// restricted (untrusted) projects may reference – renders, work files and analysis stay off limits.
+pub const HUB_DOWNLOADS: &str = "hub";
+
 /// A sub folder of `<cache>/media` (served by the asset protocol), created on demand.
 pub fn media_cache(app: &AppHandle, sub: &str) -> AppResult<PathBuf> {
     let dir = cache_dir(app)?.join("media").join(sub);
@@ -295,7 +299,7 @@ impl PathGate {
             Trust::Trusted => SourcePolicy::trusted(),
             Trust::Restricted => {
                 let mut roots: Vec<PathBuf> = settings.media_folders.iter().map(PathBuf::from).collect();
-                roots.push(cache_dir(app)?);
+                roots.push(media_cache(app, HUB_DOWNLOADS)?);
                 SourcePolicy::restricted(roots)
             }
         };
