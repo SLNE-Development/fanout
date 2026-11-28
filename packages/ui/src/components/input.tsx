@@ -1,8 +1,9 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { cn } from '../cn';
 
+/** Shared field look. Read-only fields (the `readonly` attribute, not `:read-only`, which also matches selects) look locked. */
 export const fieldControl =
-  'w-full rounded-sm border border-line bg-surface-sunken px-2.5 text-[13px] text-text placeholder:text-muted disabled:opacity-60 aria-invalid:border-danger';
+  'w-full rounded-sm border border-line bg-surface-sunken px-2.5 text-[13px] text-text placeholder:text-muted disabled:opacity-60 aria-invalid:border-danger [&[readonly]]:cursor-default [&[readonly]]:border-dashed [&[readonly]]:bg-transparent [&[readonly]]:text-muted [&[readonly]]:focus-visible:outline-none';
 
 export function Input({ className, ...props }: ComponentProps<'input'>) {
   return <input className={cn(fieldControl, 'h-7.5', className)} {...props} />;
