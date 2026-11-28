@@ -433,6 +433,54 @@ mod tests {
         assert!(parse_project(serde_json::json!({ "version": 1 })).is_err());
     }
 
+    /// End to end with a real ffmpeg (skipped without one; set `FANOUT_FFMPEG` to a binary or folder): a test
+    /// clip, a music track and a logo, in the JSON shape the editor writes, rendered as preview and for TikTok.
+    #[tokio::test]
+    async fn editor_project_renders_with_ffmpeg() {
+        let opts = LocateOptions { configured: std::env::var_os("FANOUT_FFMPEG").map(PathBuf::from), data_dir: None };
+        let Ok(ff) = Ffmpeg::locate(&opts).await else {
+            eprintln!("skipping: no ffmpeg");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let clip = dir.path().join("clip.mp4");
+        let music = dir.path().join("music.wav");
+        let logo = dir.path().join("logo.png");
+        let make = |args: Vec<String>| {
+            let status = std::process::Command::new(&ff.ffmpeg).args(["-hide_banner", "-loglevel", "error", "-y"]).args(args).status().unwrap();
+            assert!(status.success());
+        };
+        let s = |p: &Path| p.to_string_lossy().into_owned();
+        make(["-f", "lavfi", "-i", "testsrc=size=540x960:rate=30:duration=4", "-f", "lavfi", "-i", "sine=frequency=440:duration=4", "-shortest", "-pix_fmt", "yuv420p", &s(&clip)].map(String::from).to_vec());
+        make(["-f", "lavfi", "-i", "sine=frequency=220:duration=6", &s(&music)].map(String::from).to_vec());
+        make(["-f", "lavfi", "-i", "color=c=red:size=64x64", "-frames:v", "1", &s(&logo)].map(String::from).to_vec());
+        let project = serde_json::json!({
+            "version": 1, "canvas": { "width": 540, "height": 960, "fps": 30 }, "duration_ms": 0,
+            "video": [
+                { "id": "clip_a", "source": { "kind": "path", "path": s(&clip) }, "in_ms": 0, "out_ms": 1500 },
+                { "id": "clip_b", "source": { "kind": "path", "path": s(&clip) }, "in_ms": 2500, "out_ms": 4000, "transition_in": { "kind": "crossfade", "duration_ms": 300 } }
+            ],
+            "overlays": [],
+            "audio": [{ "id": "aud_1", "source": { "kind": "path", "path": s(&music) }, "role": "music", "start_ms": 0, "in_ms": 0, "out_ms": 2700, "gain_db": -12, "duck": true, "fade_in_ms": 300, "fade_out_ms": 500 }],
+            "subtitles": null, "intro": null, "outro": null,
+            "watermark": { "source": { "kind": "path", "path": s(&logo) }, "position": "bottom_right", "opacity": 0.8, "size": 0.15, "margin": 0.03 },
+            "audio_fx": { "loudness_lufs": -14, "denoise": true, "dereverb": false },
+            "markers": [{ "id": "mrk_1", "at_ms": 500, "kind": "beat", "status": "accepted", "origin": "analysis", "duration_ms": null }]
+        });
+        let project = parse_project(project).unwrap();
+        assert_eq!(project.timeline_ms(), 2700);
+        for preset in [Preset::Preview, Preset::Tiktok] {
+            let out = dir.path().join(format!("{}.mp4", preset_slug(preset)));
+            let report = fanout_media::render(&ff, &project, &RenderOptions::new(&out, preset), None, None).await.unwrap();
+            let info = fanout_media::probe(&ff, &out, None).await.unwrap();
+            assert!(info.has_audio);
+            assert!((info.duration_ms as i64 - 2700).abs() < 200, "{preset:?}: {} ms", info.duration_ms);
+            if preset == Preset::Tiktok {
+                assert_eq!((report.width, report.height), (1080, 1920));
+            }
+        }
+    }
+
     #[test]
     fn cached_reports_round_trip() {
         let report = RenderReport {
