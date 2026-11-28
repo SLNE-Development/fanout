@@ -387,14 +387,51 @@ impl SubtitleStyle {
     }
 }
 
+/// Escapes cue text for an ASS `Dialogue` line: no override tags (`{`/`}`), no stray backslash
+/// sequences, control characters dropped, line breaks become `\N`.
 fn ass_escape(s: &str) -> String {
-    s.replace('\\', "\u{FF3C}")
-        .replace('{', "(")
-        .replace('}', ")")
-        .replace(['\n', '\r'], " ")
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => out.push('\u{FF3C}'), // fullwidth backslash: looks alike, is not a tag
+            '{' => out.push('('),
+            '}' => out.push(')'),
+            '\r' => {
+                if chars.peek() != Some(&'\n') {
+                    out.push_str("\\N");
+                }
+            }
+            '\n' => out.push_str("\\N"),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Font names go into the `[V4+ Styles]` line: allowlist letters, digits, space and `- _ . '`;
+/// commas (field separators) become spaces, everything else is dropped.
+fn sanitize_font(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| if c == ',' || c.is_control() { ' ' } else { c })
+        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.' | '\''))
+        .collect();
+    let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if cleaned.is_empty() {
+        "Arial".into()
+    } else {
+        cleaned.chars().take(64).collect()
+    }
 }
 
 fn fmt_num(v: f32) -> String {
+    let v = if v.is_finite() {
+        v.clamp(0.0, 100.0)
+    } else {
+        0.0
+    };
     let r = (v * 100.0).round() / 100.0;
     if r.fract() == 0.0 {
         format!("{}", r as i64)
@@ -425,7 +462,7 @@ pub fn to_ass(t: &Transcript, style: &SubtitleStyle, width: u32, height: u32) ->
          \n\
          [Events]\n\
          Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n",
-        font = style.font_family.replace(',', " "),
+        font = sanitize_font(&style.font_family),
         size = style.font_size,
         pc = style.primary_color.ass_style(),
         sc = style.highlight_color.ass_style(),
@@ -712,6 +749,42 @@ mod tests {
         assert!(out.contains(
             "{\\c&H00D4FF&\\fscx120\\fscy120\\t(0,120,\\fscx105\\fscy105)}Hallo{\\r} (Welt)"
         ));
+    }
+
+    #[test]
+    fn ass_injection_is_neutralised() {
+        let style = SubtitleStyle {
+            font_family:
+                "Evil,Font\r\n[Events]\nDialogue: 0,0:00:00.00,9:00:00.00,Default,,0,0,0,,pwn"
+                    .into(),
+            outline_width: f32::NAN,
+            ..Default::default()
+        };
+        let t = Transcript {
+            language: "de".into(),
+            segments: vec![Segment {
+                start_ms: 0,
+                end_ms: 1000,
+                text: String::new(),
+                words: vec![
+                    w("{\\pos(0,0)\\fs200}Hi", 0, 500),
+                    w("a\r\nDialogue:\u{7}x", 500, 1000),
+                ],
+            }],
+        };
+        let out = to_ass(&t, &style, 1080, 1920);
+        assert_eq!(out.matches("[Events]").count(), 1, "{out}");
+        assert_eq!(out.matches("Dialogue:").count(), 2, "{out}");
+        assert!(out.contains(
+            "Style: Default,Evil Font Events Dialogue 0 00000.00 90000.00 Default 0 0 0 pwn,72,"
+        ));
+        assert!(out.contains(",-1,0,0,0,100,100,0,0,1,0,0,2,"));
+        let line = out.lines().find(|l| l.starts_with("Dialogue:")).unwrap();
+        assert!(
+            line.ends_with(",,(\u{FF3C}pos(0,0)\u{FF3C}fs200)Hi\\Na\\NDialogue:x"),
+            "{line}"
+        );
+        assert!(!line.contains('{') && !line.contains('\u{7}'));
     }
 
     #[test]
