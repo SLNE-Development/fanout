@@ -18,6 +18,8 @@ export type Me = {
   name: string;
   /** Global permission keys. */
   permissions: string[];
+  /** Holds the built-in admin role globally. */
+  is_admin: boolean;
   /** Channel id → effective permissions (global ∪ scoped). */
   channel_permissions: Record<string, string[]>;
 };

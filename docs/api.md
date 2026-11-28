@@ -41,6 +41,7 @@ type Me = {
   id: string; email: string; name: string;
   permissions: string[];                          // global
   channel_permissions: Record<string, string[]>;  // channel id → effective permissions (global ∪ scoped)
+  is_admin: boolean;                              // holds the built-in admin role globally
 };
 type Media = {
   id: string; filename: string; content_type: string; size: number;
@@ -116,7 +117,7 @@ type Role = { id: string; key: string; name: string; is_builtin: boolean; permis
 | `PATCH /api/admin/roles/:id` | `{ name?, permissions? }` → `Role` (`admin` cannot be changed → `409`) |
 | `DELETE /api/admin/roles/:id` | → `204` (built-in roles → `409`) |
 
-### Channels – read: `admin.access`, connect/disconnect and platform apps: `channel.manage`
+### Channels – read: `admin.access`, connect/disconnect: `channel.manage`, platform app credentials: global admin role
 
 ```ts
 type Channel = ChannelRef & {

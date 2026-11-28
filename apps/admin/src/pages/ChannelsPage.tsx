@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown, Copy, Link2 } from 'lucide-react';
 import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { api, type Channel, type Group, keys, type Platform, type PlatformApp, PLATFORMS } from '../api';
-import { PERM, useCan } from '../auth';
+import { PERM, useCan, useCurrentUser } from '../auth';
 import { Page } from '../components/AppShell';
 import { Chip, ConfirmDialog, ErrorState, InlineError, LoadingState, Notice, PageHeader, Spinner } from '../components/common';
 import { Menu, MenuItem } from '../components/menu';
@@ -47,6 +47,9 @@ function useConnect() {
 export function ChannelsPage() {
   const can = useCan();
   const canManage = can(PERM.channelManage);
+  // App credentials redirect every OAuth flow, so only global admins may change them.
+  const me = useCurrentUser();
+  const canEditApps = canManage && me.is_admin;
   const platforms = useQuery({ queryKey: keys.platforms, queryFn: api.platforms });
   const channels = useQuery({ queryKey: keys.channels, queryFn: api.channels });
   const groups = useQuery({ queryKey: keys.groups, queryFn: api.groups, enabled: can(PERM.userManage) });
@@ -121,7 +124,7 @@ export function ChannelsPage() {
         ) : platforms.isError ? (
           <ErrorState className="border-t border-line" error={platforms.error} onRetry={() => void platforms.refetch()} />
         ) : (
-          apps.map((app) => <PlatformAppRow key={app.platform} app={app} canManage={canManage} />)
+          apps.map((app) => <PlatformAppRow key={app.platform} app={app} canManage={canEditApps} />)
         )}
       </section>
 
@@ -227,7 +230,7 @@ function PlatformAppRow({ app, canManage }: { app: PlatformApp; canManage: boole
         <p className="pl-[132px] text-xs text-muted max-md:pl-0">
           {canManage
             ? `Lege in der Entwicklerkonsole von ${label} eine App an, trage dort die Redirect-URI ein und hinterlege hier ${CREDENTIAL_LABELS[app.platform].join(' und ')}.`
-            : `Noch keine Zugangsdaten hinterlegt – dazu fehlt dir das Recht channel.manage.`}
+            : `Noch keine Zugangsdaten hinterlegt – das können nur Admins.`}
         </p>
       )}
       {showForm && <PlatformAppForm app={app} onDone={() => setEditing(false)} onCancel={app.configured ? () => setEditing(false) : undefined} />}

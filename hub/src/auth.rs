@@ -116,6 +116,8 @@ pub struct Me {
     pub name: String,
     pub permissions: Vec<String>,
     pub channel_permissions: BTreeMap<Uuid, Vec<String>>,
+    /// Holds the built-in admin role globally (needed e.g. for platform app credentials).
+    pub is_admin: bool,
 }
 
 pub async fn me_of(state: &AppState, user: &CurrentUser) -> AppResult<Me> {
@@ -133,6 +135,7 @@ pub async fn me_of(state: &AppState, user: &CurrentUser) -> AppResult<Me> {
         name: user.name.clone(),
         permissions: user.grants.global_sorted(),
         channel_permissions,
+        is_admin: user.grants.global_admin,
     })
 }
 

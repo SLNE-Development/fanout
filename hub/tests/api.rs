@@ -903,3 +903,26 @@ async fn platform_app_credentials_are_write_only(pool: PgPool) {
     let (_, audit) = call(&app, Method::GET, "/api/admin/audit", Some(&admin), None).await;
     assert!(audit.to_string().contains("platform_app.delete"));
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn platform_app_credentials_need_global_admin(pool: PgPool) {
+    let (app, _) = setup(pool).await;
+    let admin = login(&app, ADMIN_EMAIL, ADMIN_PASSWORD).await;
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/api/admin/roles",
+        Some(&admin),
+        Some(json!({ "key": "channel-admin", "name": "Kanal-Admin", "permissions": ["admin.access", "channel.view", "channel.manage"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let channel_admin = create_user(&app, &admin, "ch@fanout.test", "channel-admin").await;
+    let body = json!({ "client_id": "attacker-app", "client_secret": "attacker-secret" });
+    let (status, _) = call(&app, Method::PUT, "/api/admin/platforms/youtube", Some(&channel_admin), Some(body.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(&app, Method::PUT, "/api/admin/platforms/youtube", Some(&admin), Some(body)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = call(&app, Method::DELETE, "/api/admin/platforms/youtube", Some(&channel_admin), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}

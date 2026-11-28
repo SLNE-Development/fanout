@@ -61,13 +61,20 @@ pub struct PlatformAppInput {
 }
 
 /// Stores (or replaces) the OAuth app credentials of a platform, encrypted. Connected channels keep working.
+/// Platform app credentials decide where every OAuth flow and token refresh goes, so only global admins may
+/// change them – `channel.manage` alone would allow swapping in a foreign app.
+fn require_platform_admin(user: &CurrentUser) -> AppResult<()> {
+    admin(user, "channel.manage")?;
+    if user.grants.global_admin { Ok(()) } else { Err(AppError::Forbidden) }
+}
+
 pub async fn save_platform_app(
     State(state): State<AppState>,
     user: CurrentUser,
     Path(platform): Path<String>,
     Json(input): Json<PlatformAppInput>,
 ) -> AppResult<StatusCode> {
-    admin(&user, "channel.manage")?;
+    require_platform_admin(&user)?;
     let platform = Platform::parse(&platform)?;
     let client_id = trimmed(&input.client_id, "Client-ID", 512)?;
     let client_secret = trimmed(&input.client_secret, "Client-Secret", 512)?;
@@ -97,7 +104,7 @@ pub async fn delete_platform_app(
     user: CurrentUser,
     Path(platform): Path<String>,
 ) -> AppResult<StatusCode> {
-    admin(&user, "channel.manage")?;
+    require_platform_admin(&user)?;
     let platform = Platform::parse(&platform)?;
     let deleted = sqlx::query("delete from platform_apps where platform = $1")
         .bind(platform.as_str())
