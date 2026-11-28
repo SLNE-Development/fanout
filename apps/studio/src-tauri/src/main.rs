@@ -1,6 +1,7 @@
 // Hide the console window in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod claude;
 mod error;
 mod hub;
 mod session;
@@ -26,6 +27,8 @@ fn main() {
             hub::cache_media,
             hub::register_local_file,
             hub::file_size,
+            claude::claude_setup_status,
+            claude::claude_desktop_install,
         ])
         .run(tauri::generate_context!())
         .expect("Fanout Studio konnte nicht gestartet werden");

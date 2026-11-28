@@ -23,12 +23,16 @@ import { useSignOut } from '../lib/signOut';
 import { useTheme } from '../lib/theme';
 import { useToast } from '@fanout/ui/components/toast';
 import { useUpdater } from '../lib/updater';
+import { ClaudeSection } from './settings/Claude';
+import { TokensSection } from './settings/Tokens';
 
 const SECTIONS: { id: SettingsSection; label: string }[] = [
   { id: 'account', label: 'Konto & Hub' },
   { id: 'appearance', label: 'Darstellung' },
   { id: 'templates', label: 'Text-Vorlagen' },
   { id: 'hashtags', label: 'Hashtag-Sets' },
+  { id: 'claude', label: 'Claude verbinden' },
+  { id: 'tokens', label: 'Zugänge' },
 ];
 
 function credentialStore(): string {
@@ -67,6 +71,8 @@ export function Settings({ section, create = false }: { section: SettingsSection
           {section === 'appearance' && <AppearanceSection />}
           {section === 'templates' && <TemplateManager key={`text-${create}`} kind="text" create={create} />}
           {section === 'hashtags' && <TemplateManager key={`hashtags-${create}`} kind="hashtags" create={create} />}
+          {section === 'claude' && <ClaudeSection />}
+          {section === 'tokens' && <TokensSection />}
         </div>
       </Main>
     </>

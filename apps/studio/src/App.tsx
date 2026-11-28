@@ -23,6 +23,7 @@ import { Assets } from './screens/Assets';
 import { Calendar } from './screens/Calendar';
 import { Composer } from './screens/composer/Composer';
 import { Library } from './screens/Library';
+import { Proposals } from './screens/Proposals';
 import { Login } from './screens/Login';
 import { Settings } from './screens/Settings';
 import { VideoAnalytics } from './screens/VideoAnalytics';
@@ -211,6 +212,8 @@ function Screen() {
       return <VideoAnalytics key={route.postId} postId={route.postId} />;
     case 'assets':
       return <Assets />;
+    case 'proposals':
+      return <Proposals />;
     case 'settings':
       return <Settings section={route.section ?? 'account'} create={route.create} />;
   }
