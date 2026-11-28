@@ -1,11 +1,16 @@
+import { ConfirmProvider } from '@fanout/ui/components/confirm';
+import { ToastProvider } from '@fanout/ui/components/toast';
+import { setErrorFormatter } from '@fanout/ui/errors';
+import { NavigationGuardProvider } from '@fanout/ui/navigation-guard';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ApiError, onUnauthorized } from './api';
+import { ApiError, errorMessage, onUnauthorized } from './api';
 import { App } from './App';
-import { ToastProvider } from './components/toast';
 import { navigate } from './router';
 import './index.css';
+
+setErrorFormatter(errorMessage);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -22,7 +27,7 @@ onUnauthorized(() => {
   if (window.location.pathname === '/login') return;
   queryClient.clear();
   const here = window.location.pathname + window.location.search;
-  navigate(here === '/' ? '/login' : `/login?next=${encodeURIComponent(here)}`, { replace: true });
+  navigate(here === '/' ? '/login' : `/login?next=${encodeURIComponent(here)}`, { replace: true, force: true });
 });
 
 const root = document.getElementById('root');
@@ -32,7 +37,11 @@ createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
-        <App />
+        <ConfirmProvider>
+          <NavigationGuardProvider>
+            <App />
+          </NavigationGuardProvider>
+        </ConfirmProvider>
       </ToastProvider>
     </QueryClientProvider>
   </StrictMode>,

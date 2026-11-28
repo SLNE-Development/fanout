@@ -20,7 +20,7 @@ Status: `[ ]` open · `[x]` done. Owner tags refer to the work packages below. D
       asset library · command palette · wording
 
 **H1 – Hub commands & agents** (`hub/src/commands`, `hub/src/mcp`, OAuth server, migration 0004)
-- [ ] Command registry as single source · approval gate for agent actions · Hub MCP server (OAuth) · PATs
+- [x] Command registry as single source · approval gate for agent actions · Hub MCP server (OAuth) · PATs
 
 **H2 – Hub collaboration** (migration 0005)
 - [ ] Timecode comments · series & recurring formats · calendar occasions (+ German holidays, reminders) ·

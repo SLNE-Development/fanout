@@ -1,36 +1,29 @@
 import { Badge } from '@fanout/ui/components/badge';
 import { Button } from '@fanout/ui/components/button';
 import { Checkbox } from '@fanout/ui/components/checkbox';
+import { Chip, ToggleChip } from '@fanout/ui/components/chip';
+import { useConfirm } from '@fanout/ui/components/confirm';
+import { CopyButton } from '@fanout/ui/components/copy';
 import { Dialog } from '@fanout/ui/components/dialog';
 import { Field, Input } from '@fanout/ui/components/input';
-import { EmptyState } from '@fanout/ui/components/misc';
+import { Notice } from '@fanout/ui/components/notice';
+import { EmptyState, ErrorState, InlineError, LoadingState, Spinner } from '@fanout/ui/components/state';
 import { Switch } from '@fanout/ui/components/switch';
 import { Table, Td, Th } from '@fanout/ui/components/table';
+import { RelativeTime } from '@fanout/ui/components/time';
+import { useToast } from '@fanout/ui/components/toast';
 import { cn } from '@fanout/ui/cn';
+import { formatDate } from '@fanout/ui/format';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Copy, Pencil, Plus, Users } from 'lucide-react';
-import { type FormEvent, type ReactNode, useId, useMemo, useState } from 'react';
+import { Check, Pencil, Plus, Users } from 'lucide-react';
+import { type FormEvent, type ReactNode, useId, useMemo, useRef, useState } from 'react';
 import { api, type Assignment, type Channel, type Group, keys, type Role, type User } from '../api';
 import { useCurrentUser } from '../auth';
 import { AddAssignmentForm, AssignmentRow } from '../components/assignments';
 import { Page } from '../components/AppShell';
-import {
-  Avatar,
-  Chip,
-  ErrorState,
-  InlineError,
-  LoadingState,
-  Notice,
-  PageHeader,
-  RoleBadge,
-  ScopeLabel,
-  SearchInput,
-  Spinner,
-  ToggleChip,
-} from '../components/common';
+import { Avatar, PageHeader, QueryError, RoleBadge, ScopeLabel, SearchInput } from '../components/common';
 import { MIN_PASSWORD_LENGTH, PasswordField } from '../components/PasswordField';
-import { useToast } from '../components/toast';
-import { formatDate, formatRelative } from '../format';
+import { isValidEmail } from '../format';
 import { describeAssignments } from '../permissions';
 
 type StatusFilter = 'all' | 'active' | 'inactive' | 'admins';
@@ -121,6 +114,10 @@ export function UsersPage() {
         </div>
       </div>
 
+      {groups.isError && (
+        <QueryError what="Gruppen" error={groups.error} onRetry={() => void groups.refetch()} className="max-w-3xl" />
+      )}
+
       <div className="overflow-hidden rounded-md border border-line bg-surface">
         {users.isPending ? (
           <LoadingState label="Benutzer werden geladen…" />
@@ -162,18 +159,18 @@ export function UsersPage() {
         open={sheet?.mode === 'create'}
         onClose={() => setSheet(null)}
         onEdit={(id) => setSheet({ mode: 'edit', id })}
-        groups={groups.data ?? []}
-        roles={roles.data ?? []}
+        groups={groups}
+        roles={roles}
       />
       {editing && (
         <EditUserSheet
           key={editing.id}
           user={editing}
           onClose={() => setSheet(null)}
-          groups={groups.data ?? []}
+          groups={groups}
           groupsById={groupsById}
-          roles={roles.data ?? []}
-          channels={channels.data ?? []}
+          roles={roles}
+          channels={channels}
         />
       )}
     </Page>
@@ -215,7 +212,9 @@ function UserRow({ user, groupsById, onEdit }: { user: User; groupsById: Map<str
         )}
       </Td>
       <Td>{user.is_active ? <Badge tone="success">Aktiv</Badge> : <Badge tone="muted">Deaktiviert</Badge>}</Td>
-      <Td className="whitespace-nowrap text-muted">{user.last_login_at ? formatRelative(user.last_login_at) : 'noch nie'}</Td>
+      <Td className="whitespace-nowrap text-muted">
+        <RelativeTime value={user.last_login_at} fallback="noch nie" />
+      </Td>
       <Td className="text-right">
         <Button
           variant="ghost"
@@ -237,7 +236,7 @@ function SheetSection({ title, meta, children, className }: { title: string; met
   return (
     <section className={cn('flex flex-col gap-2.5 border-t border-line pt-4 first:border-t-0 first:pt-0', className)}>
       <div className="flex items-baseline gap-2">
-        <h3 className="text-[12.5px] font-semibold">{title}</h3>
+        <h3 className="text-ui font-semibold">{title}</h3>
         {meta && <span className="text-xs text-muted">{meta}</span>}
       </div>
       {children}
@@ -248,22 +247,25 @@ function SheetSection({ title, meta, children, className }: { title: string; met
 // ---------------------------------------------------------------------------------------------------------------
 // Create
 
+type ListQuery<T> = { data: T[] | undefined; error: unknown; isError: boolean; refetch: () => unknown };
+
 function CreateUserSheet({
   open,
   onClose,
   onEdit,
-  groups,
-  roles,
+  groups: groupsQuery,
+  roles: rolesQuery,
 }: {
   open: boolean;
   onClose: () => void;
   onEdit: (id: string) => void;
-  groups: Group[];
-  roles: Role[];
+  groups: ListQuery<Group>;
+  roles: ListQuery<Role>;
 }) {
   const id = useId();
   const queryClient = useQueryClient();
   const toast = useToast();
+  const passwordRef = useRef<HTMLElement>(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -271,7 +273,8 @@ function CreateUserSheet({
   const [roleIds, setRoleIds] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
   const [created, setCreated] = useState<{ user: User; password: string } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const groups = groupsQuery.data ?? [];
+  const roles = rolesQuery.data ?? [];
 
   function reset() {
     setName('');
@@ -281,33 +284,32 @@ function CreateUserSheet({
     setRoleIds([]);
     setSubmitted(false);
     setCreated(null);
-    setCopied(false);
     create.reset();
   }
 
   const create = useMutation({
     mutationFn: () =>
       api.createUser({ name: name.trim(), email: email.trim(), password, group_ids: groupIds, role_ids: roleIds }),
-    onSuccess: async (user) => {
+    onSuccess: (user) => {
       setCreated({ user, password });
       toast.success(`${user.name} wurde angelegt.`);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: keys.users }),
-        queryClient.invalidateQueries({ queryKey: keys.groups }),
-        queryClient.invalidateQueries({ queryKey: keys.roles }),
-      ]);
+      // Put the new user into the list right away, so "Rollen & Kanäle bearbeiten" can open it before the refetch.
+      queryClient.setQueryData<User[]>(keys.users, (list) => (list && !list.some((u) => u.id === user.id) ? [...list, user] : list));
+      void queryClient.invalidateQueries({ queryKey: keys.users });
+      void queryClient.invalidateQueries({ queryKey: keys.groups });
+      void queryClient.invalidateQueries({ queryKey: keys.roles });
     },
   });
 
   const nameError = submitted && !name.trim() ? 'Bitte einen Namen eingeben.' : undefined;
-  const emailError = submitted && !/^\S+@\S+\.\S+$/.test(email.trim()) ? 'Bitte eine gültige E-Mail-Adresse eingeben.' : undefined;
+  const emailError = submitted && !isValidEmail(email) ? 'Bitte eine gültige E-Mail-Adresse eingeben.' : undefined;
   const passwordError =
     submitted && password.length < MIN_PASSWORD_LENGTH ? `Mindestens ${MIN_PASSWORD_LENGTH} Zeichen (aktuell ${password.length}).` : undefined;
 
   function submit(event: FormEvent) {
     event.preventDefault();
     setSubmitted(true);
-    if (!name.trim() || !/^\S+@\S+\.\S+$/.test(email.trim()) || password.length < MIN_PASSWORD_LENGTH) return;
+    if (!name.trim() || !isValidEmail(email) || password.length < MIN_PASSWORD_LENGTH) return;
     create.mutate();
   }
 
@@ -359,23 +361,17 @@ function CreateUserSheet({
       {created ? (
         <div className="flex flex-col gap-4">
           <Notice tone="success">
-            <b className="font-semibold">{created.user.name}</b> kann sich ab sofort mit <span className="font-mono text-xs">{created.user.email}</span>{' '}
-            anmelden.
+            <b>{created.user.name}</b> kann sich ab sofort mit <span className="font-mono text-xs">{created.user.email}</span> anmelden.
           </Notice>
           <Field label="Startpasswort" help="Gib das Passwort auf sicherem Weg weiter. Es wird hier nur einmal angezeigt.">
             <div className="flex items-center gap-1.5">
-              <code className="flex h-7.5 min-w-0 flex-1 items-center truncate rounded-sm border border-line bg-surface-sunken px-2.5 font-mono text-[13px]">
+              <code
+                ref={passwordRef}
+                className="flex h-7.5 min-w-0 flex-1 items-center truncate rounded-sm border border-line bg-surface-sunken px-2.5 font-mono text-sm select-all"
+              >
                 {created.password}
               </code>
-              <Button
-                size="icon"
-                aria-label={copied ? 'Passwort kopiert' : 'Passwort kopieren'}
-                onClick={() => {
-                  void navigator.clipboard.writeText(created.password).then(() => setCopied(true));
-                }}
-              >
-                {copied ? <Check className="text-success" /> : <Copy />}
-              </Button>
+              <CopyButton value={created.password} label="Passwort kopieren" copiedLabel="Passwort kopiert" target={passwordRef} variant="default" size="icon" />
             </div>
           </Field>
         </div>
@@ -405,46 +401,56 @@ function CreateUserSheet({
           <Field
             label="Gruppen"
             help={
-              groups.length === 0
-                ? 'Es gibt noch keine Gruppen.'
-                : groupRoles.length
-                  ? `Rollen kommen über die Gruppe: ${groupRoles.join(', ')}.`
-                  : 'Über Gruppen bekommt der Benutzer deren Rollen.'
+              groupsQuery.isError
+                ? undefined
+                : groups.length === 0
+                  ? 'Es gibt noch keine Gruppen.'
+                  : groupRoles.length
+                    ? `Rollen kommen über die Gruppe: ${groupRoles.join(', ')}.`
+                    : 'Über Gruppen bekommt der Benutzer deren Rollen.'
             }
           >
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Gruppen">
-              {groups.map((g) => {
-                const on = groupIds.includes(g.id);
-                return (
-                  <ToggleChip
-                    key={g.id}
-                    pressed={on}
-                    onClick={() => setGroupIds((ids) => (on ? ids.filter((x) => x !== g.id) : [...ids, g.id]))}
-                  >
-                    {on && <Check aria-hidden="true" className="size-3.5" />}
-                    {g.name}
-                  </ToggleChip>
-                );
-              })}
-            </div>
+            {groupsQuery.isError ? (
+              <QueryError what="Gruppen" error={groupsQuery.error} onRetry={() => void groupsQuery.refetch()} />
+            ) : (
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Gruppen">
+                {groups.map((g) => {
+                  const on = groupIds.includes(g.id);
+                  return (
+                    <ToggleChip
+                      key={g.id}
+                      pressed={on}
+                      onClick={() => setGroupIds((ids) => (on ? ids.filter((x) => x !== g.id) : [...ids, g.id]))}
+                    >
+                      {on && <Check aria-hidden="true" />}
+                      {g.name}
+                    </ToggleChip>
+                  );
+                })}
+              </div>
+            )}
           </Field>
           <Field label="Zusätzliche Rollen" help="Gelten für alle Kanäle. Auf einzelne Kanäle beschränken kannst du nach dem Anlegen.">
-            <div className="flex flex-col gap-2" role="group" aria-label="Zusätzliche Rollen">
-              {roles.map((r) => {
-                const on = roleIds.includes(r.id);
-                return (
-                  <label key={r.id} className="flex cursor-pointer items-center gap-2.5">
-                    <Checkbox
-                      checked={on}
-                      aria-label={r.name}
-                      onCheckedChange={(checked) => setRoleIds((ids) => (checked ? [...ids, r.id] : ids.filter((x) => x !== r.id)))}
-                    />
-                    <RoleBadge role={r} />
-                    <span className="text-xs text-muted">{r.permissions.length} Rechte</span>
-                  </label>
-                );
-              })}
-            </div>
+            {rolesQuery.isError ? (
+              <QueryError what="Rollen" error={rolesQuery.error} onRetry={() => void rolesQuery.refetch()} />
+            ) : (
+              <div className="flex flex-col gap-2" role="group" aria-label="Zusätzliche Rollen">
+                {roles.map((r) => {
+                  const on = roleIds.includes(r.id);
+                  return (
+                    <label key={r.id} className="flex cursor-pointer items-center gap-2.5">
+                      <Checkbox
+                        checked={on}
+                        aria-label={r.name}
+                        onCheckedChange={(checked) => setRoleIds((ids) => (checked ? [...ids, r.id] : ids.filter((x) => x !== r.id)))}
+                      />
+                      <RoleBadge role={r} />
+                      <span className="text-xs text-muted">{r.permissions.length} Rechte</span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
           </Field>
           <InlineError error={create.error} />
         </form>
@@ -459,34 +465,47 @@ function CreateUserSheet({
 function EditUserSheet({
   user,
   onClose,
-  groups,
+  groups: groupsQuery,
   groupsById,
-  roles,
-  channels,
+  roles: rolesQuery,
+  channels: channelsQuery,
 }: {
   user: User;
   onClose: () => void;
-  groups: Group[];
+  groups: ListQuery<Group>;
   groupsById: Map<string, Group>;
-  roles: Role[];
-  channels: Channel[];
+  roles: ListQuery<Role>;
+  channels: ListQuery<Channel>;
 }) {
   const id = useId();
   const me = useCurrentUser();
   const toast = useToast();
+  const confirm = useConfirm();
   const replaceUser = useReplaceUserInCache();
   const isSelf = me.id === user.id;
+  const groups = groupsQuery.data ?? [];
+  const roles = rolesQuery.data ?? [];
+  const channels = channelsQuery.data ?? [];
 
   const [name, setName] = useState(user.name);
   const [email, setEmail] = useState(user.email);
   const [password, setPassword] = useState('');
+  const [profileSubmitted, setProfileSubmitted] = useState(false);
 
   const profileDirty = name.trim() !== user.name || email.trim() !== user.email;
+  const nameError = !name.trim() ? 'Bitte einen Namen eingeben.' : undefined;
+  const emailError = !isValidEmail(email) ? 'Bitte eine gültige E-Mail-Adresse eingeben.' : undefined;
+  const showProfileErrors = profileSubmitted || email.trim() !== user.email;
 
   const saveProfile = useMutation({
-    mutationFn: () => api.updateUser(user.id, { ...(name.trim() !== user.name ? { name: name.trim() } : {}), ...(email.trim() !== user.email ? { email: email.trim() } : {}) }),
+    mutationFn: () =>
+      api.updateUser(user.id, {
+        ...(name.trim() !== user.name ? { name: name.trim() } : {}),
+        ...(email.trim() !== user.email ? { email: email.trim() } : {}),
+      }),
     onSuccess: (u) => {
       replaceUser(u);
+      setProfileSubmitted(false);
       toast.success('Stammdaten gespeichert.');
     },
   });
@@ -498,6 +517,25 @@ function EditUserSheet({
       toast.success(u.is_active ? `${u.name} ist wieder aktiv.` : `${u.name} wurde deaktiviert und abgemeldet.`);
     },
   });
+
+  function changeActive(active: boolean) {
+    if (active) {
+      setActive.mutate(true);
+      return;
+    }
+    void confirm({
+      title: 'Konto deaktivieren?',
+      description: (
+        <>
+          <b>{user.name}</b> wird sofort abgemeldet und kann sich nicht mehr anmelden. Posts und Audit-Einträge bleiben erhalten; du kannst das
+          Konto jederzeit wieder aktivieren.
+        </>
+      ),
+      confirmLabel: 'Deaktivieren',
+      danger: true,
+      onConfirm: () => setActive.mutateAsync(false),
+    });
+  }
 
   const resetPassword = useMutation({
     mutationFn: () => api.updateUser(user.id, { password }),
@@ -511,7 +549,7 @@ function EditUserSheet({
   const saveGroups = useMutation({
     mutationFn: (ids: string[]) => api.setUserGroups(user.id, ids),
     onSuccess: (u) => replaceUser(u),
-    onError: (e) => toast.error(e),
+    onError: (e) => toast.error('Gruppen nicht gespeichert', e),
   });
 
   const inherited = inheritedAssignments(user, groupsById);
@@ -523,16 +561,31 @@ function EditUserSheet({
         <SheetSection title="Stammdaten">
           <form
             className="flex flex-col gap-3"
+            noValidate
             onSubmit={(e) => {
               e.preventDefault();
-              if (profileDirty && name.trim() && email.trim()) saveProfile.mutate();
+              setProfileSubmitted(true);
+              if (profileDirty && !nameError && !emailError) saveProfile.mutate();
             }}
           >
-            <Field label="Name" htmlFor={`${id}-name`}>
-              <Input id={`${id}-name`} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
+            <Field label="Name" htmlFor={`${id}-name`} error={profileSubmitted ? nameError : undefined}>
+              <Input
+                id={`${id}-name`}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                autoComplete="off"
+                aria-invalid={(profileSubmitted && !!nameError) || undefined}
+              />
             </Field>
-            <Field label="E-Mail" htmlFor={`${id}-email`}>
-              <Input id={`${id}-email`} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" />
+            <Field label="E-Mail" htmlFor={`${id}-email`} error={showProfileErrors ? emailError : undefined}>
+              <Input
+                id={`${id}-email`}
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="off"
+                aria-invalid={(showProfileErrors && !!emailError) || undefined}
+              />
             </Field>
             <InlineError error={saveProfile.error} />
             <div className="flex justify-end gap-2">
@@ -541,13 +594,14 @@ function EditUserSheet({
                   onClick={() => {
                     setName(user.name);
                     setEmail(user.email);
+                    setProfileSubmitted(false);
                     saveProfile.reset();
                   }}
                 >
                   Zurücksetzen
                 </Button>
               )}
-              <Button type="submit" variant="primary" disabled={!profileDirty || !name.trim() || !email.trim() || saveProfile.isPending}>
+              <Button type="submit" variant="primary" disabled={!profileDirty || !!nameError || !!emailError || saveProfile.isPending}>
                 {saveProfile.isPending && <Spinner />}
                 Speichern
               </Button>
@@ -557,19 +611,15 @@ function EditUserSheet({
 
         <SheetSection title="Status">
           <div className="flex items-center gap-2.5">
-            <Switch
-              checked={user.is_active}
-              disabled={isSelf || setActive.isPending}
-              aria-label="Konto aktiv"
-              onCheckedChange={(checked) => setActive.mutate(checked)}
-            />
+            <Switch checked={user.is_active} disabled={isSelf || setActive.isPending} aria-label="Konto aktiv" onCheckedChange={changeActive} />
             <span className="text-xs">{user.is_active ? 'Konto aktiv – kann sich anmelden' : 'Deaktiviert – Anmeldung gesperrt'}</span>
             {setActive.isPending && <Spinner className="text-muted" />}
           </div>
           <p className="text-xs text-muted">
             {isSelf ? 'Dein eigenes Konto kannst du nicht deaktivieren.' : 'Deaktivieren beendet alle offenen Sitzungen dieser Person sofort.'}
           </p>
-          <InlineError error={setActive.error} />
+          {/* Errors of deactivating are shown in the confirmation; this one is for re-activating. */}
+          {user.is_active ? null : <InlineError error={setActive.error} />}
         </SheetSection>
 
         <SheetSection title="Passwort zurücksetzen">
@@ -597,7 +647,9 @@ function EditUserSheet({
         </SheetSection>
 
         <SheetSection title="Gruppen" meta={saveGroups.isPending ? 'wird gespeichert…' : undefined}>
-          {groups.length === 0 ? (
+          {groupsQuery.isError ? (
+            <QueryError what="Gruppen" error={groupsQuery.error} onRetry={() => void groupsQuery.refetch()} />
+          ) : groups.length === 0 ? (
             <p className="text-xs text-muted">Es gibt noch keine Gruppen.</p>
           ) : (
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Gruppen">
@@ -613,7 +665,7 @@ function EditUserSheet({
                       saveGroups.mutate(on ? ids.filter((x) => x !== g.id) : [...ids, g.id]);
                     }}
                   >
-                    {on && <Check aria-hidden="true" className="size-3.5" />}
+                    {on && <Check aria-hidden="true" />}
                     {g.name}
                   </ToggleChip>
                 );
@@ -627,10 +679,18 @@ function EditUserSheet({
             {user.assignments.length === 0 ? (
               <p className="px-3.5 py-2.5 text-xs text-muted">Keine direkten Rollen.</p>
             ) : (
-              user.assignments.map((a) => <AssignmentRow key={a.id} assignment={a} roles={roles} canEdit className="first:border-t-0 px-3 py-2" />)
+              user.assignments.map((a) => (
+                <AssignmentRow key={a.id} assignment={a} roles={roles} holder={user.name} canEdit className="px-3 py-2 first:border-t-0" />
+              ))
             )}
           </div>
-          <AddAssignmentForm target={{ user_id: user.id }} existing={user.assignments} roles={roles} channels={channels} />
+          {rolesQuery.isError ? (
+            <QueryError what="Rollen" error={rolesQuery.error} onRetry={() => void rolesQuery.refetch()} />
+          ) : channelsQuery.isError ? (
+            <QueryError what="Kanäle" error={channelsQuery.error} onRetry={() => void channelsQuery.refetch()} />
+          ) : (
+            <AddAssignmentForm target={{ user_id: user.id }} existing={user.assignments} roles={roles} channels={channels} />
+          )}
           {inherited.length > 0 && (
             <div className="flex flex-col gap-1.5">
               <span className="text-xs font-semibold text-muted">Über Gruppen</span>
@@ -650,7 +710,7 @@ function EditUserSheet({
         </SheetSection>
 
         <p className="border-t border-line pt-4 text-xs text-muted">
-          Angelegt am {formatDate(user.created_at)} · Letzte Anmeldung: {user.last_login_at ? formatRelative(user.last_login_at) : 'noch nie'}
+          Angelegt am {formatDate(user.created_at)} · Letzte Anmeldung: <RelativeTime value={user.last_login_at} fallback="noch nie" />
         </p>
       </div>
     </Dialog>

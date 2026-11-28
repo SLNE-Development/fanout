@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query';
+import { keepPreviousData, QueryClient } from '@tanstack/react-query';
 import { HubError } from './hub';
 
 export const queryClient = new QueryClient({
@@ -6,6 +6,8 @@ export const queryClient = new QueryClient({
     queries: {
       staleTime: 30_000,
       refetchOnWindowFocus: true,
+      // Changing a filter or period keeps the previous result on screen (dimmed) instead of flashing a spinner.
+      placeholderData: keepPreviousData,
       retry: (count, err) => {
         // Permission, validation and not-found errors will not go away by retrying.
         if (err instanceof HubError && err.status >= 400 && err.status < 500) return false;

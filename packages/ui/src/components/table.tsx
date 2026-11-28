@@ -2,7 +2,7 @@ import type { ComponentProps } from 'react';
 import { cn } from '../cn';
 
 export function Table({ className, ...props }: ComponentProps<'table'>) {
-  return <table className={cn('w-full border-collapse text-[12.5px]', className)} {...props} />;
+  return <table className={cn('w-full border-collapse text-ui', className)} {...props} />;
 }
 
 export function Th({ className, ...props }: ComponentProps<'th'>) {

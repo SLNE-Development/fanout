@@ -1,13 +1,16 @@
 import { Button } from '@fanout/ui/components/button';
+import { Chip } from '@fanout/ui/components/chip';
+import { useConfirm } from '@fanout/ui/components/confirm';
 import { NativeSelect } from '@fanout/ui/components/input';
 import { PLATFORM_LABEL } from '@fanout/ui/components/misc';
+import { InlineError, Spinner } from '@fanout/ui/components/state';
+import { useToast } from '@fanout/ui/components/toast';
 import { cn } from '@fanout/ui/cn';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, X } from 'lucide-react';
 import { type FormEvent, useId, useState } from 'react';
 import { api, type Assignment, type Channel, keys, type Role } from '../api';
-import { Chip, InlineError, RoleBadge, ScopeLabel, Spinner } from './common';
-import { useToast } from './toast';
+import { RoleBadge, ScopeLabel } from './common';
 
 type Target = { user_id: string } | { group_id: string };
 
@@ -21,19 +24,23 @@ function useInvalidateAccess() {
     ]);
 }
 
-/** One role assignment: role badge, scope and a remove button. */
+/** One role assignment: role badge, scope and a remove button (asks first). */
 export function AssignmentRow({
   assignment,
   roles,
   canEdit,
+  holder,
   className,
 }: {
   assignment: Assignment;
   roles: Role[];
   canEdit: boolean;
+  /** Who holds the assignment, for the confirmation ("Lena Hoffmann", "Gruppe Redaktion"). */
+  holder: string;
   className?: string;
 }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const invalidate = useInvalidateAccess();
   const remove = useMutation({
     mutationFn: () => api.deleteAssignment(assignment.id),
@@ -41,7 +48,6 @@ export function AssignmentRow({
       await invalidate();
       toast.success(`Rolle ${assignment.role.name} entfernt.`);
     },
-    onError: (e) => toast.error(e),
   });
   const role = roles.find((r) => r.id === assignment.role.id);
   const scopeText = assignment.channel ? assignment.channel.display_name : 'alle Kanäle';
@@ -60,8 +66,21 @@ export function AssignmentRow({
             variant="ghost"
             size="icon"
             aria-label={`Zuweisung ${assignment.role.name} für ${scopeText} entfernen`}
+            title="Zuweisung entfernen"
             disabled={remove.isPending}
-            onClick={() => remove.mutate()}
+            onClick={() =>
+              void confirm({
+                title: 'Rolle entfernen?',
+                description: (
+                  <>
+                    <b>{holder}</b> verliert die Rolle <b>{assignment.role.name}</b> für {scopeText} und damit die zugehörigen Rechte.
+                  </>
+                ),
+                confirmLabel: 'Rolle entfernen',
+                danger: true,
+                onConfirm: () => remove.mutateAsync(),
+              })
+            }
           >
             {remove.isPending ? <Spinner /> : <X />}
           </Button>
@@ -119,7 +138,14 @@ export function AddAssignmentForm({
           <label htmlFor={`${id}-role`} className="text-xs font-semibold">
             Rolle
           </label>
-          <NativeSelect id={`${id}-role`} value={roleId} onChange={(e) => setRoleId(e.target.value)}>
+          <NativeSelect
+            id={`${id}-role`}
+            value={roleId}
+            onChange={(e) => {
+              setRoleId(e.target.value);
+              create.reset();
+            }}
+          >
             <option value="">Rolle wählen…</option>
             {roles.map((r) => (
               <option key={r.id} value={r.id}>
@@ -132,7 +158,14 @@ export function AddAssignmentForm({
           <label htmlFor={`${id}-channel`} className="text-xs font-semibold">
             Gilt für
           </label>
-          <NativeSelect id={`${id}-channel`} value={channelId} onChange={(e) => setChannelId(e.target.value)}>
+          <NativeSelect
+            id={`${id}-channel`}
+            value={channelId}
+            onChange={(e) => {
+              setChannelId(e.target.value);
+              create.reset();
+            }}
+          >
             <option value="">Alle Kanäle</option>
             {channels.map((c) => (
               <option key={c.id} value={c.id}>

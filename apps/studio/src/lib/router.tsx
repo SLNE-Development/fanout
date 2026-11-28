@@ -1,58 +1,63 @@
+import { confirmLeave, type LeaveMessage } from '@fanout/ui/navigation-guard';
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useConfirm } from './confirm';
 
 export type SettingsSection = 'account' | 'appearance' | 'templates' | 'hashtags';
 
 export type Route =
-  | { name: 'library' }
+  /** `channelId` shows only posts of that channel. */
+  | { name: 'library'; channelId?: string }
   | { name: 'composer'; postId: string }
-  | { name: 'calendar' }
+  /** `date` (`YYYY-MM-DD`) opens the week containing that day. */
+  | { name: 'calendar'; date?: string }
   | { name: 'analytics' }
   | { name: 'video-analytics'; postId: string }
   | { name: 'assets' }
-  | { name: 'settings'; section?: SettingsSection };
+  /** `create` opens the "new template" form of the templates/hashtags section. */
+  | { name: 'settings'; section?: SettingsSection; create?: boolean };
+
+/**
+ * The unsaved-changes question for `useNavigationGuard(dirty, LEAVE_MESSAGE)`. Worded for every way out – another
+ * screen, signing out, closing the window.
+ */
+export const LEAVE_MESSAGE: LeaveMessage = {
+  title: 'Ungespeicherte Änderungen',
+  description: 'Es gibt Änderungen, die noch nicht gespeichert sind. Verwerfen und fortfahren?',
+};
+
+type NavigateOptions = {
+  /** Skips the unsaved-changes question (e.g. after the edited post was deleted). */
+  force?: boolean;
+};
 
 type RouterValue = {
   route: Route;
-  navigate: (route: Route) => Promise<boolean>;
-  /** A screen with unsaved changes registers a guard that reports whether leaving needs confirmation. */
-  setGuard: (guard: (() => boolean) | null) => void;
-  /** Asks to discard unsaved changes if a guard is active; resolves true when it is fine to continue. */
-  confirmLeave: () => Promise<boolean>;
+  /**
+   * Changes the screen. Screens with unsaved changes register `useNavigationGuard(dirty)` (`@fanout/ui`); while one
+   * is dirty the user is asked first, and the promise resolves false when they stay.
+   */
+  navigate: (route: Route, options?: NavigateOptions) => Promise<boolean>;
+  /** The route right now (for async work that must not act on a stale closure). */
+  current: () => Route;
 };
 
 const RouterContext = createContext<RouterValue | null>(null);
 
 export function RouterProvider({ children }: { children: ReactNode }) {
   const [route, setRoute] = useState<Route>({ name: 'library' });
-  const guard = useRef<(() => boolean) | null>(null);
-  const confirm = useConfirm();
-
-  const confirmLeave = useCallback(async () => {
-    if (!guard.current?.()) return true;
-    return confirm({
-      title: 'Ungespeicherte Änderungen',
-      description: 'Der Post hat Änderungen, die noch nicht gespeichert sind. Verwerfen und fortfahren?',
-      confirmLabel: 'Änderungen verwerfen',
-      danger: true,
-    });
-  }, [confirm]);
-
+  const routeRef = useRef(route);
+  routeRef.current = route;
   const navigate = useCallback(
-    async (next: Route) => {
-      if (!(await confirmLeave())) return false;
-      guard.current = null;
+    async (next: Route, options: NavigateOptions = {}) => {
+      if (!options.force && !(await confirmLeave())) return false;
+      routeRef.current = next;
       setRoute(next);
       return true;
     },
-    [confirmLeave],
+    [],
   );
 
-  const setGuard = useCallback((g: (() => boolean) | null) => {
-    guard.current = g;
-  }, []);
-
-  const value = useMemo(() => ({ route, navigate, setGuard, confirmLeave }), [route, navigate, setGuard, confirmLeave]);
+  const current = useCallback(() => routeRef.current, []);
+  const value = useMemo(() => ({ route, navigate, current }), [route, navigate, current]);
   return <RouterContext.Provider value={value}>{children}</RouterContext.Provider>;
 }
 
@@ -60,4 +65,9 @@ export function useRouter(): RouterValue {
   const ctx = useContext(RouterContext);
   if (!ctx) throw new Error('useRouter outside RouterProvider');
   return ctx;
+}
+
+/** Same screen with the same parameters (used to decide whether finished background work may navigate). */
+export function sameRoute(a: Route, b: Route): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }

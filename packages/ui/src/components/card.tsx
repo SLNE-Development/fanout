@@ -18,7 +18,7 @@ export function CardHeader({
 }) {
   return (
     <div className={cn('flex items-center gap-2.5 px-3.5 py-3', className)}>
-      <h2 className="text-[15px] font-semibold">{title}</h2>
+      <h2 className="text-title font-semibold">{title}</h2>
       {meta && <span className="text-xs text-muted">{meta}</span>}
       {actions && <div className="ml-auto flex items-center gap-2">{actions}</div>}
     </div>

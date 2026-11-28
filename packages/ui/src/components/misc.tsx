@@ -60,12 +60,12 @@ export function Progress({ value, className, label }: { value: number; className
 }
 
 export function Kbd({ className, ...props }: ComponentProps<'kbd'>) {
-  return <kbd className={cn('rounded-[3px] border border-line bg-surface px-1.5 font-mono text-[11px] text-muted', className)} {...props} />;
+  return <kbd className={cn('rounded-[3px] border border-line bg-surface px-1.5 font-mono text-micro text-muted', className)} {...props} />;
 }
 
 /** Small uppercase section label used in sidebars. */
 export function SectionLabel({ className, ...props }: ComponentProps<'div'>) {
-  return <div className={cn('px-3 pt-3.5 pb-1.5 text-[11px] font-semibold tracking-wider text-muted uppercase', className)} {...props} />;
+  return <div className={cn('px-3 pt-3.5 pb-1.5 text-micro font-semibold tracking-wider text-muted uppercase', className)} {...props} />;
 }
 
 /** A segmented control; each option is a real radio button for keyboard and screen readers. */
@@ -102,24 +102,5 @@ export function Segmented<T extends string>({
   );
 }
 
-/** Empty state with an icon, a title and an optional action. */
-export function EmptyState({
-  icon,
-  title,
-  description,
-  action,
-}: {
-  icon: ReactNode;
-  title: string;
-  description?: string;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col items-center gap-2 px-6 py-12 text-center">
-      <div className="text-muted [&_svg]:size-8">{icon}</div>
-      <p className="text-[15px] font-semibold">{title}</p>
-      {description && <p className="max-w-sm text-xs text-muted">{description}</p>}
-      {action && <div className="mt-2">{action}</div>}
-    </div>
-  );
-}
+/** Kept here for existing imports; the state components live in `./state`. */
+export { EmptyState } from './state';

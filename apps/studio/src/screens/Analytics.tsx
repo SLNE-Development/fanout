@@ -1,26 +1,32 @@
+import { RelativeTime } from '@fanout/ui/components/time';
+import { formatCompact, formatDate, formatNumber } from '@fanout/ui/format';
+import { Notice } from '@fanout/ui/components/notice';
+import { ErrorState, LoadingState, Spinner } from '@fanout/ui/components/state';
 import { Button } from '@fanout/ui/components/button';
 import { Card, CardBody, CardHeader } from '@fanout/ui/components/card';
 import { Checkbox } from '@fanout/ui/components/checkbox';
-import { EmptyState, PLATFORM_LABEL, PlatformDot } from '@fanout/ui/components/misc';
+import { EmptyState, PLATFORM_LABEL, SectionLabel } from '@fanout/ui/components/misc';
 import { Table, Td, Th } from '@fanout/ui/components/table';
 import { useQuery } from '@tanstack/react-query';
 import { save } from '@tauri-apps/plugin-dialog';
-import { ChartLine, Download, LoaderCircle } from 'lucide-react';
+import { ChartLine, Download } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { axisTick, PLATFORM_COLOR, tickCompact, tooltipLabelStyle, tooltipStyle, valueInt } from '../components/charts';
-import { Main, SideLabel, Sidebar } from '../components/Shell';
-import { Delta, ErrorState, KpiCard, LoadingState, NavRow, Note, PanelHeader } from '../components/ui';
-import { formatAgo, formatCompact, formatDate, formatDuration, formatPercent, formatSigned, isoDate } from '../lib/format';
-import { files, hub, PLATFORMS, type Metrics } from '../lib/hub';
+import { Main, Sidebar } from '../components/Shell';
+import { ChannelLabel, Delta, KpiCard, NavRow, PanelHeader, PlatformIcon, PlatformLabel, Refreshing } from '../components/ui';
+import { formatDuration, formatPercent, formatSigned, isoDate } from '../lib/format';
+import { files, hub, PLATFORMS } from '../lib/hub';
 import { canAnywhere } from '../lib/permissions';
 import { keys } from '../lib/query';
 import { useRouter } from '../lib/router';
 import { useSession } from '../lib/session';
-import { useToast } from '../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
 
 const PERIODS = [7, 28, 90] as const;
 type Period = (typeof PERIODS)[number];
+/** How often the Hub collects new numbers (hub/src/scheduler.rs METRICS_EVERY). */
+const SYNC_HOURS = 6;
 
 function range(days: number): { from: string; to: string } {
   const to = new Date();
@@ -29,11 +35,23 @@ function range(days: number): { from: string; to: string } {
   return { from: isoDate(from), to: isoDate(to) };
 }
 
-const interactions = (m: Metrics) => m.likes + m.comments + m.shares + (m.saves ?? 0);
+/**
+ * Interactions as used everywhere on this screen (KPI and table): likes, comments and shares. Saves only exist
+ * on Instagram and are not part of the per-platform numbers, so they are left out for one consistent formula.
+ */
+const interactions = (m: { likes: number; comments: number; shares: number }) => m.likes + m.comments + m.shares;
+const INTERACTIONS_TITLE = 'Likes, Kommentare und geteilte Beiträge';
+/** Interaction rate: interactions per view; "–" when there are no views to divide by. */
+const rate = (m: { views: number; likes: number; comments: number; shares: number }) => (m.views > 0 ? interactions(m) / m.views : null);
 
 function shortDate(iso: string): string {
   const [, m, d] = iso.split('-');
   return `${d}.${m}.`;
+}
+
+/** Compact number with the exact value as tooltip. */
+function Num({ value }: { value: number | null | undefined }) {
+  return <span title={value === null || value === undefined ? undefined : formatNumber(value)}>{formatCompact(value)}</span>;
 }
 
 export function Analytics() {
@@ -65,16 +83,19 @@ export function Analytics() {
     return totals;
   }, [data]);
   const followerDelta = data?.by_platform.reduce<number | null>((sum, p) => (p.follower_delta === null ? sum : (sum ?? 0) + p.follower_delta), null) ?? null;
-  const watchHours = data?.totals.watch_time_minutes !== null && data?.totals.watch_time_minutes !== undefined ? data.totals.watch_time_minutes / 60 : null;
+  const watchHours = data?.totals.watch_time_minutes != null ? data.totals.watch_time_minutes / 60 : null;
   const prevWatchHours = data?.previous_totals.watch_time_minutes != null ? data.previous_totals.watch_time_minutes / 60 : null;
   const canExport = canAnywhere(me, 'analytics.export');
+  const neverSynced = !!data && data.last_sync_at === null;
+  const shownPlatforms = PLATFORMS.filter((p) => (data?.by_platform ?? []).some((b) => b.platform === p));
+  const singlePlatform = shownPlatforms.length <= 1;
 
   const exportCsv = async () => {
     const target = await save({ defaultPath: `fanout-analytics_${from}_${to}.csv`, filters: [{ name: 'CSV', extensions: ['csv'] }] });
     if (!target) return;
     setExporting(true);
     try {
-      await files.saveDownload(hub.analyticsExportPath(from, to), target);
+      await files.saveDownload(hub.analyticsExportPath(from, to, channelFilter), target);
       toast({ tone: 'success', title: 'CSV exportiert', description: target });
     } catch (err) {
       fail('Export fehlgeschlagen', err);
@@ -85,9 +106,9 @@ export function Analytics() {
 
   return (
     <>
-      <Sidebar label="Filter" width={230}>
+      <Sidebar label="Filter">
         <PanelHeader title="Filter" />
-        <SideLabel className="pt-1">Zeitraum</SideLabel>
+        <SectionLabel className="pt-1">Zeitraum</SectionLabel>
         <nav aria-label="Zeitraum" className="flex flex-col gap-0.5 px-2">
           {PERIODS.map((p) => (
             <NavRow key={p} active={days === p} onClick={() => setDays(p)}>
@@ -95,11 +116,11 @@ export function Analytics() {
             </NavRow>
           ))}
         </nav>
-        <SideLabel>Kanäle</SideLabel>
+        <SectionLabel>Kanäle</SectionLabel>
         <div className="flex flex-col gap-2 px-3">
           {channels.isPending && <p className="text-xs text-muted">Lädt…</p>}
           {channels.data?.map((c) => (
-            <label key={c.id} className="flex cursor-pointer items-center gap-2 text-xs">
+            <label key={c.id} className="flex min-w-0 cursor-pointer items-center gap-2 text-xs">
               <Checkbox
                 checked={!hidden.has(c.id)}
                 onCheckedChange={(v) =>
@@ -111,31 +132,30 @@ export function Analytics() {
                   })
                 }
               />
-              <PlatformDot platform={c.platform} label={c.display_name} />
+              <ChannelLabel channel={c} />
             </label>
           ))}
           {channels.data?.length === 0 && <p className="text-xs text-muted">Keine Kanäle verbunden.</p>}
         </div>
         <div className="flex-1" />
         <div className="m-2.5">
-          <Note className="text-[11.5px]">
-            Der Hub holt regelmäßig neue Zahlen. Zuletzt: <b>{data ? formatAgo(data.last_sync_at) : '…'}</b>
-          </Note>
+          <Notice className="text-micro">
+            Der Hub holt alle {SYNC_HOURS} Stunden neue Zahlen. Zuletzt: <b>{data ? <RelativeTime value={data.last_sync_at} fallback="noch nie" /> : '…'}</b>
+          </Notice>
         </div>
       </Sidebar>
 
-      <Main label="Analytics" className="flex flex-col gap-4 px-6">
+      <Main label="Analytics" className="flex flex-col gap-4">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <h1 className="text-xl font-semibold">Analytics</h1>
             <span className="text-muted">
               {formatDate(from)}–{formatDate(to)}
             </span>
-            {overview.isFetching && !overview.isPending && <LoaderCircle aria-label="Aktualisiere" className="size-4 animate-spin text-muted" />}
           </div>
           {canExport && (
-            <Button onClick={() => void exportCsv()} disabled={exporting}>
-              {exporting ? <LoaderCircle className="animate-spin" /> : <Download />}
+            <Button onClick={() => void exportCsv()} disabled={exporting} title={channelFilter ? 'Exportiert nur die ausgewählten Kanäle' : undefined}>
+              {exporting ? <Spinner /> : <Download />}
               CSV exportieren
             </Button>
           )}
@@ -145,27 +165,40 @@ export function Analytics() {
           <EmptyState icon={<ChartLine />} title="Kein Kanal ausgewählt" description="Wähle links mindestens einen Kanal." />
         ) : overview.isPending ? (
           <LoadingState label="Zahlen werden geladen…" />
-        ) : overview.isError ? (
+        ) : overview.isError && !data ? (
           <ErrorState error={overview.error} onRetry={() => void overview.refetch()} title="Analytics konnten nicht geladen werden" />
+        ) : neverSynced ? (
+          <EmptyState
+            icon={<ChartLine />}
+            title="Noch keine Daten"
+            description={`Der Hub holt alle ${SYNC_HOURS} Stunden Zahlen von den Plattformen – bisher wurde noch nichts abgerufen. Die ersten Werte erscheinen nach dem nächsten Abruf.`}
+          />
         ) : (
           data && (
-            <>
+            <Refreshing active={overview.isPlaceholderData} className="flex flex-col gap-4">
               <div className="grid grid-cols-4 gap-3">
-                <KpiCard label="Aufrufe" value={formatCompact(data.totals.views)} delta={<Delta current={data.totals.views} previous={data.previous_totals.views} />} />
+                <KpiCard label="Aufrufe" value={<Num value={data.totals.views} />} delta={<Delta current={data.totals.views} previous={data.previous_totals.views} />} />
                 <KpiCard
                   label="Wiedergabezeit"
+                  title="Nur YouTube und Instagram melden die Wiedergabezeit."
                   value={watchHours === null ? '–' : `${formatCompact(Math.round(watchHours))} h`}
                   delta={watchHours === null ? <span className="text-muted">nur YouTube und Instagram</span> : <Delta current={watchHours} previous={prevWatchHours} />}
                 />
                 <KpiCard
                   label="Interaktionen"
-                  value={formatCompact(interactions(data.totals))}
-                  delta={<Delta current={interactions(data.totals)} previous={interactions(data.previous_totals)} suffix="· Likes, Kommentare, Shares, Saves" />}
+                  title={INTERACTIONS_TITLE}
+                  value={
+                    <>
+                      <Num value={interactions(data.totals)} />
+                      {rate(data.totals) !== null && <span className="ml-2 text-xs font-normal text-muted">{formatPercent(rate(data.totals), 1)} Interaktionsrate</span>}
+                    </>
+                  }
+                  delta={<Delta current={interactions(data.totals)} previous={interactions(data.previous_totals)} />}
                 />
                 <KpiCard
                   label="Neue Follower"
                   value={followerDelta === null ? '–' : formatSigned(followerDelta)}
-                  delta={<span className="text-muted">Summe aller Kanäle im Zeitraum</span>}
+                  delta={<span className="text-muted">{followerDelta === null ? 'von den Plattformen nicht gemeldet' : 'Summe aller Kanäle im Zeitraum'}</span>}
                 />
               </div>
 
@@ -176,8 +209,10 @@ export function Analytics() {
                     <div className="flex items-center gap-4 text-xs">
                       {PLATFORMS.map((p) => (
                         <span key={p} className="flex items-center gap-1.5">
-                          <PlatformDot platform={p} />
-                          <span className="font-mono text-muted">{formatCompact(platformTotals[p])}</span>
+                          <PlatformLabel platform={p} />
+                          <span className="font-mono text-muted">
+                            <Num value={platformTotals[p]} />
+                          </span>
                         </span>
                       ))}
                     </div>
@@ -210,48 +245,47 @@ export function Analytics() {
                 </CardBody>
               </Card>
 
-              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-4">
-                <Card className="overflow-hidden">
-                  <CardHeader title="Nach Plattform" />
-                  <Table className="border-t border-line">
-                    <thead>
-                      <tr>
-                        <Th>Plattform</Th>
-                        <Th className="text-right">Aufrufe</Th>
-                        <Th className="text-right">Interaktion</Th>
-                        <Th className="text-right">Follower</Th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.by_platform.map((p) => (
-                        <tr key={p.platform}>
-                          <Td>
-                            <PlatformDot platform={p.platform} />
-                          </Td>
-                          <Td className="text-right font-mono">{formatCompact(p.views)}</Td>
-                          <Td className="text-right font-mono">{p.views > 0 ? formatPercent((p.likes + p.comments + p.shares) / p.views, 1) : '–'}</Td>
-                          <Td className={`text-right font-mono ${p.follower_delta !== null && p.follower_delta < 0 ? 'text-danger' : 'text-success'}`}>
-                            {p.follower_delta === null ? <span className="text-muted">–</span> : formatSigned(p.follower_delta)}
-                          </Td>
-                        </tr>
-                      ))}
-                      {data.by_platform.length === 0 && (
+              <div className={singlePlatform ? 'grid grid-cols-1 gap-4' : 'grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-4'}>
+                {!singlePlatform && (
+                  <Card className="overflow-hidden">
+                    <CardHeader title="Nach Plattform" />
+                    <Table className="border-t border-line">
+                      <thead>
                         <tr>
-                          <Td colSpan={4} className="text-center text-muted">
-                            Keine Daten
-                          </Td>
+                          <Th>Plattform</Th>
+                          <Th className="text-right">Aufrufe</Th>
+                          <Th className="text-right" title={`${INTERACTIONS_TITLE} je Aufruf`}>
+                            Interaktionsrate
+                          </Th>
+                          <Th className="text-right">Follower</Th>
                         </tr>
-                      )}
-                    </tbody>
-                  </Table>
-                </Card>
+                      </thead>
+                      <tbody>
+                        {data.by_platform.map((p) => (
+                          <tr key={p.platform}>
+                            <Td>
+                              <PlatformLabel platform={p.platform} />
+                            </Td>
+                            <Td className="text-right font-mono">
+                              <Num value={p.views} />
+                            </Td>
+                            <Td className="text-right font-mono">{formatPercent(rate(p), 1)}</Td>
+                            <Td className={`text-right font-mono ${p.follower_delta !== null && p.follower_delta < 0 ? 'text-danger' : 'text-success'}`}>
+                              {p.follower_delta === null ? <span className="text-muted">–</span> : formatSigned(p.follower_delta)}
+                            </Td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </Table>
+                  </Card>
+                )}
                 <Card className="overflow-hidden">
                   <CardHeader title="Top-Videos" />
                   <Table className="border-t border-line">
                     <thead>
                       <tr>
                         <Th>Video</Th>
-                        <Th>Kanäle</Th>
+                        <Th>Plattformen</Th>
                         <Th className="text-right">Aufrufe</Th>
                         <Th className="text-right">Ø Wiedergabe</Th>
                       </tr>
@@ -269,13 +303,15 @@ export function Analytics() {
                             </button>
                           </Td>
                           <Td>
-                            <span className="flex gap-1">
+                            <span className="flex gap-1.5">
                               {p.platforms.map((pl) => (
-                                <PlatformDot key={pl} platform={pl} label={false} />
+                                <PlatformIcon key={pl} platform={pl} label />
                               ))}
                             </span>
                           </Td>
-                          <Td className="text-right font-mono">{formatCompact(p.views)}</Td>
+                          <Td className="text-right font-mono">
+                            <Num value={p.views} />
+                          </Td>
                           <Td className="text-right font-mono">{p.avg_view_duration_s === null ? '–' : formatDuration(p.avg_view_duration_s * 1000)}</Td>
                         </tr>
                       ))}
@@ -290,7 +326,7 @@ export function Analytics() {
                   </Table>
                 </Card>
               </div>
-            </>
+            </Refreshing>
           )
         )}
       </Main>

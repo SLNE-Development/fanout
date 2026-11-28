@@ -1,18 +1,22 @@
+import { formatAbsolute, formatTime } from '@fanout/ui/format';
+import { ToggleChip } from '@fanout/ui/components/chip';
+import { ErrorState, LoadingState } from '@fanout/ui/components/state';
 import { Badge } from '@fanout/ui/components/badge';
 import { Checkbox } from '@fanout/ui/components/checkbox';
-import { NativeSelect } from '@fanout/ui/components/input';
-import { EmptyState, PLATFORM_LABEL, PlatformDot } from '@fanout/ui/components/misc';
+import { EmptyState, PLATFORM_LABEL, SectionLabel } from '@fanout/ui/components/misc';
+import { Select } from '@fanout/ui/components/select';
+import { TabPanel, Tabs } from '@fanout/ui/components/tabs';
 import { cn } from '@fanout/ui/cn';
 import { useQuery } from '@tanstack/react-query';
-import { Folder, Inbox, LayoutGrid, Search, Upload } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Folder, Inbox, LayoutGrid, Upload } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { PostThumb } from '../components/PostThumb';
-import { Dock, Main, SideLabel, Sidebar } from '../components/Shell';
+import { Dock, Main, Sidebar } from '../components/Shell';
 import { UploadList } from '../components/UploadList';
-import { Chip, ErrorState, LoadingState, NavRow, PanelHeader, StatusBadge, Tabs } from '../components/ui';
-import { TARGET_STATUS, VIDEO_EXTENSIONS } from '../lib/constants';
+import { ChannelLabel, NavRow, PanelHeader, PlatformIcon, Refreshing, SearchField, StatusBadge } from '../components/ui';
+import { POST_STATUS, TARGET_STATUS, VIDEO_EXTENSIONS, VIDEO_FORMATS_LABEL } from '../lib/constants';
 import { useFileDrop } from '../lib/fileDrop';
-import { formatWhen } from '../lib/format';
+import { formatWhen, relativeDay } from '../lib/format';
 import { hub, PLATFORMS, type Channel, type Post, type PostStatus } from '../lib/hub';
 import { fileExt } from '../lib/media';
 import { useNewPost } from '../lib/newPost';
@@ -21,20 +25,27 @@ import { effectiveTime, isActive, targetTime } from '../lib/posts';
 import { keys } from '../lib/query';
 import { useRouter } from '../lib/router';
 import { useSession } from '../lib/session';
-import { useToast } from '../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
+import { useDebounced } from '../lib/useDebounced';
 
 type StatusFilter = 'all' | 'draft' | 'review' | 'approved' | 'scheduled' | 'live' | 'error';
 const STATUS_FILTERS: { value: StatusFilter; label: string; match: PostStatus[] }[] = [
   { value: 'all', label: 'Alle', match: [] },
   { value: 'draft', label: 'Entwürfe', match: ['draft'] },
-  { value: 'review', label: 'Zur Freigabe', match: ['in_review'] },
-  { value: 'approved', label: 'Freigegeben', match: ['approved'] },
-  { value: 'scheduled', label: 'Geplant', match: ['scheduled', 'publishing'] },
-  { value: 'live', label: 'Live', match: ['published'] },
-  { value: 'error', label: 'Fehler', match: ['failed', 'partially_failed'] },
+  { value: 'review', label: POST_STATUS.in_review.label, match: ['in_review'] },
+  { value: 'approved', label: POST_STATUS.approved.label, match: ['approved'] },
+  { value: 'scheduled', label: POST_STATUS.scheduled.label, match: ['scheduled', 'publishing'] },
+  { value: 'live', label: POST_STATUS.published.label, match: ['published'] },
+  { value: 'error', label: POST_STATUS.failed.label, match: ['failed', 'partially_failed'] },
 ];
 
 type Sort = 'updated' | 'created' | 'schedule' | 'title';
+const SORTS: { value: Sort; label: string }[] = [
+  { value: 'updated', label: 'Zuletzt bearbeitet' },
+  { value: 'created', label: 'Neueste zuerst' },
+  { value: 'schedule', label: 'Nach Termin' },
+  { value: 'title', label: 'Titel A–Z' },
+];
 
 function sortPosts(posts: Post[], sort: Sort): Post[] {
   const list = [...posts];
@@ -53,10 +64,11 @@ function sortPosts(posts: Post[], sort: Sort): Post[] {
 
 export function Library() {
   const { me } = useSession();
-  const { navigate } = useRouter();
+  const { route, navigate } = useRouter();
   const newPost = useNewPost();
   const { toast } = useToast();
-  const [q, setQ] = useState('');
+  const [query, setQuery] = useState('');
+  const q = useDebounced(query.trim(), 250);
   const [status, setStatus] = useState<StatusFilter>('all');
   const [campaign, setCampaign] = useState<string | null>(null);
   const [hiddenChannels, setHiddenChannels] = useState<Set<string>>(new Set());
@@ -66,16 +78,23 @@ export function Library() {
 
   const posts = useQuery({
     queryKey: keys.posts({ campaign, q }),
-    queryFn: () => hub.posts({ campaign: campaign ?? undefined, q: q.trim() || undefined }),
+    queryFn: () => hub.posts({ campaign: campaign ?? undefined, q: q || undefined }),
     refetchInterval: (query) => (query.state.data?.some(isActive) ? 10_000 : 60_000),
   });
   const campaigns = useQuery({ queryKey: keys.campaigns, queryFn: hub.campaigns });
   const channels = useQuery({ queryKey: keys.channels, queryFn: hub.channels });
 
+  // "Nur diesen Kanal" from the command palette.
+  const onlyChannel = route.name === 'library' ? route.channelId : undefined;
+  useEffect(() => {
+    if (!onlyChannel || !channels.data) return;
+    setHiddenChannels(new Set(channels.data.filter((c) => c.id !== onlyChannel).map((c) => c.id)));
+  }, [onlyChannel, channels.data]);
+
   const over = useFileDrop((paths) => {
     const video = paths.find((p) => VIDEO_EXTENSIONS.includes(fileExt(p)));
     if (!video) {
-      toast({ tone: 'error', title: 'Kein Video erkannt', description: 'Erlaubt sind MP4, MOV, M4V und WebM.' });
+      toast({ tone: 'error', title: 'Kein Video erkannt', description: `Erlaubt sind ${VIDEO_FORMATS_LABEL}.` });
       return;
     }
     void newPost(video);
@@ -109,32 +128,25 @@ export function Library() {
       return next;
     });
 
+  const total = posts.data?.length;
+  const filtered = status !== 'all' || hiddenChannels.size > 0;
+
   return (
     <>
       <Sidebar label="Kampagnen und Filter">
         <PanelHeader title="Kampagnen" />
         <div className="flex flex-col gap-3.5 px-2.5 pb-2">
-          <label className="flex h-7 items-center gap-2 rounded-sm border border-line bg-surface-sunken px-2 text-muted focus-within:outline-2 focus-within:outline-primary">
-            <Search aria-hidden="true" className="size-3.5" />
-            <input
-              type="search"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Posts suchen…"
-              aria-label="Posts suchen"
-              className="min-w-0 flex-1 border-0 bg-transparent text-[12.5px] text-text outline-none placeholder:text-muted"
-            />
-          </label>
+          <SearchField value={query} onChange={setQuery} placeholder="Posts suchen…" label="Posts suchen" />
           <div className="flex flex-wrap gap-[5px]" role="group" aria-label="Status filtern">
             {STATUS_FILTERS.map((f) => (
-              <Chip key={f.value} active={status === f.value} onClick={() => setStatus(f.value)}>
+              <ToggleChip key={f.value} pressed={status === f.value} onClick={() => setStatus(f.value)}>
                 {f.label}
-              </Chip>
+              </ToggleChip>
             ))}
           </div>
         </div>
         <nav aria-label="Kampagnen" className="flex flex-col gap-px px-1.5 py-1">
-          <NavRow active={campaign === null} onClick={() => setCampaign(null)} count={campaign === null ? posts.data?.length : undefined}>
+          <NavRow active={campaign === null} onClick={() => setCampaign(null)} count={campaign === null && !q ? total : undefined}>
             <LayoutGrid aria-hidden="true" />
             Alle Posts
           </NavRow>
@@ -148,12 +160,12 @@ export function Library() {
         </nav>
         {(channels.data?.length ?? 0) > 0 && (
           <>
-            <SideLabel>Kanäle</SideLabel>
+            <SectionLabel>Kanäle</SectionLabel>
             <div className="flex flex-col gap-2 px-3 pb-4">
               {channels.data!.map((ch) => (
-                <label key={ch.id} className="flex cursor-pointer items-center gap-2 text-xs">
+                <label key={ch.id} className="flex min-w-0 cursor-pointer items-center gap-2 text-xs">
                   <Checkbox checked={!hiddenChannels.has(ch.id)} onCheckedChange={(v) => toggleChannel(ch.id, v)} />
-                  <PlatformDot platform={ch.platform} label={ch.display_name} />
+                  <ChannelLabel channel={ch} />
                 </label>
               ))}
             </div>
@@ -164,23 +176,22 @@ export function Library() {
       <Main label="Posts" className="relative">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2.5">
-            <h1 className="truncate text-xl font-semibold">{campaign ?? 'Alle Posts'}</h1>
-            <span className="text-muted">{visible.length}</span>
+            <h1 className="truncate text-xl font-semibold">{campaign ?? (q ? 'Suchergebnis' : 'Alle Posts')}</h1>
+            {total !== undefined && (
+              <span className="text-muted" title={filtered ? 'Gefiltert nach Status oder Kanal' : undefined}>
+                {filtered ? `${visible.length} von ${total}` : total}
+              </span>
+            )}
           </div>
-          <NativeSelect aria-label="Sortierung" value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="w-[180px]">
-            <option value="updated">Zuletzt bearbeitet</option>
-            <option value="created">Neueste zuerst</option>
-            <option value="schedule">Nach Termin</option>
-            <option value="title">Titel A–Z</option>
-          </NativeSelect>
+          <Select aria-label="Sortierung" value={sort} onChange={setSort} options={SORTS} className="w-[180px]" />
         </div>
 
         {posts.isPending ? (
           <LoadingState label="Posts werden geladen…" />
-        ) : posts.isError ? (
+        ) : posts.isError && !posts.data ? (
           <ErrorState error={posts.error} onRetry={() => void posts.refetch()} title="Posts konnten nicht geladen werden" />
         ) : (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-3.5">
+          <Refreshing active={posts.isPlaceholderData} className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-3.5">
             {visible.map((post) => (
               <PostCard key={post.id} post={post} channels={channels.data ?? []} onOpen={() => void navigate({ name: 'composer', postId: post.id })} />
             ))}
@@ -195,12 +206,12 @@ export function Library() {
               >
                 <Upload aria-hidden="true" className="size-5 text-muted" />
                 <span className="font-semibold">Video hierher ziehen</span>
-                <span className="text-xs text-muted">MP4 oder MOV · legt direkt einen Entwurf an</span>
+                <span className="text-xs text-muted">{VIDEO_FORMATS_LABEL} · legt direkt einen Entwurf an</span>
               </button>
             )}
-          </div>
+          </Refreshing>
         )}
-        {!posts.isPending && !posts.isError && visible.length === 0 && !canCreate && (
+        {!posts.isPending && posts.data && visible.length === 0 && !canCreate && (
           <EmptyState icon={<Inbox />} title="Keine Posts" description="Für diesen Filter gibt es keine Posts." />
         )}
         {over && canCreate && (
@@ -210,54 +221,55 @@ export function Library() {
         )}
       </Main>
 
-      <Dock label="Uploads und nächste Termine" width={300}>
-        <div className="flex items-center border-b border-line px-3 pt-3 pb-2">
-          <Tabs
-            label="Dock"
-            value={dockTab}
-            onChange={setDockTab}
-            tabs={[
-              { value: 'uploads', label: 'Uploads' },
-              { value: 'next', label: 'Als Nächstes' },
-            ]}
-          />
-        </div>
-        {dockTab === 'uploads' ? (
-          <UploadList kinds={['media']} />
-        ) : upcoming.length === 0 ? (
-          <p className="px-3.5 py-6 text-center text-xs text-muted">Nichts geplant.</p>
-        ) : (
-          <ul className="m-0 flex list-none flex-col gap-0.5 p-2">
-            {upcoming.map((p) => {
-              const t = effectiveTime(p)!;
-              return (
-                <li key={p.id}>
-                  <button
-                    type="button"
-                    onClick={() => void navigate({ name: 'composer', postId: p.id })}
-                    className="flex w-full cursor-pointer items-start gap-2 rounded-sm p-2 text-left hover:bg-surface-raised"
-                  >
-                    <span className={cn('w-[54px] shrink-0 font-mono text-xs', p.status === 'scheduled' ? 'text-primary' : 'text-muted')}>
-                      {new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                    <span className="flex min-w-0 flex-col gap-0.5">
-                      <span className="truncate text-[13px]">{p.title || 'Ohne Titel'}</span>
-                      <span className="flex items-center gap-1">
-                        {p.targets.map((tg) => (
-                          <PlatformDot key={tg.id} platform={tg.channel.platform} label={false} />
-                        ))}
-                        <span className="text-[11px] text-muted">
-                          {formatWhen(t).replace(/ \d\d:\d\d$/, '')}
-                          {p.status !== 'scheduled' && ` · ${p.status === 'in_review' ? 'wartet auf Freigabe' : 'noch nicht geplant'}`}
+      <Dock label="Uploads und nächste Termine">
+        <Tabs
+          label="Dock"
+          value={dockTab}
+          onChange={setDockTab}
+          listClassName="border-b border-line px-3 pt-3 pb-2"
+          tabs={[
+            { value: 'uploads', label: 'Uploads' },
+            { value: 'next', label: 'Als Nächstes' },
+          ]}
+        >
+          <TabPanel value="uploads">
+            <UploadList kinds={['media']} />
+          </TabPanel>
+          <TabPanel value="next">
+            {upcoming.length === 0 ? (
+              <p className="px-3.5 py-6 text-center text-xs text-muted">Nichts geplant.</p>
+            ) : (
+              <ul className="m-0 flex list-none flex-col gap-0.5 p-2">
+                {upcoming.map((p) => {
+                  const t = effectiveTime(p)!;
+                  return (
+                    <li key={p.id}>
+                      <button
+                        type="button"
+                        onClick={() => void navigate({ name: 'composer', postId: p.id })}
+                        className="flex w-full cursor-pointer items-start gap-2 rounded-sm p-2 text-left hover:bg-surface-raised"
+                      >
+                        <span className={cn('w-[54px] shrink-0 font-mono text-xs', p.status === 'scheduled' ? 'text-primary' : 'text-muted')}>{formatTime(t)}</span>
+                        <span className="flex min-w-0 flex-col gap-0.5">
+                          <span className="truncate text-sm">{p.title || 'Ohne Titel'}</span>
+                          <span className="flex items-center gap-1">
+                            {[...new Set(p.targets.map((tg) => tg.channel.platform))].map((pl) => (
+                              <PlatformIcon key={pl} platform={pl} label className="size-3" />
+                            ))}
+                            <span className="text-micro text-muted" title={formatAbsolute(t)}>
+                              {relativeDay(t)}
+                              {p.status !== 'scheduled' && ` · ${p.status === 'in_review' ? 'wartet auf Freigabe' : 'noch nicht geplant'}`}
+                            </span>
+                          </span>
                         </span>
-                      </span>
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </TabPanel>
+        </Tabs>
       </Dock>
     </>
   );
@@ -286,22 +298,24 @@ function PostCard({ post, channels, onOpen }: { post: Post; channels: Channel[];
           const time = targetTime(post, t);
           let text: string;
           let tone = 'text-muted';
+          let exact: string | undefined;
           if (t.status === 'published') {
-            text = 'live';
+            text = TARGET_STATUS.published.label;
             tone = 'text-success';
           } else if (t.status === 'failed') {
-            text = t.error ?? 'fehlgeschlagen';
+            text = t.error ?? TARGET_STATUS.failed.label;
             tone = 'text-danger';
           } else if (t.status === 'uploading' || t.status === 'processing') {
             text = TARGET_STATUS[t.status].label;
             tone = 'text-primary';
           } else {
             text = time ? formatWhen(time) : 'ohne Termin';
+            if (time) exact = formatAbsolute(time);
           }
           return (
             <div key={t.id} className="flex min-w-0 items-center gap-[7px] text-xs">
-              <PlatformDot platform={t.channel.platform} label={t.channel.display_name} className="min-w-0 truncate" />
-              <span className={cn('ml-auto max-w-[55%] shrink-0 truncate font-mono text-[11px]', tone)} title={text}>
+              <ChannelLabel channel={t.channel} className="min-w-0" />
+              <span className={cn('ml-auto max-w-[55%] shrink-0 truncate font-mono text-micro', tone)} title={exact ?? text}>
                 {text}
               </span>
             </div>
@@ -309,13 +323,13 @@ function PostCard({ post, channels, onOpen }: { post: Post; channels: Channel[];
         })}
         {missing.map((p) => (
           <div key={p} className="flex items-center gap-[7px] text-xs text-muted">
-            <span aria-hidden="true" className="size-2 rounded-full bg-line" />
+            <PlatformIcon platform={p} className="opacity-40 grayscale" />
             {PLATFORM_LABEL[p]}
-            <span className="ml-auto font-mono text-[11px]">aus</span>
+            <span className="ml-auto font-mono text-micro">aus</span>
           </div>
         ))}
         {post.targets.length === 0 && missing.length === 0 && <Badge tone="muted">Noch keine Kanäle</Badge>}
-        {post.campaign && <span className="truncate text-[11px] text-muted">{post.campaign}</span>}
+        {post.campaign && <span className="truncate text-micro text-muted">{post.campaign}</span>}
       </div>
     </button>
   );

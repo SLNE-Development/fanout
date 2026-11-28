@@ -3,16 +3,19 @@
 pub mod api;
 pub mod audit;
 pub mod auth;
+pub mod commands;
 pub mod config;
 pub mod crypto;
 pub mod engage;
 pub mod error;
 pub mod legal;
+pub mod mcp;
 pub mod platforms;
 pub mod rbac;
 pub mod scheduler;
 pub mod state;
 pub mod storage;
+pub mod tokens;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
@@ -23,7 +26,9 @@ use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
 use crate::api::{abtests, admin as a, analytics, assets, channels, community, insights, media, posts, system, templates, trends};
+use crate::commands::proposals;
 use crate::error::AppError;
+use crate::mcp::oauth;
 use crate::state::AppState;
 
 async fn health() -> axum::Json<serde_json::Value> {
@@ -52,6 +57,15 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))
         .route("/me", get(auth::me))
+        .route("/me/tokens", get(tokens::list).post(tokens::create))
+        .route("/me/tokens/{id}", delete(tokens::revoke))
+        // commands & proposals (agents, CLI, command palette)
+        .route("/commands", get(commands::list))
+        .route("/commands/{name}", post(commands::call))
+        .route("/proposals", get(proposals::list))
+        .route("/proposals/{id}", get(proposals::get))
+        .route("/proposals/{id}/approve", post(proposals::approve))
+        .route("/proposals/{id}/reject", post(proposals::reject))
         // admin
         .route("/admin/users", get(a::list_users).post(a::create_user))
         .route("/admin/users/{id}", patch(a::update_user))
@@ -131,6 +145,18 @@ pub fn router(state: AppState) -> Router {
         .route("/privacy", get(legal::privacy))
         .route("/oauth/{platform}/callback", get(channels::oauth_callback))
         .route("/public/media/{id}", get(media::public))
+        // OAuth 2.1 for MCP connectors (platform logins use /oauth/{platform}/callback)
+        .route("/.well-known/oauth-protected-resource", get(oauth::protected_resource))
+        .route("/.well-known/oauth-protected-resource/mcp", get(oauth::protected_resource))
+        .route("/.well-known/oauth-authorization-server", get(oauth::authorization_server))
+        .route("/oauth2/register", post(oauth::register))
+        .route("/oauth2/authorize", get(oauth::authorize_page).post(oauth::authorize_submit))
+        .route("/oauth2/token", post(oauth::token))
+        .merge(
+            Router::new()
+                .route_service("/mcp", mcp::service(state.clone()))
+                .route_layer(axum::middleware::from_fn_with_state(state.clone(), mcp::auth)),
+        )
         .nest("/api", api);
 
     if let Some(dir) = state.cfg.admin_dir.clone() {
@@ -138,5 +164,8 @@ pub fn router(state: AppState) -> Router {
         app = app.fallback_service(ServeDir::new(dir).fallback(index));
     }
 
-    app.layer(axum::middleware::map_response(security_headers)).layer(TraceLayer::new_for_http()).with_state(state)
+    app.layer(axum::middleware::map_response(security_headers))
+        .layer(axum::middleware::from_fn(audit::actor_scope))
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
 }

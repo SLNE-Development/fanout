@@ -1,7 +1,7 @@
 /** Shared Recharts styling: workbench colours via CSS variables, German number formatting. */
+import { formatCompact, formatNumber } from '@fanout/ui/format';
 import type { CSSProperties } from 'react';
 import type { Platform } from '../lib/hub';
-import { formatCompact, formatInt } from '../lib/format';
 
 export const PLATFORM_COLOR: Record<Platform, string> = { youtube: 'var(--yt)', tiktok: 'var(--tt)', instagram: 'var(--ig)' };
 
@@ -20,4 +20,4 @@ export const tooltipStyle: CSSProperties = {
 export const tooltipLabelStyle: CSSProperties = { color: 'var(--muted)', marginBottom: 4 };
 
 export const tickCompact = (v: number) => (v === 0 ? '0' : formatCompact(v));
-export const valueInt = (v: unknown) => formatInt(typeof v === 'number' ? v : Number(v));
+export const valueInt = (v: unknown) => formatNumber(typeof v === 'number' ? v : Number(v));
