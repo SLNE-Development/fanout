@@ -172,16 +172,16 @@ fn locate(src: &str, detail: &str) -> (Option<usize>, Option<usize>) {
             return (line, line.and_then(|l| column_of(l, &needle)));
         }
         let Some(track_line) = find_line(src, &["track", track], 0) else { return (None, None) };
-        if let Some(pattern) = quoted_after(detail, "pattern ") {
-            if let Some(pl) = find_line(src, &["pattern", pattern], track_line) {
-                let col = quoted_after(detail, "notation error at").and_then(|tok| column_of(pl, tok));
-                return (Some(pl), col.or(Some(1)));
-            }
+        if let Some(pattern) = quoted_after(detail, "pattern ")
+            && let Some(pl) = find_line(src, &["pattern", pattern], track_line)
+        {
+            let col = quoted_after(detail, "notation error at").and_then(|tok| column_of(pl, tok));
+            return (Some(pl), col.or(Some(1)));
         }
-        if detail.contains("play") {
-            if let Some(pl) = find_line(src, &["play"], track_line) {
-                return (Some(pl), Some(1));
-            }
+        if detail.contains("play")
+            && let Some(pl) = find_line(src, &["play"], track_line)
+        {
+            return (Some(pl), Some(1));
         }
         return (Some(track_line), Some(1));
     }
