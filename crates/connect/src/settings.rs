@@ -33,13 +33,22 @@ impl Settings {
 
     /// Writes the file atomically (temp file + rename).
     pub fn save_to(&self, path: &Path) -> io::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension("json.tmp");
+        use std::io::Write;
+        let dir = path
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        std::fs::create_dir_all(dir)?;
         let raw = serde_json::to_string_pretty(self).map_err(io::Error::other)?;
-        std::fs::write(&tmp, raw + "\n")?;
-        std::fs::rename(&tmp, path)
+        let mut tmp = tempfile::Builder::new()
+            .prefix(".cli-")
+            .suffix(".tmp")
+            .tempfile_in(dir)?;
+        tmp.write_all(raw.as_bytes())?;
+        tmp.write_all(b"\n")?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(path).map_err(|e| e.error)?;
+        Ok(())
     }
 
     /// Adds a folder (canonicalised, must exist). Returns false if it was already allowed.
