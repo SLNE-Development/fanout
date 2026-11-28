@@ -7,6 +7,9 @@
     "./styles.css": "./src/styles.css",
     "./fonts.css": "./src/fonts.css",
     "./cn": "./src/cn.ts",
+    "./format": "./src/format.ts",
+    "./errors": "./src/errors.ts",
+    "./navigation-guard": "./src/navigation-guard.tsx",
     "./components/*": "./src/components/*.tsx"
   },
   "scripts": {
