@@ -31,6 +31,17 @@ pub struct Config {
     /// Further browser origins (besides the one of `public_base_url`) allowed to send cookie-authenticated writes,
     /// e.g. `http://localhost:5173` for the admin dev server. From `EXTRA_ALLOWED_ORIGINS` (comma-separated).
     pub extra_allowed_origins: Vec<String>,
+    /// Operator shown on /terms and /privacy (LEGAL_OPERATOR, LEGAL_ADDRESS, LEGAL_CONTACT_EMAIL).
+    pub legal: Legal,
+}
+
+/// Who runs this Hub – required content of the privacy policy. Empty fields are shown as "nicht angegeben".
+#[derive(Clone, Debug, Default)]
+pub struct Legal {
+    pub operator: Option<String>,
+    /// Postal address; `|` or a newline separates lines.
+    pub address: Option<String>,
+    pub contact_email: Option<String>,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -99,6 +110,11 @@ impl Config {
             extra_allowed_origins: var("EXTRA_ALLOWED_ORIGINS")
                 .map(|v| v.split(',').map(|o| o.trim().trim_end_matches('/').to_lowercase()).filter(|o| !o.is_empty()).collect())
                 .unwrap_or_default(),
+            legal: Legal {
+                operator: var("LEGAL_OPERATOR"),
+                address: var("LEGAL_ADDRESS"),
+                contact_email: var("LEGAL_CONTACT_EMAIL"),
+            },
         })
     }
 
@@ -140,6 +156,7 @@ impl Config {
             media_retention_days: 30,
             bootstrap_admin: None,
             extra_allowed_origins: Vec::new(),
+            legal: Legal::default(),
         }
     }
 }

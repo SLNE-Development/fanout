@@ -926,3 +926,20 @@ async fn platform_app_credentials_need_global_admin(pool: PgPool) {
     let (status, _) = call(&app, Method::DELETE, "/api/admin/platforms/youtube", Some(&channel_admin), None).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn legal_pages_are_public(pool: PgPool) {
+    let mut cfg = Config::for_tests(String::new());
+    cfg.legal.operator = Some("SLNE <Test>".into());
+    cfg.legal.contact_email = Some("legal@fanout.test".into());
+    let state = AppState::new(pool, cfg, Arc::new(InMemory::new()));
+    let app = fanout_hub::router(state);
+    for (path, needle) in [("/terms", "Terms of Service"), ("/privacy", "Datenschutzerklärung")] {
+        let resp = app.clone().oneshot(Request::builder().uri(path).body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "{path}");
+        assert!(resp.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().contains("default-src 'none'"));
+        let html = String::from_utf8(resp.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+        assert!(html.contains(needle), "{path}");
+        assert!(html.contains("SLNE &lt;Test&gt;") && html.contains("mailto:legal@fanout.test"), "{path}");
+    }
+}

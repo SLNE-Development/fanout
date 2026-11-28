@@ -6,6 +6,7 @@ pub mod auth;
 pub mod config;
 pub mod crypto;
 pub mod error;
+pub mod legal;
 pub mod platforms;
 pub mod rbac;
 pub mod scheduler;
@@ -102,6 +103,8 @@ pub fn router(state: AppState) -> Router {
 
     let mut app = Router::new()
         .route("/health", get(health))
+        .route("/terms", get(legal::terms))
+        .route("/privacy", get(legal::privacy))
         .route("/oauth/{platform}/callback", get(channels::oauth_callback))
         .route("/public/media/{id}", get(media::public))
         .nest("/api", api);

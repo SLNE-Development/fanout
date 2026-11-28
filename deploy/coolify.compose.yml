@@ -4,6 +4,7 @@
 # Reiter "Environment Variables" an. Vor dem ersten Deploy setzen:
 #   - die Domain des Service "hub" (Coolify übernimmt TLS über seinen Proxy, Port 8080)
 #   - BOOTSTRAP_ADMIN_EMAIL (der erste Admin; sein Passwort ist SERVICE_PASSWORD_ADMIN)
+#   - LEGAL_OPERATOR, LEGAL_ADDRESS (Zeilen mit | trennen), LEGAL_CONTACT_EMAIL für /terms und /privacy
 # YouTube-, TikTok- und Instagram-Zugangsdaten werden danach in der Admin-Oberfläche unter "Kanäle" hinterlegt.
 # Redirect-URIs für die Plattform-Apps: https://<domain>/oauth/{youtube|tiktok|instagram}/callback
 
@@ -31,6 +32,9 @@ services:
             - S3_SECRET_KEY=${SERVICE_PASSWORD_S3}
             - S3_REGION=us-east-1
             - BOOTSTRAP_ADMIN_EMAIL=${BOOTSTRAP_ADMIN_EMAIL}
+            - LEGAL_OPERATOR=${LEGAL_OPERATOR}
+            - LEGAL_ADDRESS=${LEGAL_ADDRESS}
+            - LEGAL_CONTACT_EMAIL=${LEGAL_CONTACT_EMAIL}
             - BOOTSTRAP_ADMIN_PASSWORD=${SERVICE_PASSWORD_ADMIN}
             - MAX_UPLOAD_BYTES=${MAX_UPLOAD_BYTES:-4294967296}
             - ASSET_QUOTA_BYTES=${ASSET_QUOTA_BYTES:-}
