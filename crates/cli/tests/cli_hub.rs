@@ -131,3 +131,15 @@ async fn local_tools_work_without_a_hub() {
     let (ok, _, err) = fanout("http://127.0.0.1:9", &["whoami"]).await;
     assert!(!ok && err.contains("Fehler"));
 }
+
+/// The project example in the Claude skill must stay valid for the real model.
+#[test]
+fn skill_project_example_is_valid() {
+    let doc = include_str!("../../../skills/fanout/references/project-format.md");
+    let start = doc.find("```json").expect("json block") + "```json".len();
+    let end = start + doc[start..].find("```").unwrap();
+    let mut project = fanout_media::Project::from_json(&doc[start..end]).expect("example parses");
+    project.derive();
+    project.validate().expect("example validates");
+    assert_eq!(project.video.len(), 2);
+}
