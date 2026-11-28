@@ -1,7 +1,7 @@
 import { confirmLeave, type LeaveMessage } from '@fanout/ui/navigation-guard';
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 
-export type SettingsSection = 'account' | 'appearance' | 'templates' | 'hashtags';
+export type SettingsSection = 'account' | 'appearance' | 'media' | 'templates' | 'hashtags';
 
 export type Route =
   /** `channelId` shows only posts of that channel. */

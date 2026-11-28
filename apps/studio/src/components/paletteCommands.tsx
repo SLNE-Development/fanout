@@ -4,7 +4,7 @@
  * with the same shape.
  */
 import { formatDate } from '@fanout/ui/format';
-import { CalendarDays, CalendarRange, ChartLine, FileText, Hash, LayoutGrid, Library, Moon, Plus, User } from 'lucide-react';
+import { CalendarDays, CalendarRange, ChartLine, Cpu, FileText, Hash, LayoutGrid, Library, Moon, Plus, User } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { isoDate } from '../lib/format';
 import type { Channel, Me } from '../lib/hub';
@@ -114,6 +114,7 @@ export function localCommands({ me, channels, navigate, newPost, query }: Contex
   list.push(
     { id: 's-account', group: 'Einstellungen', title: 'Einstellungen: Konto & Hub', keywords: 'abmelden berechtigungen update', icon: <User />, run: () => navigate({ name: 'settings', section: 'account' }) },
     { id: 's-appearance', group: 'Einstellungen', title: 'Einstellungen: Darstellung', keywords: 'theme hell dunkel', icon: <Moon />, run: () => navigate({ name: 'settings', section: 'appearance' }) },
+    { id: 's-media', group: 'Einstellungen', title: 'Einstellungen: Medien & lokale KI', keywords: 'ffmpeg whisper ollama ki spracherkennung ordner', icon: <Cpu />, run: () => navigate({ name: 'settings', section: 'media' }) },
     { id: 's-templates', group: 'Einstellungen', title: 'Einstellungen: Text-Vorlagen', keywords: 'templates', icon: <FileText />, run: () => navigate({ name: 'settings', section: 'templates' }) },
     { id: 's-hashtags', group: 'Einstellungen', title: 'Einstellungen: Hashtag-Sets', keywords: 'tags', icon: <Hash />, run: () => navigate({ name: 'settings', section: 'hashtags' }) },
   );
