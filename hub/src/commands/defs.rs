@@ -516,6 +516,80 @@ fn analytics_uri(channels: &[Uuid]) -> AppResult<axum::http::Uri> {
     format!("/api/analytics/overview?{}", query.join("&")).parse().map_err(AppError::internal)
 }
 
+// ---------- authorization checks (for proposals) ----------
+
+fn id_of(v: &Value, key: &str) -> AppResult<Uuid> {
+    v.get(key).and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok()).ok_or_else(|| AppError::Validation(format!("{key} fehlt")))
+}
+
+/// Author and *all* channels of a post the user can view (the same visibility rule as `GET /api/posts/:id`);
+/// `404` otherwise, so nothing about invisible posts leaks.
+async fn visible_post(state: &AppState, user: &CurrentUser, id: Uuid) -> AppResult<(Uuid, Vec<Uuid>)> {
+    let row: Option<(Uuid,)> = sqlx::query_as("select created_by from posts where id = $1").bind(id).fetch_optional(&state.db).await?;
+    let (created_by,) = row.ok_or(AppError::NotFound)?;
+    let channels: Vec<Uuid> = sqlx::query_as::<_, (Uuid,)>("select channel_id from post_targets where post_id = $1")
+        .bind(id)
+        .fetch_all(&state.db)
+        .await?
+        .into_iter()
+        .map(|(c,)| c)
+        .collect();
+    let visible = user.grants.has("post.view") || channels.iter().any(|c| user.grants.has_on("post.view", *c));
+    if visible { Ok((created_by, channels)) } else { Err(AppError::NotFound) }
+}
+
+/// The permission holds on every channel of the post (globally when it has none) – as in the post handlers.
+fn on_all(user: &CurrentUser, permission: &str, channels: &[Uuid]) -> bool {
+    if channels.is_empty() { user.grants.has(permission) } else { channels.iter().all(|c| user.grants.has_on(permission, *c)) }
+}
+
+fn forbid_unless(ok: bool) -> AppResult<()> {
+    if ok { Ok(()) } else { Err(AppError::Forbidden) }
+}
+
+/// Post command needing `permission` on all channels of the post in `id`.
+fn post_check(permission: &'static str) -> impl Fn(AppState, CurrentUser, Value) -> super::CheckFuture + Send + Sync + 'static {
+    move |s, u, v| {
+        Box::pin(async move {
+            let (_, channels) = visible_post(&s, &u, id_of(&v, "id")?).await?;
+            forbid_unless(on_all(&u, permission, &channels))
+        })
+    }
+}
+
+fn post_update_check(s: AppState, u: CurrentUser, v: Value) -> super::CheckFuture {
+    Box::pin(async move {
+        let (created_by, mut channels) = visible_post(&s, &u, id_of(&v, "id")?).await?;
+        let new: Vec<Uuid> = v
+            .get("targets")
+            .and_then(Value::as_array)
+            .map(|t| t.iter().filter_map(|t| t["channel_id"].as_str().and_then(|c| Uuid::parse_str(c).ok())).collect())
+            .unwrap_or_default();
+        if v.get("targets").is_some_and(|t| !t.is_null()) {
+            forbid_unless(on_all(&u, "post.create", &new))?;
+        }
+        channels.extend(new);
+        let own = created_by == u.id && on_all(&u, "post.edit.own", &channels);
+        forbid_unless(own || on_all(&u, "post.edit.any", &channels))
+    })
+}
+
+fn asset_delete_check(s: AppState, u: CurrentUser, v: Value) -> super::CheckFuture {
+    Box::pin(async move {
+        let row: Option<(Uuid,)> = sqlx::query_as("select uploaded_by from assets where id = $1").bind(id_of(&v, "id")?).fetch_optional(&s.db).await?;
+        let (owner,) = row.ok_or(AppError::NotFound)?;
+        forbid_unless(owner == u.id || u.grants.has_anywhere("asset.manage"))
+    })
+}
+
+fn template_delete_check(s: AppState, u: CurrentUser, v: Value) -> super::CheckFuture {
+    Box::pin(async move {
+        u.grants.require_anywhere("post.create")?;
+        let row: Option<(Uuid,)> = sqlx::query_as("select id from templates where id = $1").bind(id_of(&v, "id")?).fetch_optional(&s.db).await?;
+        row.map(|_| ()).ok_or(AppError::NotFound)
+    })
+}
+
 // ---------- catalog ----------
 
 pub fn all() -> Vec<Command> {
@@ -574,6 +648,7 @@ pub fn all() -> Vec<Command> {
         .scoped()
         .risk(Write)
         .gate_released_post()
+        .authorize(post_update_check)
         .output::<schema::PostOut>()
         .run(|s, u, i: PostUpdateInput| async move {
             let id = i.id;
@@ -595,6 +670,7 @@ pub fn all() -> Vec<Command> {
             .perm(&["post.approve"])
             .scoped()
             .risk(Publish)
+            .authorize(post_check("post.approve"))
             .output::<schema::PostOut>()
             .run(|s, u, i: IdInput| async move { out(posts::approve(State(s), u, Path(i.id)).await?) }),
         command("post.reject", "Post ablehnen", "Lehnt einen eingereichten Post ab; er wird wieder zum Entwurf.")
@@ -614,6 +690,7 @@ pub fn all() -> Vec<Command> {
         .perm(&["post.publish"])
         .scoped()
         .risk(Publish)
+        .authorize(post_check("post.publish"))
         .output::<schema::PostOut>()
         .run(|s, u, i: ScheduleIn| async move {
             let id = i.id;
@@ -623,18 +700,21 @@ pub fn all() -> Vec<Command> {
             .perm(&["post.publish"])
             .scoped()
             .risk(Publish)
+            .authorize(post_check("post.publish"))
             .output::<schema::PostOut>()
             .run(|s, u, i: IdInput| async move { out(posts::schedule(State(s), u, Path(i.id), None).await?) }),
         command("post.unschedule", "Planung aufheben", "Nimmt einen geplanten Post zurück, soweit er noch nicht veröffentlicht ist.")
             .perm(&["post.publish"])
             .scoped()
             .risk(Publish)
+            .authorize(post_check("post.publish"))
             .output::<schema::PostOut>()
             .run(|s, u, i: IdInput| async move { out(posts::unschedule(State(s), u, Path(i.id)).await?) }),
         command("post.delete", "Post löschen", "Löscht einen Post endgültig (bei YouTube auch ein schon hochgeladenes, noch privates Video).")
             .perm(&["post.delete"])
             .scoped()
             .risk(Destructive)
+            .authorize(post_check("post.delete"))
             .output::<schema::Ok>()
             .run(|s, u, i: IdInput| async move {
                 posts::delete(State(s), u, Path(i.id)).await?;
@@ -684,6 +764,7 @@ pub fn all() -> Vec<Command> {
             .perm(&["asset.upload", "asset.manage"])
             .scoped()
             .risk(Destructive)
+            .authorize(asset_delete_check)
             .output::<schema::Ok>()
             .run(|s, u, i: IdInput| async move {
                 assets::delete(State(s), u, Path(i.id)).await?;
@@ -717,6 +798,7 @@ pub fn all() -> Vec<Command> {
             .perm(&["post.create"])
             .scoped()
             .risk(Destructive)
+            .authorize(template_delete_check)
             .output::<schema::Ok>()
             .run(|s, u, i: IdInput| async move {
                 templates::delete(State(s), u, Path(i.id)).await?;
@@ -799,6 +881,15 @@ mod tests {
         for c in &all {
             assert_eq!(c.input_schema["type"], "object", "{}", c.name);
             assert!(c.name.chars().all(|ch| ch.is_ascii_lowercase() || ch == '.' || ch == '_'), "{}", c.name);
+        }
+    }
+
+    #[test]
+    fn every_gated_command_has_an_authorization_check() {
+        for c in all() {
+            if c.approval() != "never" {
+                assert!(c.has_check(), "{} can become a proposal but has no authorization check", c.name);
+            }
         }
     }
 

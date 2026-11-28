@@ -402,7 +402,18 @@ may call directly; the returned id is then used as `media_id` in `post.create` /
 
 When the caller is an agent, commands with risk `publish` or `destructive` – and `post.update` on a post that is
 already approved or scheduled – are not executed. They are stored as a proposal that a human approves or rejects.
-Approval runs the stored command **as the approving human** (with their permissions) and is audit-logged
+The gate is the *only* thing that stops the agent – approval never lets it do more than it could itself:
+
+- **On proposal:** the command's full resource check runs for the agent (post visible to it, permission on every
+  channel of the post, asset ownership …). If it fails the request fails (`403`, or `404` for a post the agent
+  cannot see – so no title or summary of it leaks) and no proposal is stored.
+- **On approval:** the check runs again for the approver (`403` keeps the proposal open for someone else) and for
+  the agent as it stands *now* (current grants ∩ token scopes). If the agent lost the right, or its token was
+  revoked or expired, the proposal becomes `failed` (`409`). The command then runs as the approver with the
+  **intersection** of approver's and agent's permissions.
+- Humans only see others' proposals they could approve on exactly that input.
+
+Approval runs the stored command as the approving human and is audit-logged
 (`proposal.create` by the agent, `proposal.approve` / `proposal.reject` / `proposal.failed` by the human, plus the
 command's own entry). Pending proposals expire after 7 days.
 
@@ -422,7 +433,7 @@ type Proposal = {
 
 | Method & path | Body → Response |
 |---|---|
-| `GET /api/proposals?status=&mine=` | → `Proposal[]` (newest first, max 200): own proposals plus – for humans – those whose command the caller may run |
+| `GET /api/proposals?status=&mine=` | → `Proposal[]` (newest first, max 200): own proposals plus – for humans – those the caller could approve or has decided |
 | `GET /api/proposals/:id` | → `Proposal` |
 | `POST /api/proposals/:id/approve` | `{ note? }` → `Proposal` (`approved`, with `result`). Needs the command's permission; agents → `403`; not pending → `409`. If the command fails it is `failed` and the error is returned – except a missing permission (`403`), which leaves it pending for someone else. |
 | `POST /api/proposals/:id/reject` | `{ note? }` → `Proposal` (`rejected`) |
@@ -456,9 +467,9 @@ The Hub is its own authorization server (paths under `/oauth2/`; `/oauth/:platfo
 | `GET /.well-known/oauth-protected-resource` (also `…/mcp`) | RFC 9728: `{ resource: "<base>/mcp", authorization_servers: ["<base>"], bearer_methods_supported: ["header"], scopes_supported: ["fanout"] }` |
 | `GET /.well-known/oauth-authorization-server` | RFC 8414 metadata: endpoints below, `response_types_supported: ["code"]`, `grant_types_supported: ["authorization_code", "refresh_token"]`, `code_challenge_methods_supported: ["S256"]`, `token_endpoint_auth_methods_supported: ["none"]` |
 | `POST /oauth2/register` | RFC 7591 dynamic client registration (public clients): `{ client_name?, redirect_uris: string[] }` → `201 { client_id, client_name, redirect_uris, grant_types, response_types, token_endpoint_auth_method: "none", client_id_issued_at }`. Redirect URIs: `https`, `http` only for `localhost`/`127.0.0.1`/`[::1]`, or a private-use scheme of a desktop app; no fragment; at most 10. Clients that never got a token are removed after a day. |
-| `GET /oauth2/authorize?response_type=code&client_id=&redirect_uri=&code_challenge=&code_challenge_method=S256&state=&scope=&resource=` | German consent page (client name, return host, the logged-in user – or e-mail/password fields). PKCE S256 is required. Because the session cookie is `SameSite=Strict`, the page reloads itself once from the Hub's own origin to see it. Unknown client or redirect URI → error page; other errors → redirect with `error=` |
+| `GET /oauth2/authorize?response_type=code&client_id=&redirect_uri=&code_challenge=&code_challenge_method=S256&state=&scope=&resource=` | German consent page (client name, the return host shown prominently, the logged-in user – or e-mail/password fields). PKCE S256 is required. Because the session cookie is `SameSite=Strict`, the page reloads itself once from the Hub's own origin to see it. Missing/unknown client or a `redirect_uri` that is not exactly one of the client's registered URIs → `400` error page, **never a redirect**; only once client and redirect URI are verified are further errors (`unsupported_response_type`, missing PKCE) sent back with `error=` |
 | `POST /oauth2/authorize` | the consent form (`application/x-www-form-urlencoded`, same-origin check as for cookie writes, login limits as `POST /api/auth/login`) → `303` to `redirect_uri?code=…&state=…&iss=…` or `?error=access_denied`. Codes are single use and valid 10 minutes. Audit `oauth.authorize`. |
-| `POST /oauth2/token` | form body. `grant_type=authorization_code` with `code`, `redirect_uri`, `client_id`, `code_verifier`; `grant_type=refresh_token` with `refresh_token`, `client_id` → `{ access_token, token_type: "Bearer", expires_in: 3600, refresh_token, scope }` (`Cache-Control: no-store`). Refresh tokens last 30 days and rotate on every use. Errors per RFC 6749 (`invalid_grant`, `invalid_client`, `unsupported_grant_type`). |
+| `POST /oauth2/token` | form body. `grant_type=authorization_code` with `code`, `redirect_uri`, `client_id`, `code_verifier`; `grant_type=refresh_token` with `refresh_token`, `client_id` → `{ access_token, token_type: "Bearer", expires_in: 3600, refresh_token, scope }` (`Cache-Control: no-store`). Refresh tokens last 30 days and rotate on every use (the old one stops working; the connection keeps its token id, so its proposals stay valid). Errors per RFC 6749 (`invalid_grant`, `invalid_client`, `unsupported_grant_type`). |
 
 `scope` may list permission keys (space-separated) to narrow the connection; anything else (e.g. `fanout`) means
 everything the user may do. Issued access tokens are agent tokens bound to the consenting user.

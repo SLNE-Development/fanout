@@ -59,6 +59,11 @@ pub enum PermissionMode {
 type BoxFuture = Pin<Box<dyn Future<Output = AppResult<Value>> + Send>>;
 type Exec = Box<dyn Fn(AppState, CurrentUser, Value) -> BoxFuture + Send + Sync>;
 type Validate = Box<dyn Fn(&Value) -> AppResult<()> + Send + Sync>;
+pub(crate) type CheckFuture = Pin<Box<dyn Future<Output = AppResult<()>> + Send>>;
+/// Resource-level authorization without side effects (the post is visible, the permission holds on all its
+/// channels …). Every command that can become a proposal has one: it runs for the agent when the proposal is made
+/// and again when it is approved.
+type Authorize = Box<dyn Fn(AppState, CurrentUser, Value) -> CheckFuture + Send + Sync>;
 
 pub struct Command {
     pub name: &'static str,
@@ -75,6 +80,7 @@ pub struct Command {
     pub input_schema: Value,
     pub output_schema: Value,
     validate: Validate,
+    authorize: Option<Authorize>,
     exec: Exec,
 }
 
@@ -109,6 +115,7 @@ struct Builder {
     human_only: bool,
     gate: Gate,
     output_schema: Value,
+    authorize: Option<Authorize>,
 }
 
 fn command(name: &'static str, title: &'static str, description: &'static str) -> Builder {
@@ -123,6 +130,7 @@ fn command(name: &'static str, title: &'static str, description: &'static str) -
         human_only: false,
         gate: Gate::ByRisk,
         output_schema: json!({}),
+        authorize: None,
     }
 }
 
@@ -155,6 +163,10 @@ impl Builder {
         self.output_schema = schema_of::<O>();
         self
     }
+    fn authorize(mut self, f: impl Fn(AppState, CurrentUser, Value) -> CheckFuture + Send + Sync + 'static) -> Self {
+        self.authorize = Some(Box::new(f));
+        self
+    }
 
     fn run<I, F, Fut>(self, f: F) -> Command
     where
@@ -176,6 +188,7 @@ impl Builder {
             input_schema: schema_of::<I>(),
             output_schema: self.output_schema,
             validate: Box::new(|v| parse::<I>(v).map(|_| ())),
+            authorize: self.authorize,
             exec: Box::new(move |state, user, value| {
                 let f = f.clone();
                 Box::pin(async move {
@@ -220,6 +233,24 @@ impl Command {
             }
             _ => Ok(false),
         }
+    }
+
+    /// Whether `user` could run this command on this input right now (no side effects). Commands that can become a
+    /// proposal must have a resource-level check; without one they are refused rather than proposed blindly.
+    pub(crate) async fn check(&self, state: &AppState, user: &CurrentUser, input: &Value) -> AppResult<()> {
+        if !self.allowed(user) {
+            return Err(AppError::Forbidden);
+        }
+        match &self.authorize {
+            Some(f) => f(state.clone(), user.clone(), input.clone()).await,
+            None if self.approval() == "never" => Ok(()),
+            None => Err(AppError::internal(format!("command {} has no authorization check", self.name))),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn has_check(&self) -> bool {
+        self.authorize.is_some()
     }
 
     /// Catalog entry as JSON.
@@ -269,6 +300,8 @@ pub async fn run(state: &AppState, user: CurrentUser, name: &str, input: Value, 
     let input = if input.is_null() { json!({}) } else { input };
     (cmd.validate)(&input)?;
     if user.is_agent() && cmd.needs_approval(state, &input).await? {
+        // The agent must be allowed to do this itself – the gate is the only thing between it and the action.
+        cmd.check(state, &user, &input).await?;
         return Ok(Outcome::Proposed(Box::new(proposals::create(state, &user, cmd, input, reason).await?)));
     }
     Ok(Outcome::Done(execute(state, user, cmd, input).await?))

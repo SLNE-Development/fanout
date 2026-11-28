@@ -48,6 +48,7 @@ create table proposals (
     reason        text,
     requested_by  uuid not null references users (id) on delete cascade,
     token_id      uuid references api_tokens (id) on delete set null,
+    via_token     boolean not null default false,             -- requested with a token: revoking it voids the proposal
     status        text not null default 'pending' check (status in ('pending', 'approved', 'rejected', 'expired', 'failed')),
     decided_by    uuid references users (id) on delete set null,
     decided_at    timestamptz,

@@ -186,6 +186,19 @@ pub async fn authenticate_token(state: &AppState, token: &str) -> AppResult<Curr
     Ok(CurrentUser { id, email, name, grants, actor: Actor { kind: ActorKind::Session, token_id: None }, token_hash })
 }
 
+/// An active user as they would act now with `actor` (no request): used to re-check the agent behind a proposal.
+/// `scopes` narrow the grants like the token's scopes do.
+pub async fn user_as(state: &AppState, id: Uuid, actor: Actor, scopes: Option<&[String]>) -> AppResult<CurrentUser> {
+    let row: Option<(String, String)> =
+        sqlx::query_as("select email, name from users where id = $1 and is_active").bind(id).fetch_optional(&state.db).await?;
+    let (email, name) = row.ok_or(AppError::Forbidden)?;
+    let mut grants = load_grants(&state.db, id).await?;
+    if let Some(scopes) = scopes {
+        grants = crate::tokens::restrict(grants, scopes);
+    }
+    Ok(CurrentUser { id, email, name, grants, actor, token_hash: Vec::new() })
+}
+
 /// The bearer token of the request, ignoring cookies (for `/mcp`, which never accepts cookie auth).
 pub fn bearer_token(headers: &HeaderMap) -> Option<String> {
     token_from(headers).filter(|(_, source)| *source == TokenSource::Bearer).map(|(t, _)| t)

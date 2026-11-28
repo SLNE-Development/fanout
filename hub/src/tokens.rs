@@ -43,6 +43,28 @@ pub fn restrict(mut grants: Grants, scopes: &[String]) -> Grants {
     grants
 }
 
+/// What both may do – globally and per channel (an approved proposal runs with the approver's permissions narrowed
+/// to the requesting agent's, so approval never grants the agent more than it could do itself).
+pub fn intersect(a: &Grants, b: &Grants) -> Grants {
+    let global: HashSet<String> = a.global.intersection(&b.global).cloned().collect();
+    let channels: HashSet<Uuid> = a.scoped.keys().chain(b.scoped.keys()).copied().collect();
+    let scoped = channels
+        .into_iter()
+        .map(|c| {
+            let effective = |g: &Grants| -> HashSet<String> { g.on_channel(c).into_iter().collect() };
+            let both: HashSet<String> = effective(a).intersection(&effective(b)).filter(|p| !global.contains(*p)).cloned().collect();
+            (c, both)
+        })
+        .filter(|(_, perms)| !perms.is_empty())
+        .collect();
+    Grants {
+        global,
+        scoped,
+        global_admin: a.global_admin && b.global_admin,
+        scoped_admin: (a.global_admin || a.scoped_admin) && (b.global_admin || b.scoped_admin) && !(a.global_admin && b.global_admin),
+    }
+}
+
 /// Checks requested scopes: known permissions the user holds (globally or on a channel) – never more.
 pub fn validate_scopes(user: &CurrentUser, scopes: Vec<String>) -> AppResult<Vec<String>> {
     let held = user.grants.everything();
@@ -177,6 +199,21 @@ mod tests {
         assert!(g.has_on("post.create", channel));
         // Scopes never add anything the user does not have.
         assert!(!g.has_anywhere("post.publish"));
+    }
+
+    #[test]
+    fn intersect_keeps_only_common_rights() {
+        let (c1, c2) = (Uuid::new_v4(), Uuid::new_v4());
+        let approver = Grants::from_rows([("admin".to_owned(), None, None)]);
+        let agent = Grants::from_rows([
+            ("v".to_owned(), None, Some("post.view".to_owned())),
+            ("p".to_owned(), Some(c1), Some("post.publish".to_owned())),
+        ]);
+        let g = intersect(&approver, &agent);
+        assert!(g.has("post.view") && !g.has("post.publish") && !g.global_admin);
+        assert!(g.has_on("post.publish", c1) && !g.has_on("post.publish", c2));
+        let scoped_approver = Grants::from_rows([("p".to_owned(), Some(c2), Some("post.publish".to_owned()))]);
+        assert!(!intersect(&scoped_approver, &agent).has_anywhere("post.publish"));
     }
 
     #[test]

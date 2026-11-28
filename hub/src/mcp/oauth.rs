@@ -266,7 +266,12 @@ fn consent(state: &AppState, client: &Client, p: &AuthorizeParams, user: Option<
         hidden("resource", p.resource.as_deref()),
     ]
     .concat();
-    let host = url::Url::parse(&client.redirect_uri).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_else(|| client.redirect_uri.clone());
+    // https: the host name; other schemes (desktop apps, loopback) with scheme and port so nothing is hidden.
+    let host = match url::Url::parse(&client.redirect_uri) {
+        Ok(u) if u.scheme() == "https" && u.port().is_none() => u.host_str().unwrap_or_default().to_owned(),
+        Ok(u) => format!("{}://{}{}", u.scheme(), u.host_str().unwrap_or_default(), u.port().map(|p| format!(":{p}")).unwrap_or_default()),
+        Err(_) => client.redirect_uri.clone(),
+    };
     let who = match user {
         Some(u) => format!("<p class=\"meta\">Angemeldet als <strong>{}</strong> ({})</p>", esc(&u.name), esc(&u.email)),
         None => "<p class=\"meta\">Melde dich mit deinem Fanout-Konto an.</p>\
@@ -282,9 +287,10 @@ fn consent(state: &AppState, client: &Client, p: &AuthorizeParams, user: Option<
     let body = format!(
         "<h1>Zugriff erlauben?</h1>\
          <p><strong>„{client}“</strong> möchte in deinem Namen auf Fanout zugreifen – {scopes}.</p>\
+         <p class=\"host\">Weiterleitung an <strong>{host}</strong><br><span class=\"meta\">Lass nur zu, wenn du diese Adresse kennst.</span></p>\
          <p>Die Anwendung kann Posts, Kanäle, Vorlagen und Analytics lesen und Entwürfe anlegen. Freigeben, Planen, \
          Veröffentlichen und Löschen schlägt sie nur vor; das bestätigst du selbst in Fanout.</p>\
-         <p class=\"meta\">Nach der Entscheidung geht es zurück zu {host}. Den Zugriff kannst du jederzeit unter deinen Zugriffstoken widerrufen.</p>\
+         <p class=\"meta\">Den Zugriff kannst du jederzeit unter deinen Zugriffstoken widerrufen.</p>\
          {error}<form method=\"post\" action=\"/oauth2/authorize\">{fields}{who}\
          <div class=\"buttons\"><button name=\"decision\" value=\"allow\" class=\"primary\">{allow}</button>\
          <button name=\"decision\" value=\"deny\" formnovalidate>Ablehnen</button></div></form>",
@@ -390,7 +396,11 @@ async fn issue(state: &AppState, user_id: Uuid, client: (Uuid, String), scopes: 
     .bind(Utc::now() + Duration::days(REFRESH_TTL_DAYS))
     .execute(&state.db)
     .await?;
-    Ok(no_store(
+    Ok(token_response(&access, &refresh, scopes))
+}
+
+fn token_response(access: &str, refresh: &str, scopes: Option<Vec<String>>) -> Response {
+    no_store(
         Json(json!({
             "access_token": access,
             "token_type": "Bearer",
@@ -399,7 +409,7 @@ async fn issue(state: &AppState, user_id: Uuid, client: (Uuid, String), scopes: 
             "scope": scopes.map(|s| s.join(" ")).unwrap_or_else(|| "fanout".into()),
         }))
         .into_response(),
-    ))
+    )
 }
 
 pub async fn token(State(state): State<AppState>, Form(input): Form<TokenInput>) -> Response {
@@ -459,20 +469,28 @@ async fn token_inner(state: &AppState, input: TokenInput) -> Result<Response, Re
         }
         "refresh_token" => {
             let refresh = input.refresh_token.as_deref().ok_or_else(|| grant("refresh_token missing"))?;
-            // Rotation: the old pair is deleted, a new one issued.
-            let row: Option<(Uuid, Option<Vec<String>>)> = sqlx::query_as(
-                "delete from api_tokens t using users u
+            // Rotation in place: one conditional update swaps both hashes, so the old refresh token is dead at once
+            // and the token keeps its id (open proposals of the connection stay valid; revoking it voids them).
+            let access = tokens::generate("mcp");
+            let next = tokens::generate("rt");
+            let row: Option<(Option<Vec<String>>,)> = sqlx::query_as(
+                "update api_tokens t set token_hash = $3, expires_at = $4, refresh_hash = $5, refresh_expires_at = $6
+                 from users u
                  where t.refresh_hash = $1 and t.oauth_client_id = $2 and t.refresh_expires_at > now()
                    and u.id = t.user_id and u.is_active
-                 returning t.user_id, t.scopes",
+                 returning t.scopes",
             )
             .bind(sha256(refresh.as_bytes()))
             .bind(client.0)
+            .bind(sha256(access.as_bytes()))
+            .bind(Utc::now() + Duration::seconds(ACCESS_TTL_SECS))
+            .bind(sha256(next.as_bytes()))
+            .bind(Utc::now() + Duration::days(REFRESH_TTL_DAYS))
             .fetch_optional(&state.db)
             .await
             .map_err(|e| internal(e.into()))?;
-            let (user_id, scopes) = row.ok_or_else(|| grant("invalid refresh token"))?;
-            issue(state, user_id, client, scopes).await.map_err(internal)
+            let (scopes,) = row.ok_or_else(|| grant("invalid refresh token"))?;
+            Ok(token_response(&access, &next, scopes))
         }
         _ => Err(oauth_error(StatusCode::BAD_REQUEST, "unsupported_grant_type", "authorization_code or refresh_token")),
     }
@@ -505,6 +523,8 @@ fn page(status: StatusCode, title: &str, body: &str, head: Option<&str>) -> Resp
   p {{ color: #c9d1d9; }}
   .meta {{ color: #98a4b0; font-size: 13px; }}
   .error {{ color: #ff8a80; }}
+  .host {{ padding: 12px 14px; border: 1px solid #2b333c; border-radius: 8px; background: #12161b; }}
+  .host strong {{ font-size: 17px; color: #e6eaee; word-break: break-all; }}
   label {{ display: block; margin: 12px 0; font-size: 13px; color: #98a4b0; }}
   input {{ display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 10px 12px; border-radius: 8px;
            border: 1px solid #2b333c; background: #12161b; color: #e6eaee; font: inherit; }}
@@ -551,7 +571,7 @@ mod tests {
 
     #[test]
     fn pkce_matches_rfc7636_example() {
-        assert_eq!(pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wEgjXk2u1Esw"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+        assert_eq!(pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
     }
 
     #[test]

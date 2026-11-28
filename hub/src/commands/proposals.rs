@@ -11,9 +11,10 @@ use uuid::Uuid;
 
 use super::{Command, execute, find};
 use crate::audit;
-use crate::auth::CurrentUser;
+use crate::auth::{Actor, ActorKind, CurrentUser, user_as};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
+use crate::tokens;
 
 #[derive(Serialize, Deserialize, JsonSchema, sqlx::FromRow, Clone, Debug)]
 pub struct Proposal {
@@ -69,11 +70,14 @@ async fn summarize(state: &AppState, cmd: &Command, input: &Value) -> AppResult<
     Ok(text)
 }
 
+/// Stores a proposal. The caller (`commands::run`) has already checked that the agent itself may run the command
+/// on this input, so the summary only shows what the agent can see anyway.
 pub async fn create(state: &AppState, user: &CurrentUser, cmd: &Command, input: Value, reason: Option<String>) -> AppResult<Proposal> {
     let reason = reason.map(|r| clip(r.trim(), MAX_REASON)).filter(|r| !r.is_empty());
     let summary = summarize(state, cmd, &input).await?;
     let (id,): (Uuid,) = sqlx::query_as(
-        "insert into proposals (command, input, summary, reason, requested_by, token_id) values ($1, $2, $3, $4, $5, $6) returning id",
+        "insert into proposals (command, input, summary, reason, requested_by, token_id, via_token)
+         values ($1, $2, $3, $4, $5, $6, $7) returning id",
     )
     .bind(cmd.name)
     .bind(&input)
@@ -81,6 +85,7 @@ pub async fn create(state: &AppState, user: &CurrentUser, cmd: &Command, input: 
     .bind(&reason)
     .bind(user.id)
     .bind(user.actor.token_id)
+    .bind(user.actor.token_id.is_some())
     .fetch_one(&state.db)
     .await?;
     audit::record(&state.db, Some(user.id), "proposal.create", Some(summary), json!({ "proposal_id": id, "command": cmd.name })).await;
@@ -96,9 +101,16 @@ async fn load(state: &AppState, id: Uuid) -> AppResult<Proposal> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} where p.id = $1"))).bind(id).fetch_optional(&state.db).await?.ok_or(AppError::NotFound)
 }
 
-/// Own proposals are always visible; humans also see the ones whose command they could run themselves.
-fn visible(user: &CurrentUser, p: &Proposal) -> bool {
-    p.requested_by == user.id || (!user.is_agent() && find(&p.command).is_some_and(|c| c.allowed(user)))
+/// Own proposals are always visible; humans also see the ones they could approve: they may run the command on
+/// exactly this input (so the summary never shows a post they cannot see).
+async fn visible_to(state: &AppState, user: &CurrentUser, p: &Proposal) -> bool {
+    if p.requested_by == user.id || (p.decided_by == Some(user.id) && !user.is_agent()) {
+        return true;
+    }
+    match find(&p.command) {
+        Some(c) if !user.is_agent() => c.check(state, user, &p.input).await.is_ok(),
+        _ => false,
+    }
 }
 
 #[derive(Deserialize, JsonSchema, Default)]
@@ -123,13 +135,19 @@ pub async fn list_for(state: &AppState, user: &CurrentUser, q: ListQuery) -> App
     .bind(user.id)
     .fetch_all(&state.db)
     .await?;
-    Ok(rows.into_iter().filter(|p| visible(user, p)).collect())
+    let mut out = Vec::new();
+    for p in rows {
+        if visible_to(state, user, &p).await {
+            out.push(p);
+        }
+    }
+    Ok(out)
 }
 
 pub async fn get_for(state: &AppState, user: &CurrentUser, id: Uuid) -> AppResult<Proposal> {
     expire(state).await?;
     let p = load(state, id).await?;
-    if visible(user, &p) { Ok(p) } else { Err(AppError::NotFound) }
+    if visible_to(state, user, &p).await { Ok(p) } else { Err(AppError::NotFound) }
 }
 
 fn note(text: Option<String>) -> Option<String> {
@@ -148,12 +166,12 @@ pub async fn approve_for(state: &AppState, user: CurrentUser, id: Uuid, decision
     expire(state).await?;
     let mut tx = state.db.begin().await?;
     // Holding the row lock while the command runs makes a double click run it only once.
-    let row: Option<(String, Value, String, Uuid, Option<Uuid>)> =
-        sqlx::query_as("select command, input, status, requested_by, token_id from proposals where id = $1 for update")
+    let row: Option<(String, Value, String, Uuid, Option<Uuid>, bool)> =
+        sqlx::query_as("select command, input, status, requested_by, token_id, via_token from proposals where id = $1 for update")
             .bind(id)
             .fetch_optional(&mut *tx)
             .await?;
-    let (command, input, status, requested_by, token_id) = row.ok_or(AppError::NotFound)?;
+    let (command, input, status, requested_by, token_id, via_token) = row.ok_or(AppError::NotFound)?;
     let cmd = find(&command).ok_or(AppError::NotFound)?;
     if !cmd.allowed(&user) {
         return Err(AppError::Forbidden);
@@ -163,7 +181,22 @@ pub async fn approve_for(state: &AppState, user: CurrentUser, id: Uuid, decision
     }
     let decision_note = note(decision_note);
     let detail = json!({ "proposal_id": id, "command": command, "requested_by": requested_by, "token_id": token_id });
-    match execute(state, user.clone(), cmd, input).await {
+    // The approver must be allowed to do it; a missing permission leaves the proposal open for someone else.
+    cmd.check(state, &user, &input).await?;
+    let outcome = match requester_now(state, requested_by, token_id, via_token).await {
+        // The agent must still be allowed to do it itself, and the command runs only with what both may do:
+        // approval lifts the gate, never the agent's limits.
+        Ok(requester) => match cmd.check(state, &requester, &input).await {
+            Ok(()) => {
+                let mut deputy = user.clone();
+                deputy.grants = tokens::intersect(&user.grants, &requester.grants);
+                execute(state, deputy, cmd, input).await
+            }
+            Err(_) => Err(AppError::Conflict("Der Agent darf das inzwischen nicht mehr – der Vorschlag ist hinfällig".into())),
+        },
+        Err(e) => Err(e),
+    };
+    match outcome {
         Ok(result) => {
             sqlx::query(
                 "update proposals set status = 'approved', decided_by = $2, decided_at = now(), decision_note = $3, result = $4 where id = $1",
@@ -195,13 +228,36 @@ pub async fn approve_for(state: &AppState, user: CurrentUser, id: Uuid, decision
     load(state, id).await
 }
 
+/// The requesting agent as it could act right now: the user's current grants, narrowed to the token's scopes. A
+/// revoked or expired token (or a deactivated user) voids the proposal.
+async fn requester_now(state: &AppState, user_id: Uuid, token_id: Option<Uuid>, via_token: bool) -> AppResult<CurrentUser> {
+    let gone = || AppError::Conflict("Der Zugang des Agenten wurde widerrufen oder ist abgelaufen – der Vorschlag ist hinfällig".into());
+    let scopes = match (via_token, token_id) {
+        (false, _) => None,
+        (true, None) => return Err(gone()),
+        (true, Some(t)) => {
+            let row: Option<(Option<Vec<String>>,)> = sqlx::query_as(
+                "select scopes from api_tokens where id = $1 and user_id = $2
+                   and (expires_at is null or expires_at > now() or refresh_expires_at > now())",
+            )
+            .bind(t)
+            .bind(user_id)
+            .fetch_optional(&state.db)
+            .await?;
+            row.ok_or_else(gone)?.0
+        }
+    };
+    let actor = Actor { kind: ActorKind::Agent, token_id };
+    user_as(state, user_id, actor, scopes.as_deref()).await.map_err(|e| if matches!(e, AppError::Forbidden) { gone() } else { e })
+}
+
 pub async fn reject_for(state: &AppState, user: CurrentUser, id: Uuid, decision_note: Option<String>) -> AppResult<Proposal> {
     if user.is_agent() {
         return Err(AppError::Forbidden);
     }
     expire(state).await?;
     let p = load(state, id).await?;
-    if !visible(&user, &p) {
+    if !visible_to(state, &user, &p).await {
         return Err(AppError::NotFound);
     }
     let r = sqlx::query(
