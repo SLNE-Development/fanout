@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["hub", "apps/studio/src-tauri"]
+members = ["hub", "apps/studio/src-tauri", "crates/synth"]
 
 [workspace.package]
 edition = "2024"
@@ -11,4 +11,7 @@ license = "UNLICENSED"
 [profile.dev.package.argon2]
 opt-level = 3
 [profile.dev.package.blake2]
+opt-level = 3
+# The synth renders audio in tests and in the Studio's dev build; unoptimised it is ~20x slower.
+[profile.dev.package.fanout-synth]
 opt-level = 3
