@@ -21,6 +21,7 @@ pub mod render;
 
 pub use error::{MediaError, Result};
 pub use ffmpeg::{Ffmpeg, LocateOptions};
+pub use paths::SourcePolicy;
 pub use probe::{MediaInfo, probe};
 pub use process::{CancellationToken, Progress, ProgressFn, Stage};
 pub use project::Project;

@@ -523,3 +523,25 @@ async fn invalid_project_is_rejected_before_ffmpeg() {
     .await;
     assert!(matches!(res, Err(MediaError::InvalidProject(_))));
 }
+
+#[tokio::test]
+async fn restricted_policy_limits_sources_to_roots() {
+    let Some(ff) = ffmpeg().await else { return };
+    let f = fixtures(&ff).await;
+    let mut p = Project::new(640, 360, 30.0);
+    p.video.push(clip(&f.s("clip.mp4"), 0, 1000));
+
+    let elsewhere = tempfile::tempdir().unwrap();
+    let mut opts = RenderOptions::new(f.path("restricted.mp4"), Preset::Preview);
+    opts.policy = fanout_media::SourcePolicy::restricted([elsewhere.path().to_path_buf()]);
+    match fanout_media::render(&ff, &p, &opts, None, None).await {
+        Err(MediaError::InvalidProject(e)) => assert_eq!(e[0].path, "video[0].source"),
+        other => panic!("{other:?}"),
+    }
+    assert!(!f.path("restricted.mp4").exists());
+
+    opts.policy = fanout_media::SourcePolicy::restricted([f.root.clone()]);
+    fanout_media::render(&ff, &p, &opts, None, None)
+        .await
+        .unwrap();
+}

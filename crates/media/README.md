@@ -85,9 +85,31 @@ Ellis-style dynamic-programming tracker, and picks the 4/4 downbeat phase with t
   (`scale` 1..5) produces punch-ins (`easing: hold`) or smooth zooms.
 - `MediaSource` is `{kind: "path", path}` | `{kind: "asset", id}` | `{kind: "media", id}`. Only local
   paths render; call `project.resolve_sources(|s| …)` first.
-- Paths must be plain local files: URL/protocol prefixes (`http:`, `concat:`, `file:` …), a leading `-`
-  and control characters are rejected. ffmpeg is additionally run with `-protocol_whitelist file` and
-  `file:` inputs, so projects from other users or agents cannot reach other protocols.
+- Paths must be plain local files. The validator rejects URL/protocol prefixes (`http:`, `concat:`,
+  `file:` …), a leading `-`, control characters, and UNC shares or device paths (`\\server\share`,
+  `//server`, `\\?\`, `\\.\`, `\??\`). UNC and device paths are rejected because opening them on Windows
+  can leak NTLM credentials or reach other hosts. ffmpeg also runs with `-protocol_whitelist file` and
+  `file:` inputs, so projects from other users or agents cannot reach any other protocol.
+
+### Source policy: which mode to use
+
+`RenderOptions::policy` (a `fanout_media::SourcePolicy`) decides which folders a project may read from.
+`Project::check_policy(&policy)` runs the same check on its own, for example before analysing a project's
+files.
+
+| Where the project comes from | Policy |
+|---|---|
+| A local project the user opened or created in the Studio, or a CLI call by the user on their own files | `SourcePolicy::trusted()` (the default) |
+| Loaded from the Hub (`posts.project`, possibly edited by teammates), or created or changed by an agent through MCP/CLI | `SourcePolicy::restricted([user-selected media folders…, <Fanout cache dir>])` |
+
+In restricted mode every path is canonicalised, which resolves `..` and symlinks. It must be an
+existing file inside one of the roots. This covers clip, intro/outro, overlay, audio, watermark and
+font paths, plus the ASS and default-font paths in `RenderOptions`. Violations return
+`MediaError::InvalidProject` with code `unsafe_path`. The `reason` is `outside_allowed_roots` or
+`not_found`; the other reasons are `scheme`, `leading_dash`, `control_character` and
+`network_or_device`. Asset and media ids are resolved by the caller (`Project::resolve_sources`) to
+downloaded files in the Fanout cache dir, which is one of the roots. Analysis functions take plain paths,
+so check those paths with `policy.check(path)` before analysing them.
 - `project.validate() -> Result<(), Vec<ValidationError>>`; each error is `{ path: "video[2].crop[0]",
   code: "invalid_crop", …details }`. The renderer adds `outside_source` after probing.
 - `project.derive()` recomputes `duration_ms`; `timeline_ms()` gives the main timeline length.

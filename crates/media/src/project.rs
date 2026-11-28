@@ -698,6 +698,66 @@ impl Project {
         out
     }
 
+    /// Every local file path in the project with its location (`video[0].source`,
+    /// `overlays[2].text.font_file`, …). Asset/media ids are not included.
+    pub fn local_paths(&self) -> Vec<(String, &str)> {
+        let mut sources: Vec<(String, &MediaSource)> = Vec::new();
+        for (i, c) in self.video.iter().enumerate() {
+            sources.push((format!("video[{i}].source"), &c.source));
+        }
+        for (name, r) in [("intro", &self.intro), ("outro", &self.outro)] {
+            if let Some(r) = r {
+                sources.push((format!("{name}.source"), &r.source));
+            }
+        }
+        for (i, o) in self.overlays.iter().enumerate() {
+            if let Some(s) = &o.source {
+                sources.push((format!("overlays[{i}].source"), s));
+            }
+        }
+        for (i, a) in self.audio.iter().enumerate() {
+            sources.push((format!("audio[{i}].source"), &a.source));
+        }
+        if let Some(w) = &self.watermark {
+            sources.push(("watermark.source".into(), &w.source));
+        }
+        let mut out: Vec<(String, &str)> = sources
+            .into_iter()
+            .filter_map(|(at, s)| s.local_path().map(|p| (at, p)))
+            .collect();
+        for (i, o) in self.overlays.iter().enumerate() {
+            if let Some(font) = o.text.as_ref().and_then(|t| t.font_file.as_deref()) {
+                out.push((format!("overlays[{i}].text.font_file"), font));
+            }
+        }
+        out
+    }
+
+    /// Checks every local path against a [`SourcePolicy`](crate::paths::SourcePolicy). In
+    /// restricted mode this touches the file system (canonicalisation).
+    pub fn check_policy(
+        &self,
+        policy: &crate::paths::SourcePolicy,
+    ) -> Result<(), Vec<ValidationError>> {
+        let errors: Vec<ValidationError> = self
+            .local_paths()
+            .into_iter()
+            .filter_map(|(at, p)| {
+                policy.check(p).err().map(|problem| ValidationError {
+                    path: at,
+                    kind: ValidationErrorKind::UnsafePath {
+                        reason: problem.code().to_string(),
+                    },
+                })
+            })
+            .collect();
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+
     /// Checks structural validity. Does not touch the file system.
     pub fn validate(&self) -> Result<(), Vec<ValidationError>> {
         use ValidationErrorKind as K;
@@ -974,13 +1034,7 @@ fn validate_local_path(e: &mut Errors, path: &str, value: &str) {
         Err(problem) => e.push(
             path,
             ValidationErrorKind::UnsafePath {
-                reason: match problem {
-                    PathProblem::LeadingDash => "leading_dash",
-                    PathProblem::Scheme => "scheme",
-                    PathProblem::ControlCharacter => "control_character",
-                    PathProblem::Empty => "empty",
-                }
-                .to_string(),
+                reason: problem.code().to_string(),
             },
         ),
     }
@@ -1350,6 +1404,82 @@ mod tests {
             "{got:?}"
         );
         p.derive();
+    }
+
+    #[test]
+    fn policy_covers_every_path() {
+        use crate::paths::SourcePolicy;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("media");
+        std::fs::create_dir_all(&root).unwrap();
+        let inside = root.join("a.mp4");
+        std::fs::write(&inside, b"x").unwrap();
+        let outside = dir.path().join("secret.mp4");
+        std::fs::write(&outside, b"x").unwrap();
+        let (inside, outside) = (
+            inside.to_string_lossy().into_owned(),
+            outside.to_string_lossy().into_owned(),
+        );
+
+        let mut p = Project::new(1080, 1920, 30.0);
+        p.video.push(clip(&inside, 0, 1000));
+        p.video.push(Clip {
+            source: MediaSource::Media { id: "m1".into() },
+            ..clip("x", 0, 1000)
+        });
+        p.intro = Some(ClipRef {
+            source: MediaSource::path(&outside),
+            in_ms: 0,
+            out_ms: None,
+        });
+        p.audio.push(track(&outside, 0, 0));
+        p.overlays.push(overlay(
+            OverlayKind::Text,
+            None,
+            Some(text(Some(&outside))),
+            0,
+        ));
+        p.overlays
+            .push(overlay(OverlayKind::Broll, Some(&inside), None, 0));
+        p.watermark = Some(Watermark {
+            source: MediaSource::path(r"\\attacker\share\logo.png"),
+            position: Corner::TopLeft,
+            opacity: 1.0,
+            size: 0.1,
+            margin: 0.0,
+        });
+        let listed: Vec<String> = p.local_paths().into_iter().map(|(at, _)| at).collect();
+        assert_eq!(
+            listed,
+            [
+                "video[0].source",
+                "intro.source",
+                "overlays[1].source",
+                "audio[0].source",
+                "watermark.source",
+                "overlays[0].text.font_file",
+            ]
+        );
+
+        assert!(p.check_policy(&SourcePolicy::trusted()).is_err()); // UNC watermark
+        p.watermark = None;
+        assert!(p.check_policy(&SourcePolicy::trusted()).is_ok());
+        let errs = p
+            .check_policy(&SourcePolicy::restricted([root.clone()]))
+            .unwrap_err();
+        let at: Vec<&str> = errs.iter().map(|e| e.path.as_str()).collect();
+        assert_eq!(
+            at,
+            [
+                "intro.source",
+                "audio[0].source",
+                "overlays[0].text.font_file"
+            ]
+        );
+        assert!(errs.iter().all(|e| e.kind
+            == ValidationErrorKind::UnsafePath {
+                reason: "outside_allowed_roots".into()
+            }));
     }
 
     #[test]

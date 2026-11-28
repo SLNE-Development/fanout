@@ -15,9 +15,10 @@ use crate::analysis::Loudness;
 use crate::analysis::filters::parse_loudnorm_json;
 use crate::error::{MediaError, Result};
 use crate::ffmpeg::Ffmpeg;
+pub use crate::paths::SourcePolicy;
 use crate::probe::probe;
 use crate::process::{self, CancellationToken, Progress, ProgressFn, Stage, emit};
-use crate::project::{MediaSource, Project};
+use crate::project::{MediaSource, Project, ValidationError, ValidationErrorKind};
 
 #[derive(Debug, Clone)]
 pub struct RenderOptions {
@@ -30,6 +31,9 @@ pub struct RenderOptions {
     pub default_font: Option<PathBuf>,
     /// Directory for temporary files (filter script, text files). Default: a fresh temp dir.
     pub work_dir: Option<PathBuf>,
+    /// Which paths the project may reference. Default: trusted (local project opened by the user).
+    /// Use [`SourcePolicy::restricted`] for projects from the Hub or an agent.
+    pub policy: SourcePolicy,
 }
 
 impl RenderOptions {
@@ -40,6 +44,7 @@ impl RenderOptions {
             subtitles_ass: None,
             default_font: None,
             work_dir: None,
+            policy: SourcePolicy::trusted(),
         }
     }
 }
@@ -165,22 +170,24 @@ pub async fn render(
     cancel: Option<&CancellationToken>,
 ) -> Result<RenderReport> {
     project.validate().map_err(MediaError::InvalidProject)?;
+    let mut path_errors = project.check_policy(&opts.policy).err().unwrap_or_default();
     for (field, p) in [
         ("subtitles_ass", opts.subtitles_ass.as_ref()),
         ("default_font", opts.default_font.as_ref()),
     ] {
         if let Some(p) = p
-            && crate::paths::check_local_path(&p.to_string_lossy()).is_err()
+            && let Err(problem) = opts.policy.check(&p.to_string_lossy())
         {
-            return Err(MediaError::InvalidProject(vec![
-                crate::project::ValidationError {
-                    path: field.to_string(),
-                    kind: crate::project::ValidationErrorKind::UnsafePath {
-                        reason: "not_a_local_file".into(),
-                    },
+            path_errors.push(ValidationError {
+                path: field.to_string(),
+                kind: ValidationErrorKind::UnsafePath {
+                    reason: problem.code().to_string(),
                 },
-            ]));
+            });
         }
+    }
+    if !path_errors.is_empty() {
+        return Err(MediaError::InvalidProject(path_errors));
     }
     let facts = collect_facts(ff, project, cancel).await?;
     let settings = opts.preset.settings(&project.canvas);
