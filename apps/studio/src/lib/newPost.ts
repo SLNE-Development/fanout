@@ -1,10 +1,10 @@
 import { open } from '@tauri-apps/plugin-dialog';
 import { useCallback } from 'react';
-import { VIDEO_EXTENSIONS } from './constants';
-import { hub, type Media } from './hub';
+import { VIDEO_EXTENSIONS, VIDEO_FORMATS_LABEL } from './constants';
+import { errorMessage, hub, type Media } from './hub';
 import { baseName, captureFrames, fileExt, localSrc, probeVideo, putThumb, rememberLocalMedia, thumbKey } from './media';
 import { invalidatePosts } from './query';
-import { useRouter } from './router';
+import { sameRoute, useRouter, type Route } from './router';
 import { useToast } from './toast';
 import { useUploads } from './uploads';
 
@@ -20,7 +20,7 @@ export async function pickVideo(): Promise<string | null> {
 export function useMediaUpload() {
   const uploads = useUploads();
   return useCallback(
-    async (path: string, note?: string): Promise<Media> => {
+    async (path: string, options: { note?: string; id?: string } = {}): Promise<Media> => {
       let meta: Awaited<ReturnType<typeof probeVideo>> = null;
       let src: string | null = null;
       try {
@@ -35,7 +35,7 @@ export function useMediaUpload() {
         query.width = String(meta.width);
         query.height = String(meta.height);
       }
-      const media = await uploads.start<Media>({ kind: 'media', path, query, note });
+      const media = await uploads.start<Media>({ kind: 'media', path, query, note: options.note, id: options.id });
       rememberLocalMedia(media.id, path);
       if (src) {
         void captureFrames(src, [0], 240).then(([frame]) => frame && putThumb(thumbKey(media.id, 0), frame));
@@ -46,31 +46,64 @@ export function useMediaUpload() {
   );
 }
 
-/** "Neuer Post": pick (or take a dropped) video → upload → create a draft → open the composer. */
+const isCanceled = (err: unknown) => err instanceof Error && 'code' in err && (err as { code: string }).code === 'canceled';
+
+/**
+ * "Neuer Post": pick (or take a dropped) video → upload → create a draft. The composer opens only if the user
+ * is still on the screen where they started; otherwise a toast and the upload list offer to open it. If the
+ * draft cannot be created after the upload, the upload list offers to try again with the uploaded media.
+ */
 export function useNewPost() {
   const upload = useMediaUpload();
-  const { navigate } = useRouter();
+  const uploads = useUploads();
+  const { navigate, current } = useRouter();
   const { toast, fail } = useToast();
+
+  const createDraft = useCallback(
+    async (uploadId: string, media: Media, title: string, origin: Route) => {
+      uploads.setFollowUp(uploadId, { state: 'pending', text: 'Entwurf wird angelegt…' });
+      try {
+        const post = await hub.createPost({ title, description: '', media_id: media.id, targets: [] });
+        invalidatePosts();
+        const openPost = () => void navigate({ name: 'composer', postId: post.id });
+        uploads.setFollowUp(uploadId, { state: 'done', text: 'Entwurf angelegt', action: { label: 'Öffnen', run: openPost } });
+        if (sameRoute(current(), origin)) {
+          await navigate({ name: 'composer', postId: post.id });
+        } else {
+          // The user moved on while the upload ran – do not pull them away; the upload list has "Öffnen".
+          toast({ tone: 'success', title: 'Entwurf angelegt', description: `„${post.title}“ – öffnen über die Upload-Liste in der Bibliothek.` });
+        }
+      } catch (err) {
+        uploads.setFollowUp(uploadId, {
+          state: 'error',
+          text: `Entwurf nicht angelegt: ${errorMessage(err)}`,
+          action: { label: 'Erneut versuchen', run: () => void createDraft(uploadId, media, title, current()) },
+        });
+        fail('Entwurf konnte nicht angelegt werden', err);
+      }
+    },
+    [uploads, navigate, current, toast, fail],
+  );
 
   return useCallback(
     async (droppedPath?: string) => {
+      const origin = current();
       const path = droppedPath ?? (await pickVideo());
       if (!path) return;
       if (!VIDEO_EXTENSIONS.includes(fileExt(path))) {
-        toast({ tone: 'error', title: 'Kein unterstütztes Video', description: 'Erlaubt sind MP4, MOV, M4V und WebM.' });
+        toast({ tone: 'error', title: 'Kein unterstütztes Video', description: `Erlaubt sind ${VIDEO_FORMATS_LABEL}.` });
         return;
       }
+      const uploadId = crypto.randomUUID();
+      let media: Media;
       try {
-        const media = await upload(path, 'Entwurf wird danach angelegt');
-        const post = await hub.createPost({ title: baseName(path), description: '', media_id: media.id, targets: [] });
-        invalidatePosts();
-        toast({ tone: 'success', title: 'Entwurf angelegt', description: post.title });
-        await navigate({ name: 'composer', postId: post.id });
+        media = await upload(path, { id: uploadId, note: 'Danach wird ein Entwurf angelegt' });
       } catch (err) {
-        if (err instanceof Error && 'code' in err && (err as { code: string }).code === 'canceled') return;
-        fail('Neuer Post fehlgeschlagen', err);
+        if (!isCanceled(err)) fail('Upload fehlgeschlagen', err);
+        return;
       }
+      await createDraft(uploadId, media, baseName(path), origin);
     },
-    [upload, navigate, toast, fail],
+    [upload, createDraft, current, toast, fail],
   );
 }

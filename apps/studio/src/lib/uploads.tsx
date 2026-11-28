@@ -5,6 +5,16 @@ import { fileName } from './media';
 
 export type UploadStatus = 'queued' | 'uploading' | 'done' | 'error' | 'canceled';
 
+/**
+ * What happened after the bytes arrived (e.g. "Entwurf angelegt", or a failed draft with a retry). Without it
+ * a finished upload just shows its size.
+ */
+export type UploadFollowUp = {
+  state: 'pending' | 'done' | 'error';
+  text: string;
+  action?: { label: string; run: () => void };
+};
+
 export type UploadItem = {
   id: string;
   kind: UploadKind;
@@ -12,6 +22,7 @@ export type UploadItem = {
   name: string;
   /** Free text shown under the progress bar ("Entwurf wird angelegt", "Ordner: Musik"). */
   note?: string;
+  followUp?: UploadFollowUp;
   total: number;
   sent: number;
   status: UploadStatus;
@@ -20,13 +31,22 @@ export type UploadItem = {
   finishedAt?: number;
 };
 
-type StartOptions = { kind: UploadKind; path: string; query: Record<string, string>; note?: string };
+type StartOptions = {
+  kind: UploadKind;
+  path: string;
+  query: Record<string, string>;
+  note?: string;
+  /** Own id for the queue entry, so the caller can attach a follow-up later. */
+  id?: string;
+};
 
 type UploadsApi = {
   items: UploadItem[];
   /** Uploads a file and resolves with the Hub's JSON response (Media or Asset). */
   start: <T>(options: StartOptions) => Promise<T>;
   cancel: (id: string) => void;
+  /** Sets or clears the follow-up of a queue entry. */
+  setFollowUp: (id: string, followUp: UploadFollowUp | undefined) => void;
   clearFinished: () => void;
 };
 
@@ -69,8 +89,7 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const start = useCallback(
-    async <T,>({ kind, path, query, note }: StartOptions): Promise<T> => {
-      const id = crypto.randomUUID();
+    async <T,>({ kind, path, query, note, id = crypto.randomUUID() }: StartOptions): Promise<T> => {
       const total = await files.size(path).catch(() => 0);
       setItems((list) => [{ id, kind, path, name: query.filename || fileName(path), note, total, sent: 0, status: 'queued' as const }, ...list].slice(0, 50));
       await acquire();
@@ -103,9 +122,15 @@ export function UploadsProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const clearFinished = useCallback(() => setItems((list) => list.filter((i) => i.status === 'queued' || i.status === 'uploading')), []);
+  const setFollowUp = useCallback((id: string, followUp: UploadFollowUp | undefined) => patch(id, { followUp }), [patch]);
 
-  const api = useMemo(() => ({ items, start, cancel, clearFinished }), [items, start, cancel, clearFinished]);
+  // Entries whose follow-up is still running or offers a retry stay; everything else finished is removed.
+  const clearFinished = useCallback(
+    () => setItems((list) => list.filter((i) => i.status === 'queued' || i.status === 'uploading' || i.followUp?.state === 'pending' || i.followUp?.state === 'error')),
+    [],
+  );
+
+  const api = useMemo(() => ({ items, start, cancel, setFollowUp, clearFinished }), [items, start, cancel, setFollowUp, clearFinished]);
   return <UploadsContext.Provider value={api}>{children}</UploadsContext.Provider>;
 }
 

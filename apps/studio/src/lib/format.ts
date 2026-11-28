@@ -105,22 +105,38 @@ export function sameDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
-/** Relative day label: "heute 18:00", "morgen 09:00", "Mo 12:00" (this week), else "Fr 04.12. 17:30". */
-export function formatWhen(value: string | Date | null | undefined, now = new Date()): string {
+/** Relative day: "heute", "morgen", "gestern", "Mo" (within the next days), "Fr 04.12." (this year), else "04.12.2027". */
+export function formatDay(value: string | Date | null | undefined, now = new Date()): string {
   if (!value) return '–';
   const d = new Date(value);
-  const time = timeFmt.format(d);
-  if (sameDay(d, now)) return `heute ${time}`;
+  if (sameDay(d, now)) return 'heute';
   const tomorrow = new Date(now);
   tomorrow.setDate(now.getDate() + 1);
-  if (sameDay(d, tomorrow)) return `morgen ${time}`;
+  if (sameDay(d, tomorrow)) return 'morgen';
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-  if (sameDay(d, yesterday)) return `gestern ${time}`;
+  if (sameDay(d, yesterday)) return 'gestern';
   const diffDays = (d.getTime() - now.getTime()) / 86_400_000;
-  if (diffDays > 0 && diffDays < 6) return `${weekdayShort(d)} ${time}`;
-  if (d.getFullYear() === now.getFullYear()) return `${weekdayShort(d)} ${formatShortDate(d)} ${time}`;
-  return formatDateTime(d);
+  if (diffDays > 0 && diffDays < 6) return weekdayShort(d);
+  if (d.getFullYear() === now.getFullYear()) return `${weekdayShort(d)} ${formatShortDate(d)}`;
+  return formatDate(d);
+}
+
+/** Relative day plus time: "heute 18:00", "morgen 09:00", "Mo 12:00", "Fr 04.12. 17:30", "04.12.2027 17:30". */
+export function formatWhen(value: string | Date | null | undefined, now = new Date()): string {
+  if (!value) return '–';
+  return `${formatDay(value, now)} ${timeFmt.format(new Date(value))}`;
+}
+
+/** "1 Kanal" / "3 Kanäle". */
+export function plural(n: number, one: string, many: string): string {
+  return `${formatInt(n)} ${n === 1 ? one : many}`;
+}
+
+/** "MP4, MOV oder WebM" from a list of extensions. */
+export function formatList(items: string[], last = 'oder'): string {
+  if (items.length <= 1) return items.join('');
+  return `${items.slice(0, -1).join(', ')} ${last} ${items[items.length - 1]}`;
 }
 
 /** "vor 5 Min.", "vor 3 Std.", "vor 2 Tagen" – used for sync times. */
@@ -174,10 +190,15 @@ export function timeZoneName(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
-/** Deterministic dark tint for placeholders, derived from an id. */
-export function tintFor(id: string): string {
-  const tints = ['#24331f', '#352625', '#232c36', '#2e2536', '#36301f', '#1f3134', '#2a2d24', '#2f2a20'];
+const TINT_TOKENS = ['--accent', '--yt', '--tt', '--ig', '--success', '--warning', '--muted', '--danger'];
+
+/**
+ * Deterministic placeholder tint derived from an id: a theme colour mixed into the sunken surface, so it
+ * works in light and dark mode. `base` picks the surface to mix into (e.g. `black` for the phone preview).
+ */
+export function tintFor(id: string, base = 'var(--surface-sunken)'): string {
   let hash = 0;
   for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) | 0;
-  return tints[Math.abs(hash) % tints.length] ?? '#24331f';
+  const token = TINT_TOKENS[Math.abs(hash) % TINT_TOKENS.length] ?? '--accent';
+  return `color-mix(in srgb, var(${token}) 16%, ${base})`;
 }

@@ -1,7 +1,7 @@
 import { Button } from '@fanout/ui/components/button';
 import { Progress } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
-import { CircleAlert, CircleCheck, Film, X } from 'lucide-react';
+import { CircleAlert, CircleCheck, Film, LoaderCircle, X } from 'lucide-react';
 import { formatBytes } from '../lib/format';
 import { uploadSpeed, useUploads, type UploadItem } from '../lib/uploads';
 
@@ -22,6 +22,7 @@ function statusText(item: UploadItem): string {
 
 function detail(item: UploadItem): string | null {
   if (item.status === 'error') return item.error ?? null;
+  if (item.followUp) return item.followUp.text;
   if (item.status !== 'uploading') return item.note ?? null;
   const speed = uploadSpeed(item);
   const parts = [formatBytes(item.total)];
@@ -43,6 +44,7 @@ export function UploadList({ kinds }: { kinds?: UploadItem['kind'][] }) {
   if (list.length === 0) {
     return <p className="px-3.5 py-6 text-center text-xs text-muted">Keine Uploads in dieser Sitzung. Ziehe ein Video ins Fenster oder nutze „Neuer Post“.</p>;
   }
+  const failed = (item: UploadItem) => item.status === 'error' || item.followUp?.state === 'error';
 
   return (
     <div className="flex flex-col">
@@ -50,10 +52,12 @@ export function UploadList({ kinds }: { kinds?: UploadItem['kind'][] }) {
         {list.map((item) => (
           <li key={item.id} className="flex flex-col gap-1.5 border-b border-line px-3.5 py-3">
             <div className="flex min-w-0 items-center gap-2 text-xs">
-              {item.status === 'done' ? (
-                <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-success" />
-              ) : item.status === 'error' ? (
+              {failed(item) ? (
                 <CircleAlert aria-hidden="true" className="size-4 shrink-0 text-danger" />
+              ) : item.followUp?.state === 'pending' ? (
+                <LoaderCircle aria-hidden="true" className="size-4 shrink-0 animate-spin text-muted" />
+              ) : item.status === 'done' ? (
+                <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-success" />
               ) : (
                 <Film aria-hidden="true" className="size-4 shrink-0 text-muted" />
               )}
@@ -70,7 +74,16 @@ export function UploadList({ kinds }: { kinds?: UploadItem['kind'][] }) {
             {(item.status === 'uploading' || item.status === 'queued') && (
               <Progress value={item.total ? (item.sent / item.total) * 100 : 0} label={`Upload ${item.name}`} />
             )}
-            {detail(item) && <span className={cn('text-[11px] text-muted', item.status === 'error' && 'text-danger')}>{detail(item)}</span>}
+            {(detail(item) || item.followUp?.action) && (
+              <div className="flex min-w-0 items-center gap-2">
+                <span className={cn('min-w-0 flex-1 text-[11px] text-muted', failed(item) && 'text-danger', item.followUp?.state === 'done' && 'text-success')}>{detail(item)}</span>
+                {item.followUp?.action && (
+                  <Button size="sm" variant={item.followUp.state === 'error' ? 'default' : 'link'} className="shrink-0" onClick={item.followUp.action.run}>
+                    {item.followUp.action.label}
+                  </Button>
+                )}
+              </div>
+            )}
           </li>
         ))}
       </ul>

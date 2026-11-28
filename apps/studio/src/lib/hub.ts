@@ -365,7 +365,8 @@ export const hub = {
     request<AnalyticsOverview>('GET', withQuery('/api/analytics/overview', query)),
   postAnalytics: (id: string) => request<PostAnalytics>('GET', `/api/analytics/posts/${id}`),
   postYouTubeAnalytics: (id: string) => request<YouTubeAnalytics>('GET', `/api/analytics/posts/${id}/youtube`),
-  analyticsExportPath: (from: string, to: string) => withQuery('/api/analytics/export', { from, to }),
+  /** CSV export; `channelIds` limits it to those channels (like the overview filter). */
+  analyticsExportPath: (from: string, to: string, channelIds?: string[]) => withQuery('/api/analytics/export', { from, to, channel_id: channelIds }),
 };
 
 export function errorMessage(err: unknown): string {
