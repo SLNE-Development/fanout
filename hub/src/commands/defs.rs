@@ -93,6 +93,27 @@ struct TargetIn {
     scheduled_at: Option<DateTime<Utc>>,
 }
 
+#[derive(Deserialize, Serialize, JsonSchema, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+enum PostKind {
+    /// Ein Video (media_id).
+    Video,
+    /// Bilder und/oder Videos in Reihenfolge (media_items): Instagram-Bild/-Karussell, TikTok-Foto-Post.
+    Gallery,
+    /// YouTube-Community-Post (Text, Bilder oder Umfrage) – wird zur geplanten Zeit als Aufgabe von Hand gepostet.
+    YoutubeCommunity,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct MediaItemIn {
+    /// Bild oder Video aus einem Upload über POST /api/media.
+    media_id: Uuid,
+    /// Alternativtext (Instagram-Bilder, höchstens 1.000 Zeichen).
+    #[serde(default)]
+    alt_text: String,
+}
+
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct PostCreateInput {
@@ -103,6 +124,12 @@ struct PostCreateInput {
     description: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     campaign: Option<String>,
+    /// Art des Posts (Standard video).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<PostKind>,
+    /// Einträge einer Galerie bzw. Bilder eines Community-Posts, in Reihenfolge (höchstens 35).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    media_items: Option<Vec<MediaItemIn>>,
     /// Video (Media-ID aus einem Upload über POST /api/media).
     #[serde(skip_serializing_if = "Option::is_none")]
     media_id: Option<Uuid>,
@@ -130,6 +157,11 @@ struct PostUpdateInput {
     /// null entfernt die Kampagne.
     #[serde(default, deserialize_with = "double_option", skip_serializing_if = "Option::is_none")]
     campaign: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<PostKind>,
+    /// Ersetzt alle Galerie-Einträge.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    media_items: Option<Vec<MediaItemIn>>,
     /// null entfernt das Video.
     #[serde(default, deserialize_with = "double_option", skip_serializing_if = "Option::is_none")]
     media_id: Option<Option<Uuid>>,

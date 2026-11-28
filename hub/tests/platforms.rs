@@ -24,6 +24,7 @@ const ADMIN_EMAIL: &str = "admin@fanout.test";
 const ADMIN_PASSWORD: &str = "admin-passwort-123";
 
 async fn setup(pool: PgPool, server: &MockServer) -> (Router, AppState, String) {
+    let _ = tracing_subscriber::fmt().with_env_filter("fanout_hub=error").try_init();
     let mut cfg = Config::for_tests(String::new());
     cfg.bootstrap_admin = Some((ADMIN_EMAIL.into(), ADMIN_PASSWORD.into()));
     cfg.endpoints = Endpoints::mock(&server.uri());
@@ -891,4 +892,55 @@ async fn quota_budgets_hold_across_runs_edits_and_manual_syncs(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(queued, 2);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn platform_commands_and_the_agent_gate(pool: PgPool) {
+    let server = MockServer::start().await;
+    let (app, state, admin) = setup(pool, &server).await;
+    let (ig, _) = insert_channel(&state, "instagram", &["instagram_manage_comments"]).await;
+    sqlx::query("insert into comments (channel_id, remote_id, remote_media_id, published_at, text) values ($1, 'c1', 'm1', now(), 'Hallo')")
+        .bind(ig)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    let img = upload(&app, &admin, "a.jpg", "image/jpeg", jpeg(1080, 1080)).await;
+
+    let (_, catalog) = call(&app, Method::GET, "/api/commands", Some(&admin), None).await;
+    let entry = |name: &str| catalog.as_array().unwrap().iter().find(|c| c["name"] == name).cloned().unwrap_or(Value::Null);
+    assert_eq!(entry("comment.reply")["approval"], "always");
+    assert_eq!(entry("comment.mark_done")["approval"], "never");
+    assert_eq!(entry("abtest.create")["risk"], "publish");
+    assert!(entry("post.create")["input_schema"]["properties"]["media_items"].is_object());
+    for n in ["comment.list", "idea.create", "trend.list", "manual_task.done", "analytics.retention", "analytics.best_times", "series.list", "post_comment.create"] {
+        assert!(entry(n).is_object(), "missing {n}");
+    }
+
+    // A gallery post through the registry.
+    let (status, r) = call(
+        &app,
+        Method::POST,
+        "/api/commands/post.create",
+        Some(&admin),
+        Some(json!({ "input": { "title": "Karussell", "kind": "gallery", "media_items": [{ "media_id": img["id"] }],
+                                "targets": [{ "channel_id": ig, "options": { "media_type": "FEED" } }] } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["result"]["kind"], "gallery");
+
+    // An agent may read the inbox, but a public reply becomes a proposal.
+    let (status, t) = call(&app, Method::POST, "/api/me/tokens", Some(&admin), Some(json!({ "name": "Claude", "kind": "agent" }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{t}");
+    let agent = t["token"].as_str().unwrap();
+    let (status, list) = call(&app, Method::POST, "/api/commands/comment.list", Some(agent), Some(json!({ "input": {} }))).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let id = list["result"][0]["id"].as_str().unwrap();
+    let (status, r) = call(&app, Method::POST, "/api/commands/comment.reply", Some(agent), Some(json!({ "input": { "id": id, "text": "Danke!" }, "reason": "Test" }))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{r}");
+    assert_eq!(r["status"], "proposed");
+    assert!(server.received_requests().await.unwrap().is_empty(), "nothing was sent to Instagram");
+    let (status, r) = call(&app, Method::POST, "/api/commands/comment.mark_done", Some(agent), Some(json!({ "input": { "id": id } }))).await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert!(r["result"]["done_at"].is_string());
 }

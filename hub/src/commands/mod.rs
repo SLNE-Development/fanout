@@ -6,6 +6,7 @@
 //! an already approved or scheduled post – directly: those become a proposal a human approves (`proposals.rs`).
 
 mod defs;
+mod extra;
 pub mod proposals;
 
 use std::future::Future;
@@ -271,7 +272,11 @@ impl Command {
     }
 }
 
-static REGISTRY: LazyLock<Vec<Command>> = LazyLock::new(defs::all);
+static REGISTRY: LazyLock<Vec<Command>> = LazyLock::new(|| {
+    let mut all = defs::all();
+    all.extend(extra::all());
+    all
+});
 
 pub fn all() -> &'static [Command] {
     &REGISTRY

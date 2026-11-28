@@ -735,7 +735,16 @@ Catalog (risk in brackets; `*` = needs approval for agents):
 | Channels | `channel.list` (read) |
 | Media & assets | `media.get`, `media.upload_info`, `asset.list`, `asset.folders` (read) · `asset.update` (write) · `asset.delete`* (destructive) |
 | Templates | `template.list` (read) · `template.create`, `template.update` (write) · `template.delete`* (destructive) |
-| Analytics | `analytics.summary`, `analytics.post`, `analytics.channel` (read) |
+| Analytics | `analytics.summary`, `analytics.post`, `analytics.channel`, `analytics.retention`, `analytics.compare`, `analytics.best_times`, `analytics.next_slot`, `analytics.hashtags` (read) |
+| Comment inbox | `comment.list` (read) · `comment.mark_done`, `comment.set_sentiment` (write) · `comment.reply`*, `comment.hide`* (publish – visible on the platform) |
+| Ideas & trends | `idea.list`, `trend.list`, `trend.watchlists` (read) · `idea.create`, `idea.update`, `trend.watchlist_create` (write) · `idea.delete`* (destructive) |
+| A/B tests | `abtest.list`, `abtest.get` (read) · `abtest.create`*, `abtest.cancel`* (publish – changes the live video) |
+| Manual tasks | `manual_task.list` (read) · `manual_task.done` (write) |
+| Series & calendar | `series.list`, `series.get`, `series.slots`, `calendar.events` (read) · `calendar.event_create` (write) |
+| Post feedback | `post_comment.list` (read) · `post_comment.create`, `post_comment.resolve` (write) |
+
+`post.create` / `post.update` also take `kind` (`video` \| `gallery` \| `youtube_community`) and `media_items`
+(`{ media_id, alt_text? }[]`).
 | System | `system.status` (read, `admin.access` + `audit.view`) |
 | Proposals | `proposal.list`, `proposal.get` (read; agents only see their own) · `proposal.approve`, `proposal.reject` (human only) |
 
