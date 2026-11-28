@@ -1,3 +1,4 @@
+import { formatBytes } from '@fanout/ui/format';
 import { Spinner } from '@fanout/ui/components/state';
 import { Button } from '@fanout/ui/components/button';
 import { Card, CardBody, CardHeader } from '@fanout/ui/components/card';
@@ -9,7 +10,7 @@ import { Film, ImagePlus, Play, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { FieldHead } from '../../components/ui';
 import { COVER_EXTENSIONS, COVER_MAX_BYTES, VIDEO_FORMATS_LABEL } from '../../lib/constants';
-import { aspectLabel, formatBytes, formatDuration, formatTimecode } from '../../lib/format';
+import { aspectLabel, formatDuration, formatTimecode } from '../../lib/format';
 import { errorMessage, files, hub, type Cover, type Media } from '../../lib/hub';
 import { cachedBlobUrl, captureFrames, fileName, localSrc, mediaPlaybackSrc, probeImage, putThumb, thumbKey } from '../../lib/media';
 import { pickVideo, useMediaUpload } from '../../lib/newPost';

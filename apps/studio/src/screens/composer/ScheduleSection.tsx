@@ -1,3 +1,4 @@
+import { formatDateTime, formatTime } from '@fanout/ui/format';
 import { Badge } from '@fanout/ui/components/badge';
 import { Button } from '@fanout/ui/components/button';
 import { Card, CardBody, CardHeader } from '@fanout/ui/components/card';
@@ -12,7 +13,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import { ChannelLabel, FieldHead, PlatformLabel } from '../../components/ui';
 import { useConfirm } from '@fanout/ui/components/confirm';
 import { TARGET_STATUS, YOUTUBE_PRIVACY } from '../../lib/constants';
-import { formatDateTime, formatTime, formatWhen, fromLocalInputs, timeZoneName, toLocalInputs, toRfc3339 } from '../../lib/format';
+import { formatWhen, fromLocalInputs, timeZoneName, toLocalInputs, toRfc3339 } from '../../lib/format';
 import { hub, type Me, type Post, type Target, type YouTubeOptions, type YouTubePrivacy } from '../../lib/hub';
 import { canOnChannel } from '../../lib/permissions';
 import { invalidatePosts, keys, queryClient } from '../../lib/query';

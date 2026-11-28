@@ -1,3 +1,4 @@
+import { plural } from '@fanout/ui/format';
 import { Notice } from '@fanout/ui/components/notice';
 import { ErrorState, LoadingState, Spinner } from '@fanout/ui/components/state';
 import { Button } from '@fanout/ui/components/button';
@@ -14,7 +15,7 @@ import { PostThumb } from '../../components/PostThumb';
 import { Main } from '../../components/Shell';
 import { ChannelLabel, PlatformIcon, StatusBadge } from '../../components/ui';
 import { useConfirm } from '@fanout/ui/components/confirm';
-import { aspectLabel, formatDuration, formatWhen, plural } from '../../lib/format';
+import { aspectLabel, formatDuration, formatWhen } from '../../lib/format';
 import { hub, type Channel, type Post, type TikTokCreatorInfo } from '../../lib/hub';
 import { canAnywhere, canEditPost, canOnAll } from '../../lib/permissions';
 import { effectiveTime, isActive, isEditableStatus } from '../../lib/posts';

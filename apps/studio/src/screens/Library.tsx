@@ -1,3 +1,4 @@
+import { formatAbsolute, formatTime } from '@fanout/ui/format';
 import { ToggleChip } from '@fanout/ui/components/chip';
 import { ErrorState, LoadingState } from '@fanout/ui/components/state';
 import { Badge } from '@fanout/ui/components/badge';
@@ -15,7 +16,7 @@ import { UploadList } from '../components/UploadList';
 import { ChannelLabel, NavRow, PanelHeader, PlatformIcon, Refreshing, SearchField, StatusBadge } from '../components/ui';
 import { POST_STATUS, TARGET_STATUS, VIDEO_EXTENSIONS, VIDEO_FORMATS_LABEL } from '../lib/constants';
 import { useFileDrop } from '../lib/fileDrop';
-import { formatDay, formatTime, formatWhen } from '../lib/format';
+import { formatWhen, relativeDay } from '../lib/format';
 import { hub, PLATFORMS, type Channel, type Post, type PostStatus } from '../lib/hub';
 import { fileExt } from '../lib/media';
 import { useNewPost } from '../lib/newPost';
@@ -255,8 +256,8 @@ export function Library() {
                             {[...new Set(p.targets.map((tg) => tg.channel.platform))].map((pl) => (
                               <PlatformIcon key={pl} platform={pl} label className="size-3" />
                             ))}
-                            <span className="text-[11px] text-muted">
-                              {formatDay(t)}
+                            <span className="text-[11px] text-muted" title={formatAbsolute(t)}>
+                              {relativeDay(t)}
                               {p.status !== 'scheduled' && ` · ${p.status === 'in_review' ? 'wartet auf Freigabe' : 'noch nicht geplant'}`}
                             </span>
                           </span>
@@ -297,6 +298,7 @@ function PostCard({ post, channels, onOpen }: { post: Post; channels: Channel[];
           const time = targetTime(post, t);
           let text: string;
           let tone = 'text-muted';
+          let exact: string | undefined;
           if (t.status === 'published') {
             text = TARGET_STATUS.published.label;
             tone = 'text-success';
@@ -308,11 +310,12 @@ function PostCard({ post, channels, onOpen }: { post: Post; channels: Channel[];
             tone = 'text-primary';
           } else {
             text = time ? formatWhen(time) : 'ohne Termin';
+            if (time) exact = formatAbsolute(time);
           }
           return (
             <div key={t.id} className="flex min-w-0 items-center gap-[7px] text-xs">
               <ChannelLabel channel={t.channel} className="min-w-0" />
-              <span className={cn('ml-auto max-w-[55%] shrink-0 truncate font-mono text-[11px]', tone)} title={text}>
+              <span className={cn('ml-auto max-w-[55%] shrink-0 truncate font-mono text-[11px]', tone)} title={exact ?? text}>
                 {text}
               </span>
             </div>

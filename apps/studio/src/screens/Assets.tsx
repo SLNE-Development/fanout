@@ -1,3 +1,5 @@
+import { RelativeTime } from '@fanout/ui/components/time';
+import { formatBytes } from '@fanout/ui/format';
 import { ToggleChip } from '@fanout/ui/components/chip';
 import { Notice } from '@fanout/ui/components/notice';
 import { ErrorState, LoadingState, Spinner } from '@fanout/ui/components/state';
@@ -39,7 +41,7 @@ import { KeyValue, NavRow, PanelHeader, Refreshing, SearchField } from '../compo
 import { ASSET_KIND_LABEL, VIDEO_EXTENSIONS } from '../lib/constants';
 import { useConfirm } from '@fanout/ui/components/confirm';
 import { useFileDrop } from '../lib/fileDrop';
-import { aspectLabel, formatBytes, formatDate, formatDuration } from '../lib/format';
+import { aspectLabel, formatDuration } from '../lib/format';
 import { files, hub, type Asset, type AssetFolder, type AssetKind } from '../lib/hub';
 import { cachedBlobUrl, fileExt, fileName, localSrc, probeAudio, probeImage, probeVideo } from '../lib/media';
 import { can, canAnywhere } from '../lib/permissions';
@@ -538,7 +540,9 @@ export function Assets() {
                     <Td>{ASSET_KIND_LABEL[a.kind]}</Td>
                     <Td className="font-mono text-xs text-muted">{assetMeta(a)}</Td>
                     <Td className="text-xs text-muted">{a.tags.join(', ') || '–'}</Td>
-                    <Td className="text-right text-xs text-muted">{formatDate(a.created_at)}</Td>
+                    <Td className="text-right text-xs text-muted">
+                      <RelativeTime value={a.created_at} />
+                    </Td>
                   </tr>
                 ))}
               </tbody>
@@ -723,7 +727,7 @@ function AssetDetails({ asset, folders, onClose, onChanged }: { asset: Asset; fo
             onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
           />
           <span className="text-[11px] text-muted">
-            hochgeladen von {asset.uploaded_by.name} · {formatDate(asset.created_at)}
+            hochgeladen von {asset.uploaded_by.name} · <RelativeTime value={asset.created_at} />
           </span>
         </div>
 

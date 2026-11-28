@@ -1,3 +1,4 @@
+import { formatTime } from '@fanout/ui/format';
 import { ErrorState, Spinner } from '@fanout/ui/components/state';
 import { Button } from '@fanout/ui/components/button';
 import { Checkbox } from '@fanout/ui/components/checkbox';
@@ -15,7 +16,7 @@ import { Main, Sidebar } from '../components/Shell';
 import { ChannelLabel, PlatformIcon } from '../components/ui';
 import { useConfirm } from '@fanout/ui/components/confirm';
 import { PLATFORM_ABBR, POST_STATUS } from '../lib/constants';
-import { formatTime, formatWhen, isoDate, sameDay, toLocalInputs, toRfc3339 } from '../lib/format';
+import { formatWhen, isoDate, sameDay, toLocalInputs, toRfc3339 } from '../lib/format';
 import { hub, type Platform, type Post } from '../lib/hub';
 import { canEditPost, canOnAll } from '../lib/permissions';
 import { effectiveTime, isEditableStatus, isFailed, postPlatforms } from '../lib/posts';

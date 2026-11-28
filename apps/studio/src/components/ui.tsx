@@ -1,4 +1,5 @@
 /** Small building blocks on top of @fanout/ui that the workbench screens share. */
+import { formatNumber } from '@fanout/ui/format';
 import { Badge } from '@fanout/ui/components/badge';
 import { PLATFORM_LABEL } from '@fanout/ui/components/misc';
 import { Switch } from '@fanout/ui/components/switch';
@@ -260,7 +261,7 @@ export function Delta({ current, previous }: { current: number | null; previous:
   if (current === null || previous === null) return <span className="text-muted">keine Vergleichswerte</span>;
   if (previous === 0) return <span className="text-muted">{current > 0 ? 'neu in diesem Zeitraum' : 'keine Veränderung'}</span>;
   const change = (current - previous) / previous;
-  const pct = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 }).format(Math.abs(change * 100));
+  const pct = formatNumber(Math.abs(change * 100));
   if (Math.abs(change) < 0.005) return <span className="text-muted">unverändert {suffix}</span>;
   return change > 0 ? (
     <span className="text-success">

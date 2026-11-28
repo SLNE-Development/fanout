@@ -1,9 +1,9 @@
+import { formatBytes } from '@fanout/ui/format';
 import { Spinner } from '@fanout/ui/components/state';
 import { Button } from '@fanout/ui/components/button';
 import { Progress } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
 import { CircleAlert, CircleCheck, Film, X } from 'lucide-react';
-import { formatBytes } from '../lib/format';
 import { uploadSpeed, useUploads, type UploadItem } from '../lib/uploads';
 
 function statusText(item: UploadItem): string {

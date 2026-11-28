@@ -1,3 +1,4 @@
+import { RelativeTime } from '@fanout/ui/components/time';
 import { Chip } from '@fanout/ui/components/chip';
 import { ErrorState, LoadingState, Spinner } from '@fanout/ui/components/state';
 import { Badge } from '@fanout/ui/components/badge';
@@ -13,7 +14,6 @@ import { useId, useRef, useState } from 'react';
 import { Main, Sidebar } from '../components/Shell';
 import { ChannelLabel, KeyValue, NavRow, PanelHeader } from '../components/ui';
 import { useConfirm } from '@fanout/ui/components/confirm';
-import { formatDateTime } from '../lib/format';
 import { hub, type Template } from '../lib/hub';
 import { canAnywhere, PERMISSION_GROUPS, PERMISSION_LABELS, type Permission } from '../lib/permissions';
 import { keys, queryClient } from '../lib/query';
@@ -179,7 +179,7 @@ function AboutCard() {
     status.kind === 'checking' ? (
       <span className="text-muted">Suche nach Updates…</span>
     ) : status.kind === 'up-to-date' ? (
-      <span className="text-muted">Aktuell · geprüft {formatDateTime(status.checkedAt)}</span>
+      <span className="text-muted">Aktuell · geprüft <RelativeTime value={status.checkedAt} /></span>
     ) : status.kind === 'available' ? (
       <span className="flex items-center gap-2">
         <Badge tone="accent">Version {status.version} verfügbar</Badge>
@@ -387,7 +387,7 @@ function TemplateManager({ kind, create }: { kind: Template['kind']; create: boo
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="font-semibold">{t.name}</span>
                 <p className={cn('line-clamp-3 text-xs whitespace-pre-line text-muted', kind === 'hashtags' && 'font-mono')}>{t.body}</p>
-                <span className="text-[11px] text-muted">geändert {formatDateTime(t.updated_at)}</span>
+                <span className="text-[11px] text-muted">geändert <RelativeTime value={t.updated_at} /></span>
               </div>
               {canWrite && (
                 <div className="flex shrink-0 gap-1">

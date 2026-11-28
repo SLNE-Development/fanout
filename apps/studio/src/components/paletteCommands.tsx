@@ -3,6 +3,7 @@
  * run), so commands from the Hub's catalog (`GET /api/commands`, later `lib/commands.ts`) can be merged in
  * with the same shape.
  */
+import { formatDate } from '@fanout/ui/format';
 import { CalendarDays, CalendarRange, ChartLine, FileText, Hash, LayoutGrid, Library, Moon, Plus, User } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { isoDate } from '../lib/format';
@@ -81,7 +82,7 @@ export function localCommands({ me, channels, navigate, newPost, query }: Contex
     list.push({
       id: 'c-date',
       group: 'Kalender',
-      title: `Kalender: Woche vom ${day.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })}`,
+      title: `Kalender: Woche vom ${formatDate(day)}`,
       keywords: query,
       icon: <CalendarRange />,
       run: () => navigate({ name: 'calendar', date: isoDate(day) }),

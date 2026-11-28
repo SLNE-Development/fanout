@@ -1,3 +1,4 @@
+import { formatNumber } from '@fanout/ui/format';
 import { ToggleChip } from '@fanout/ui/components/chip';
 import { Button } from '@fanout/ui/components/button';
 import { Card, CardBody, CardHeader } from '@fanout/ui/components/card';
@@ -11,7 +12,6 @@ import { useId, useRef, useState } from 'react';
 import { ActionMenu } from '@fanout/ui/components/action-menu';
 import { FieldHead, PlatformIcon, SwitchField } from '../../components/ui';
 import { INSTAGRAM_MAX_HASHTAGS, TEXT_LIMIT, TITLE_LIMIT } from '../../lib/constants';
-import { formatInt } from '../../lib/format';
 import { hub, PLATFORMS, type Platform } from '../../lib/hub';
 import { keys, queryClient } from '../../lib/query';
 import { useToast } from '@fanout/ui/components/toast';
@@ -66,7 +66,7 @@ export function Counter({ platform, length, hashtags }: { platform: Platform; le
     <span className={cn('inline-flex items-center gap-1.5 text-xs', over && 'text-danger')}>
       <PlatformIcon platform={platform} label />
       <span className={cn('font-mono', over && 'font-semibold')}>
-        {formatInt(length)} / {formatInt(TEXT_LIMIT[platform])}
+        {formatNumber(length)} / {formatNumber(TEXT_LIMIT[platform])}
         {hashtags !== undefined && ` · ${hashtags} / ${INSTAGRAM_MAX_HASHTAGS} Hashtags`}
       </span>
     </span>

@@ -1,7 +1,7 @@
+import { formatBytes } from '@fanout/ui/format';
 import { Spinner } from '@fanout/ui/components/state';
 import { Button } from '@fanout/ui/components/button';
 import { CircleAlert, Download, X } from 'lucide-react';
-import { formatBytes } from '../lib/format';
 import { useUpdater } from '../lib/updater';
 
 /** Unobtrusive bottom-left card announcing a new release, with download progress. */
