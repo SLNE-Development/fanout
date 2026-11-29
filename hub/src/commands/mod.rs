@@ -96,7 +96,29 @@ pub fn schema_of<T: JsonSchema>() -> Value {
 }
 
 fn bad_input(e: serde_json::Error) -> AppError {
-    AppError::Validation(format!("Ungültige Eingabe: {e}"))
+    AppError::Validation(format!("Ungültige Eingabe: {}", describe_input_error(&e.to_string())))
+}
+
+/// German wording for the serde errors agents and CLI users see most often; anything else stays as it is.
+fn describe_input_error(e: &str) -> String {
+    let quoted = |s: &str| s.split('`').nth(1).map(str::to_owned);
+    if let Some(field) = e.strip_prefix("missing field ").and_then(quoted) {
+        return format!("Pflichtfeld „{field}“ fehlt");
+    }
+    if let Some(field) = e.strip_prefix("unknown field ").and_then(quoted) {
+        let expected = e.split_once("expected one of ").map(|(_, rest)| format!(" (erlaubt: {})", rest.replace('`', ""))).unwrap_or_default();
+        return format!("Unbekanntes Feld „{field}“{expected}");
+    }
+    if e.starts_with("UUID parsing failed") || e.contains("invalid length: expected length 32") {
+        return "Keine gültige ID – erwartet wird eine UUID wie 01a2…-…".to_owned();
+    }
+    if let Some(rest) = e.strip_prefix("invalid type: ") {
+        return format!("Falscher Typ ({rest})");
+    }
+    if let Some(rest) = e.strip_prefix("unknown variant ") {
+        return format!("Unbekannter Wert {}", rest.replace("expected one of", "erlaubt:").replace("expected", "erlaubt:"));
+    }
+    e.to_owned()
 }
 
 /// Parses a command input (missing = empty object).
@@ -342,4 +364,17 @@ pub async fn call(
         Outcome::Done(result) => Json(json!({ "status": "done", "result": result })).into_response(),
         Outcome::Proposed(proposal) => (StatusCode::ACCEPTED, Json(json!({ "status": "proposed", "proposal": proposal }))).into_response(),
     })
+}
+
+#[cfg(test)]
+mod input_error_tests {
+    #[test]
+    fn input_errors_are_german() {
+        use super::describe_input_error as d;
+        assert_eq!(d("missing field `title`"), "Pflichtfeld „title“ fehlt");
+        assert_eq!(d("unknown field `foo`, expected one of `id`, `note`"), "Unbekanntes Feld „foo“ (erlaubt: id, note)");
+        assert!(d("UUID parsing failed: invalid character: found `n` at 0").starts_with("Keine gültige ID"));
+        assert_eq!(d("invalid type: string \"a\", expected u32"), "Falscher Typ (string \"a\", expected u32)");
+        assert_eq!(d("something else"), "something else");
+    }
 }
