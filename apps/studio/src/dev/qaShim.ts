@@ -101,6 +101,56 @@ function pickFiles(files: TestFile[], multiple: boolean, title: string): Promise
   });
 }
 
+/**
+ * In-page stand-in for the native save dialog: a file name for `<qa-ordner>/files/exports` (no `window.prompt`,
+ * which blocks automated browsers). Scripts can press Enter or click `[data-qa-ok]`.
+ */
+function askFileName(defaultName: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.setAttribute('data-qa-dialog', '');
+    overlay.style.cssText =
+      'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font:13px system-ui';
+    const form = document.createElement('form');
+    form.style.cssText = 'background:#fff;color:#111;border-radius:10px;width:min(460px,92vw);padding:14px 16px;display:flex;flex-direction:column;gap:10px;box-shadow:0 10px 40px rgba(0,0,0,.4)';
+    const head = document.createElement('div');
+    head.style.cssText = 'font-weight:600';
+    head.textContent = 'QA: Speichern unter (Testordner/exports)';
+    const input = document.createElement('input');
+    input.value = defaultName;
+    input.setAttribute('aria-label', 'Dateiname');
+    input.style.cssText = 'padding:6px 8px;border:1px solid #bbb;border-radius:6px;font:inherit';
+    const foot = document.createElement('div');
+    foot.style.cssText = 'display:flex;justify-content:flex-end;gap:8px';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = 'Abbrechen';
+    const ok = document.createElement('button');
+    ok.type = 'submit';
+    ok.textContent = 'Speichern';
+    ok.dataset.qaOk = '';
+    for (const b of [cancel, ok]) b.style.cssText = 'padding:6px 12px;border-radius:6px;border:1px solid #bbb;background:#f5f5f5;cursor:pointer';
+    const done = (value: string | null) => {
+      overlay.remove();
+      resolve(value);
+    };
+    cancel.onclick = () => done(null);
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      done(input.value.trim() || null);
+    };
+    form.onkeydown = (e) => {
+      if (e.key === 'Escape') done(null);
+    };
+    foot.append(cancel, ok);
+    form.append(head, input, foot);
+    overlay.append(form);
+    document.body.append(overlay);
+    input.focus();
+    input.select();
+  });
+}
+
 async function dialog(cmd: string, args: Record<string, unknown>): Promise<unknown> {
   const options = (args.options ?? {}) as { multiple?: boolean; directory?: boolean; filters?: DialogFilter[]; defaultPath?: string; title?: string };
   switch (cmd) {
@@ -111,7 +161,7 @@ async function dialog(cmd: string, args: Record<string, unknown>): Promise<unkno
       return options.multiple ? picked : picked[0];
     }
     case 'plugin:dialog|save': {
-      const name = window.prompt('QA: Speichern unter (Dateiname im Ausgabeordner)', (options.defaultPath ?? 'export').split(/[\\/]/).pop());
+      const name = await askFileName((options.defaultPath ?? 'export').split(/[\\/]/).pop() ?? 'export');
       if (!name) return null;
       return (await bridge('qa_output_path', { name })) as string;
     }

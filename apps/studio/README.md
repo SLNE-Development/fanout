@@ -25,7 +25,7 @@ replaces the Tauri IPC:
   sharpness, Claude setup) answers with realistic stubs.
 - **Local files** are served by the bridge (`convertFileSrc` points at it, with range requests for video).
 - **File dialogs** become an in-page list of the files in the bridge's test folder; save dialogs ask for a
-  file name and write into `<qa-ordner>/out`. **Drag & drop**: dropping a file whose name exists in the test
+  file name (in-page field) and write into `<qa-ordner>/files/exports`. **Drag & drop**: dropping a file whose name exists in the test
   folder works like a native drop; scripts can call `window.__qaDrop(['clip.mp4'])`.
 - Events (`engine-progress`, `upload-progress`) come from the bridge as server-sent events.
 
