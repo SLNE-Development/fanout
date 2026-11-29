@@ -65,20 +65,88 @@ impl Compressor {
     }
 }
 
+/// Half length of the windowed-sinc interpolator used for the true-peak estimate.
+const TP_HALF: usize = 8;
+/// Fractional positions between two samples checked for inter-sample peaks (4x oversampling).
+const TP_PHASES: [f32; 3] = [0.25, 0.5, 0.75];
+
+fn tp_kernel() -> [[f32; 2 * TP_HALF]; 3] {
+    let mut k = [[0.0f32; 2 * TP_HALF]; 3];
+    for (p, frac) in TP_PHASES.iter().enumerate() {
+        let mut sum = 0.0;
+        for (j, w) in k[p].iter_mut().enumerate() {
+            // Tap j sits at sample offset (j - TP_HALF + 1); x = distance to the interpolated point.
+            let x = (j as f32 - TP_HALF as f32 + 1.0) - frac;
+            let sinc = if x.abs() < 1e-6 {
+                1.0
+            } else {
+                (std::f32::consts::PI * x).sin() / (std::f32::consts::PI * x)
+            };
+            let win = 0.5 + 0.5 * (std::f32::consts::PI * x / (TP_HALF as f32 + 0.5)).cos();
+            *w = sinc * win;
+            sum += *w;
+        }
+        for w in k[p].iter_mut() {
+            *w /= sum;
+        }
+    }
+    k
+}
+
+/// Per-frame true-peak estimate (BS.1770-style 4x oversampling) of an interleaved stereo buffer: the
+/// larger of the sample itself and the inter-sample peaks on either side of it.
+pub fn true_peak_frames(buf: &[f32]) -> Vec<f32> {
+    let frames = buf.len() / 2;
+    let k = tp_kernel();
+    let at = |i: isize, ch: usize| -> f32 {
+        if i < 0 || i as usize >= frames {
+            0.0
+        } else {
+            buf[2 * i as usize + ch]
+        }
+    };
+    // between[i] = max inter-sample peak between frame i and i+1.
+    let mut between = vec![0.0f32; frames];
+    for (i, b) in between.iter_mut().enumerate() {
+        let mut m = 0.0f32;
+        for ch in 0..2 {
+            for kp in &k {
+                let mut acc = 0.0f32;
+                for (j, w) in kp.iter().enumerate() {
+                    acc += w * at(i as isize + j as isize - TP_HALF as isize + 1, ch);
+                }
+                m = m.max(acc.abs());
+            }
+        }
+        *b = m;
+    }
+    (0..frames)
+        .map(|i| {
+            let s = buf[2 * i].abs().max(buf[2 * i + 1].abs());
+            let left = if i > 0 { between[i - 1] } else { 0.0 };
+            s.max(left).max(between[i])
+        })
+        .collect()
+}
+
+/// True peak (linear) of an interleaved stereo buffer, 4x oversampled.
+pub fn true_peak(buf: &[f32]) -> f32 {
+    true_peak_frames(buf).into_iter().fold(0.0, f32::max)
+}
+
 /// Offline brick-wall limiter on an interleaved stereo buffer. Look-ahead 5 ms, release 80 ms.
-/// Guarantees |sample| <= ceiling (linear).
+/// Guarantees |sample| <= ceiling (linear) and keeps inter-sample (true) peaks at the ceiling too, so a
+/// -1 dBFS ceiling also means about -1 dBTP (what YouTube/Spotify/TikTok ask for).
 pub fn limit(buf: &mut [f32], ceiling: f32) {
     let frames = buf.len() / 2;
     if frames == 0 {
         return;
     }
     let look = (SR * 0.005) as usize;
-    // Required gain per frame.
-    let req: Vec<f32> = (0..frames)
-        .map(|i| {
-            let p = buf[2 * i].abs().max(buf[2 * i + 1].abs());
-            if p > ceiling { ceiling / p } else { 1.0 }
-        })
+    // Required gain per frame (from the true-peak estimate).
+    let req: Vec<f32> = true_peak_frames(buf)
+        .into_iter()
+        .map(|p| if p > ceiling { ceiling / p } else { 1.0 })
         .collect();
     // Forward-looking window minimum: w[i] = min(req[i..i+look]).
     let mut w = vec![1.0f32; frames];
@@ -218,6 +286,28 @@ mod tests {
             .collect();
         limit(&mut buf, 0.9);
         assert!(peak(&buf) <= 0.9 + 1e-6);
+    }
+
+    #[test]
+    fn limiter_keeps_inter_sample_peaks_under_the_ceiling() {
+        // A loud sine at fs/4 with a 45° phase: every sample is at ±0.707 of the amplitude, the real
+        // waveform peaks between the samples (+3 dB) – a sample-peak limiter lets that through.
+        let buf: Vec<f32> = (0..48_000)
+            .flat_map(|i| {
+                let x = 1.2
+                    * (std::f32::consts::FRAC_PI_2 * i as f32 + std::f32::consts::FRAC_PI_4).sin();
+                [x, x]
+            })
+            .collect();
+        assert!(
+            true_peak(&buf) > 1.15,
+            "estimate sees the inter-sample peak"
+        );
+        let mut limited = buf.clone();
+        let ceiling = db_to_gain(-1.0);
+        limit(&mut limited, ceiling);
+        let tp = true_peak(&limited[4800..]);
+        assert!(tp <= ceiling * 1.02, "true peak {} dB", gain_to_db(tp));
     }
 
     #[test]
