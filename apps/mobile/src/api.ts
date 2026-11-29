@@ -39,6 +39,7 @@ export type TargetOptions = {
   privacy_level?: string;
   media_type?: string;
   poll_options?: string[];
+  first_comment?: string | null;
   [key: string]: unknown;
 };
 
@@ -52,6 +53,8 @@ export type Target = {
   remote_url: string | null;
   error: string | null;
   published_at: string | null;
+  /** Result of the automatic first comment; null when none was asked for. */
+  first_comment?: { status: 'pending' | 'done' | 'failed'; comment_id?: string; error?: string; at?: string } | null;
 };
 
 export type Cover = { kind: 'frame'; time_ms: number } | { kind: 'image'; media_id: string } | null;

@@ -55,7 +55,7 @@ function ReplyBox({ postId, parentId, onDone }: { postId: string; parentId: stri
         onChange={(e) => setBody(e.target.value)}
         placeholder="Antwort schreiben…"
         maxLength={5000}
-        className="min-h-20 rounded-md"
+        className="min-h-20 scroll-mt-[62dvh] scroll-mb-40 rounded-md"
         aria-label="Antwort"
       />
       <InlineError error={send.error} />
@@ -306,7 +306,7 @@ export function CommentComposer({
         onChange={(e) => setBody(e.target.value)}
         placeholder="Was soll sich ändern?"
         maxLength={5000}
-        className="min-h-20 rounded-md"
+        className="min-h-20 scroll-mt-[62dvh] scroll-mb-40 rounded-md"
         aria-label="Kommentar"
       />
       <InlineError error={send.error} />
