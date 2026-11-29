@@ -315,6 +315,12 @@ pub enum MediaCmd {
         /// Keine Untertitel aus der Sprache.
         #[arg(long)]
         no_subtitles: bool,
+        /// Sprachmodell für die Untertitel (base, small, …; Standard: Einstellung).
+        #[arg(long)]
+        model: Option<String>,
+        /// Gesprochene Sprache (de, en, …, auto). Standard de.
+        #[arg(long)]
+        language: Option<String>,
         /// Fehlendes Sprachmodell herunterladen.
         #[arg(long)]
         download_model: bool,
