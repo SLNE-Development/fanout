@@ -301,7 +301,7 @@ fn local_tools() -> Vec<LocalTool> {
                           seconds passt die Länge an; stems=true schreibt zusätzlich eine Datei pro Spur.",
             schema: obj(
                 json!({
-                    "song": { "description": "Song als Objekt, Textform (beginnt mit `song …`) oder Dateipfad. Format siehe synth_docs." },
+                    "song": { "description": "Song als Objekt, Textform (beginnt mit `song …`), Dateipfad oder Preset-ID aus synth_presets (z. B. lofi_chill). Format siehe synth_docs." },
                     "seconds": { "type": "number" },
                     "stems": { "type": "boolean" },
                     "output": output_prop()

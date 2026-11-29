@@ -818,8 +818,16 @@ pub fn load_song(ctx: &Ctx, song: &Value) -> Result<fanout_synth::Song> {
         Value::String(s) => {
             let t = s.trim_start();
             let looks_inline = t.starts_with('{') || t.starts_with("song") || t.contains('\n');
+            let is_preset = !Path::new(s).is_file()
+                && fanout_synth::presets::list()
+                    .iter()
+                    .any(|p| p.id == s.trim());
             if looks_inline {
                 s.clone()
+            } else if is_preset {
+                // A preset id, as `fanout synth render <preset>` accepts (MCP agents said "lofi_chill" and got
+                // "Datei nicht gefunden").
+                return synth_instantiate(s.trim(), &fanout_synth::PresetParams::default());
             } else {
                 std::fs::read_to_string(ctx.input(s)?)?
             }
@@ -1136,5 +1144,14 @@ mod tests {
         .unwrap();
         let again = load_song(&ctx, &Value::String(song.to_json())).unwrap();
         assert_eq!(again.bpm, song.bpm);
+        // Regression: a preset id (as the CLI accepts) was looked up as a file over MCP.
+        let preset = load_song(&ctx, &json!("lofi_chill")).unwrap();
+        assert_eq!(
+            preset,
+            synth_instantiate("lofi_chill", &fanout_synth::PresetParams::default()).unwrap()
+        );
+        let restricted = Ctx::restricted(Settings::default()).unwrap();
+        assert!(load_song(&restricted, &json!("house")).is_ok());
+        assert!(load_song(&restricted, &json!("no_such_preset")).is_err());
     }
 }
