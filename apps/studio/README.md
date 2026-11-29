@@ -35,7 +35,7 @@ replaces with `false`, so the branch and the shim module are dropped (check with
 
 ### Start
 
-1. A local Hub, e.g. `cargo run -p fanout-hub` with a dev database (see `hub/README.md`). Debug builds accept
+1. A local Hub, e.g. `cargo run -p fanout-hub` with a dev database (env as in `.env.dev`). Debug builds accept
    `DEV_PLATFORM_API_BASE` to point the platform APIs at a local mock, so publishing can be tested.
 2. The CLI: `cargo build -p fanout-cli --release` (the bridge finds `target/release/fanout(.exe)`; else
    `--cli <pfad>`). ffmpeg comes from the shared data folder (`fanout ffmpeg install`).
