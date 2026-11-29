@@ -606,14 +606,50 @@ impl SubtitleFormat {
     }
 }
 
-/// Renders subtitles in a format. ASS uses the given style and script size (default 1080×1920).
+/// ASS look without an explicit style: the shipped short-form look with word highlighting (what `--ass`
+/// promises), with wider lines and a smaller font on landscape video.
+pub fn default_ass_style(size: (u32, u32)) -> SubtitleStyle {
+    let mut s = SubtitleStyle {
+        karaoke: fanout_transcribe::KaraokeMode::WordHighlight,
+        ..Default::default()
+    };
+    if size.0 > size.1 {
+        s.font_size = (size.1 as f64 * 0.06).round() as u32;
+        s.margin = (size.1 as f64 * 0.08).round() as u32;
+        s.margin_h = (size.0 as f64 * 0.05).round() as u32;
+        s.max_chars_per_line = 42;
+    }
+    s
+}
+
+/// Display size of a video (rotation applied) for the ASS script; 1080×1920 for audio, images, transcripts.
+pub async fn subtitle_canvas(ctx: &Ctx, path: &str) -> (u32, u32) {
+    const FALLBACK: (u32, u32) = (1080, 1920);
+    if path.to_ascii_lowercase().ends_with(".json") {
+        return FALLBACK;
+    }
+    let (Ok(p), Ok(ff)) = (ctx.input(path), ctx.ffmpeg().await) else {
+        return FALLBACK;
+    };
+    match fanout_media::probe(&ff, &p, None).await {
+        Ok(info) => match info.video {
+            Some(v) if !info.is_image && v.display_width > 0 && v.display_height > 0 => {
+                (v.display_width, v.display_height)
+            }
+            _ => FALLBACK,
+        },
+        Err(_) => FALLBACK,
+    }
+}
+
+/// Renders subtitles in a format. ASS uses the given style (default: [`default_ass_style`]) and script size.
 pub fn subtitles(
     t: &Transcript,
     format: SubtitleFormat,
     style: Option<&SubtitleStyle>,
     size: (u32, u32),
 ) -> String {
-    let style = style.cloned().unwrap_or_default();
+    let style = style.cloned().unwrap_or_else(|| default_ass_style(size));
     match format {
         SubtitleFormat::Srt => fanout_transcribe::to_srt(t, &CueOptions::default()),
         SubtitleFormat::Vtt => fanout_transcribe::to_vtt(t, &CueOptions::default()),
@@ -629,6 +665,7 @@ pub fn write_subtitles(
     formats: &[SubtitleFormat],
     out_dir: Option<&str>,
     style: Option<&SubtitleStyle>,
+    size: (u32, u32),
 ) -> Result<Vec<PathBuf>> {
     let mut paths = Vec::new();
     for f in formats {
@@ -641,7 +678,7 @@ pub fn write_subtitles(
             )?,
             None => ctx.output(None, "subtitles", &name)?,
         };
-        std::fs::write(&target, subtitles(t, *f, style, (1080, 1920)))?;
+        std::fs::write(&target, subtitles(t, *f, style, size))?;
         paths.push(target);
     }
     Ok(paths)
@@ -1012,6 +1049,43 @@ mod tests {
         assert!(out.is_file());
         assert!(!v["stems"].as_array().unwrap().is_empty());
         assert_ne!(std::fs::read(&victim).unwrap(), b"keep");
+    }
+
+    /// Regression: `transcribe --ass` (help: "ASS mit Karaoke-Stil") wrote plain cues without any karaoke
+    /// tags, always for a 1080×1920 script – on landscape video short lines in a portrait layout.
+    #[test]
+    fn default_ass_is_karaoke_and_follows_the_video() {
+        let t = Transcript {
+            language: "de".into(),
+            segments: vec![fanout_transcribe::Segment {
+                start_ms: 0,
+                end_ms: 1000,
+                text: "Hallo Welt".into(),
+                words: vec![
+                    fanout_transcribe::Word {
+                        start_ms: 0,
+                        end_ms: 400,
+                        text: "Hallo".into(),
+                        prob: 1.0,
+                    },
+                    fanout_transcribe::Word {
+                        start_ms: 500,
+                        end_ms: 1000,
+                        text: "Welt".into(),
+                        prob: 1.0,
+                    },
+                ],
+            }],
+        };
+        let land = subtitles(&t, SubtitleFormat::Ass, None, (1920, 1080));
+        assert!(land.contains("PlayResX: 1920") && land.contains("PlayResY: 1080"));
+        let portrait = subtitles(&t, SubtitleFormat::Ass, None, (1080, 1920));
+        assert!(portrait.contains("PlayResY: 1920"));
+        // Word highlighting: one event per word.
+        assert_eq!(portrait.matches("Dialogue:").count(), 2, "{portrait}");
+        assert!(
+            default_ass_style((1920, 1080)).font_size < default_ass_style((1080, 1920)).font_size
+        );
     }
 
     #[test]

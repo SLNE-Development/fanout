@@ -673,6 +673,11 @@ async fn transcribe(a: TranscribeArgs) -> Result<()> {
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "untertitel".into());
+    let size = if formats.contains(&SubtitleFormat::Ass) {
+        local::subtitle_canvas(&ctx, &a.file).await
+    } else {
+        (1080, 1920)
+    };
     let subs = local::write_subtitles(
         &ctx,
         &t,
@@ -680,6 +685,7 @@ async fn transcribe(a: TranscribeArgs) -> Result<()> {
         &formats,
         out_dir.as_deref(),
         style.as_ref(),
+        size,
     )?;
     if a.out.json {
         output::print_json(&json!({

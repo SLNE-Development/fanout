@@ -569,7 +569,8 @@ impl FanoutMcp {
                         .unwrap_or_default();
                     let style: Option<fanout_transcribe::SubtitleStyle> = a.get("subtitle_style").map(|v| serde_json::from_value(v.clone())).transpose()?;
                     let stem = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "untertitel".into());
-                    let subs = local::write_subtitles(ctx, &t, &stem, &formats, s(a, "output_dir"), style.as_ref())?;
+                    let size = if formats.contains(&SubtitleFormat::Ass) { local::subtitle_canvas(ctx, path).await } else { (1080, 1920) };
+                    let subs = local::write_subtitles(ctx, &t, &stem, &formats, s(a, "output_dir"), style.as_ref(), size)?;
                     let full = local::plain_text(&t);
                     let shown: String = full.chars().take(6000).collect();
                     Ok(ok(json!({
