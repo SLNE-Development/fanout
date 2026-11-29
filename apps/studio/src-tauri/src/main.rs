@@ -3,6 +3,7 @@
 
 mod engine;
 mod error;
+mod generated;
 mod hub;
 mod localai;
 mod media;
@@ -59,6 +60,8 @@ fn main() {
             localai::localai_classify_comments,
             localai::localai_highlights,
             localai::localai_broll_keywords,
+            generated::save_generated_image,
+            generated::export_generated_image,
         ])
         .run(tauri::generate_context!())
         .expect("Fanout Studio konnte nicht gestartet werden");
