@@ -26,7 +26,7 @@ import { media as engineMedia } from '../../../../lib/engine';
 import { useUploads } from '../../../../lib/uploads';
 import { SliderRow } from '../../editor/panels/common';
 import { resolveSource } from '../../editor/resolve';
-import { encodeThumbnail, renderThumbnail, shapeLayer, textLayer, textLines, THUMB_H, THUMB_W, type Layer, type ShapeLayer, type TextLayer, type ThumbDoc } from './compose';
+import { encodeThumbnail, fitTextSize, renderThumbnail, shapeLayer, textLayer, textLines, THUMB_H, THUMB_W, type Layer, type ShapeLayer, type TextLayer, type ThumbDoc } from './compose';
 import { saveImageAs, slug, storeImage } from './files';
 import { findFrames, loadImage, pickBest, type FindProgress, type FrameCandidate } from './frames';
 import { BASE_COLORS, brandColorsFromTags, headlineFrom, TEMPLATES, type Brand } from './templates';
@@ -109,10 +109,10 @@ function ColorRow({ value, onChange, colors, label }: { value: string; onChange:
 function layerBox(ctx: CanvasRenderingContext2D, l: Layer, W: number, H: number): { x: number; y: number; w: number; h: number } {
   const k = H / THUMB_H;
   if (l.kind === 'text') {
-    ctx.font = `${l.weight} ${l.size * k}px ${l.font}`;
+    const size = fitTextSize(ctx, l, W, k);
     const lines = textLines(l);
     const w = Math.max(...lines.map((s) => ctx.measureText(s).width), 10);
-    const h = lines.length * l.size * k * 1.05;
+    const h = lines.length * size * 1.05;
     const x = l.align === 'left' ? l.x * W : l.align === 'right' ? l.x * W - w : l.x * W - w / 2;
     return { x, y: l.y * H - h / 2, w, h };
   }
