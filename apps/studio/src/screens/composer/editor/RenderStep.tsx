@@ -27,7 +27,11 @@ export type PreparedMedia = {
 
 type StepState = 'waiting' | 'running' | 'done' | 'error';
 type Step = { id: string; label: string; state: StepState; progress: number; note?: string };
-type View = { steps: Step[]; error: HubError | null; uploadId: string | null };
+/** One target and the file it gets: which render, and whether that file is ready. */
+type TargetRow = { channelId: string; label: string; preset: Preset };
+type View = { steps: Step[]; targets: TargetRow[]; singleFile: boolean; error: HubError | null; uploadId: string | null };
+
+export type PublishTarget = { channelId: string; platform: Platform; label: string };
 
 function slug(text: string): string {
   return (
@@ -42,7 +46,7 @@ function slug(text: string): string {
 }
 
 export function usePublishRender(): {
-  prepare: (args: { post: Post; project: Project; trust: Trust; targets: { channelId: string; platform: Platform }[] }) => Promise<PreparedMedia | null>;
+  prepare: (args: { post: Post; project: Project; trust: Trust; targets: PublishTarget[] }) => Promise<PreparedMedia | null>;
   dialog: ReactNode;
   busy: boolean;
 } {
@@ -62,11 +66,14 @@ export function usePublishRender(): {
   }, []);
 
   const prepare = useCallback(
-    async ({ post, project, trust, targets }: { post: Post; project: Project; trust: Trust; targets: { channelId: string; platform: Platform }[] }) => {
-      const perTarget = hubHasPerTargetMedia(post);
+    async ({ post, project, trust, targets }: { post: Post; project: Project; trust: Trust; targets: PublishTarget[] }) => {
+      // The caller saves the targets first, so the post's shape tells whether this Hub keeps a file per target.
+      const perTarget = hubHasPerTargetMedia(post) ?? false;
       const groups = planRenders(targets, project.canvas, timelineMs(project), perTarget);
       if (groups.length === 0) return null;
       canceled.current = false;
+      const presetOf = new Map(groups.flatMap((g) => g.channelIds.map((id) => [id, g.preset] as const)));
+      const targetRows = targets.map((t) => ({ channelId: t.channelId, label: t.label, preset: presetOf.get(t.channelId)! }));
       const steps: Step[] = [
         { id: 'prepare', label: 'Dateien vorbereiten', state: 'running', progress: 0 },
         ...groups.flatMap((g) => [
@@ -74,7 +81,9 @@ export function usePublishRender(): {
           { id: `upload-${g.preset}`, label: `${PRESET_LABEL[g.preset]}: hochladen`, state: 'waiting' as const, progress: 0 },
         ]),
       ];
-      setView({ steps, error: null, uploadId: null });
+      // Without per-target files in the Hub, several formats collapse into one file for every channel.
+      const singleFile = !perTarget && planRenders(targets, project.canvas, timelineMs(project), true).length > 1;
+      setView({ steps, targets: targetRows, singleFile, error: null, uploadId: null });
       const result = new Promise<PreparedMedia | null>((resolve) => (finish.current = resolve));
 
       const run = async (): Promise<PreparedMedia> => {
@@ -200,6 +209,41 @@ export function usePublishRender(): {
             </div>
           );
         })}
+        {view && view.targets.length > 0 && (
+          <div className="flex flex-col gap-1 border-t border-line pt-3" aria-label="Kanäle">
+            {view.targets.map((t) => {
+              const render = view.steps.find((s) => s.id === `render-${t.preset}`);
+              const upload = view.steps.find((s) => s.id === `upload-${t.preset}`);
+              const state: StepState =
+                upload?.state === 'done' ? 'done' : render?.state === 'error' || upload?.state === 'error' ? 'error' : render?.state === 'waiting' ? 'waiting' : 'running';
+              const what =
+                state === 'done'
+                  ? 'bereit'
+                  : state === 'error'
+                    ? 'fehlgeschlagen'
+                    : state === 'waiting'
+                      ? 'wartet'
+                      : upload?.state === 'running'
+                        ? 'wird hochgeladen'
+                        : 'wird erstellt';
+              return (
+                <div key={t.channelId} className="flex items-center gap-2 text-sm">
+                  {icon(state)}
+                  <span className="min-w-0 flex-1 truncate">{t.label}</span>
+                  <span className="text-xs text-muted">
+                    {PRESET_LABEL[t.preset]} · {what}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {view?.singleFile && (
+          <Notice>
+            Dieser Hub speichert nur eine Datei pro Post – alle Kanäle bekommen dieselbe Fassung. Ein Hub-Update ermöglicht eine
+            passende Fassung pro Plattform.
+          </Notice>
+        )}
         {view?.error && (
           <Notice tone="danger">
             <span title={view.error.detail}>{view.error.message}</span>

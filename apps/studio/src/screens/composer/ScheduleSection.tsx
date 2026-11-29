@@ -278,6 +278,12 @@ function TargetRow({ post, target, me }: { post: Post; target: Target; me: Me })
           )}
         </div>
       </div>
+      {target.media_id && target.media && (
+        <p className="text-xs text-muted" title={target.media.filename}>
+          Eigene Fassung für diesen Kanal
+          {target.media.width && target.media.height ? ` · ${target.media.width} × ${target.media.height}` : ''}
+        </p>
+      )}
       {target.error && (
         <p role="alert" className="text-xs text-danger">
           {target.error}
