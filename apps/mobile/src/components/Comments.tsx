@@ -55,7 +55,7 @@ function ReplyBox({ postId, parentId, onDone }: { postId: string; parentId: stri
         onChange={(e) => setBody(e.target.value)}
         placeholder="Antwort schreiben…"
         maxLength={5000}
-        className="min-h-20 rounded-md"
+        className="min-h-20 scroll-mt-[62dvh] scroll-mb-40 rounded-md"
         aria-label="Antwort"
       />
       <InlineError error={send.error} />
@@ -197,6 +197,7 @@ export function CommentList({
   playing,
   canResolve,
   onSeek,
+  hasVideo = true,
 }: {
   postId: string;
   query: UseQueryResult<Comment[]>;
@@ -204,6 +205,8 @@ export function CommentList({
   playing: boolean;
   canResolve: boolean;
   onSeek: (ms: number) => void;
+  /** Without a video there is no position to pin a comment to. */
+  hasVideo?: boolean;
 }) {
   const [showResolved, setShowResolved] = useState(false);
   if (query.isPending) return <LoadingState />;
@@ -220,7 +223,11 @@ export function CommentList({
         <EmptyState
           icon={<MessageSquare />}
           title="Noch keine Kommentare"
-          description="Video an der Stelle anhalten und „Kommentieren“ tippen – der Zeitpunkt wird mitgespeichert."
+          description={
+            hasVideo
+              ? 'Video an der Stelle anhalten und „Kommentieren“ tippen – der Zeitpunkt wird mitgespeichert.'
+              : '„Kommentieren“ tippen, um Feedback zu geben.'
+          }
           className="py-8"
         />
       )}
@@ -299,7 +306,7 @@ export function CommentComposer({
         onChange={(e) => setBody(e.target.value)}
         placeholder="Was soll sich ändern?"
         maxLength={5000}
-        className="min-h-20 rounded-md"
+        className="min-h-20 scroll-mt-[62dvh] scroll-mb-40 rounded-md"
         aria-label="Kommentar"
       />
       <InlineError error={send.error} />

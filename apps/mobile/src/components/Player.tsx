@@ -1,5 +1,5 @@
 import { cn } from '@fanout/ui/cn';
-import { Film } from 'lucide-react';
+import { Film, ListChecks } from 'lucide-react';
 import { type RefObject, useEffect, useState } from 'react';
 import { type Comment, mediaStreamUrl, type Post } from '../api';
 import { formatTimecode } from '../lib';
@@ -65,6 +65,8 @@ export function Player({
   const media = post.media;
   const [failed, setFailed] = useState(false);
 
+  if (!media && post.media_items?.length) return <Gallery post={post} />;
+  if (!media && post.kind === 'youtube_community') return <CommunityPreview post={post} />;
   if (!media) {
     return (
       <div className="grid aspect-video place-items-center bg-surface-sunken text-muted">
@@ -116,6 +118,51 @@ export function Player({
             </button>
           ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** The entries of a gallery (carousel, photo post) or community post, swiped sideways. */
+function Gallery({ post }: { post: Post }) {
+  const items = post.media_items ?? [];
+  return (
+    <div className="bg-black">
+      <ul className="flex snap-x snap-mandatory overflow-x-auto" aria-label={`${items.length} ${items.length === 1 ? 'Bild' : 'Einträge'}`}>
+        {items.map((item, i) => (
+          <li key={`${item.id}-${i}`} className="relative w-full shrink-0 snap-center">
+            {item.content_type.startsWith('video/') ? (
+              <video src={mediaStreamUrl(item.id)} controls playsInline preload="metadata" className="mx-auto block max-h-[46dvh] w-full object-contain" />
+            ) : (
+              <img src={mediaStreamUrl(item.id)} alt={item.alt_text || `Bild ${i + 1}`} className="mx-auto block max-h-[46dvh] w-full object-contain" />
+            )}
+            {items.length > 1 && (
+              <span className="absolute top-2 right-2 rounded-full bg-black/60 px-2 py-0.5 text-xs text-white">
+                {i + 1} / {items.length}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** A YouTube community post without images: its text and, if any, the poll answers. */
+function CommunityPreview({ post }: { post: Post }) {
+  const poll = post.targets.flatMap((t) => t.options.poll_options ?? []);
+  return (
+    <div className="flex max-h-[46dvh] flex-col gap-3 overflow-y-auto bg-surface-sunken px-safe py-4 text-sm">
+      <p className="whitespace-pre-wrap">{post.description || post.title}</p>
+      {poll.length > 0 && (
+        <ul className="flex flex-col gap-1.5" aria-label="Umfrage">
+          {poll.map((option) => (
+            <li key={option} className="flex items-center gap-2 rounded-md border border-line bg-surface px-3 py-2">
+              <ListChecks aria-hidden="true" className="size-4 text-muted" />
+              {option}
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );

@@ -6,6 +6,12 @@ export const JOB_KIND: Record<JobKind, string> = {
   publish: 'Veröffentlichen',
   metrics_sync: 'Statistiken abrufen',
   media_cleanup: 'Medien aufräumen',
+  notify: 'Benachrichtigungen senden',
+  calendar_reminders: 'Termin-Erinnerungen',
+  first_comment: 'Ersten Kommentar posten',
+  comment_sync: 'Kommentare abrufen',
+  trend_sync: 'Trends abrufen',
+  ab_test: 'Titel-/Thumbnail-Test',
 };
 
 export function jobKindLabel(kind: string): string {
@@ -49,6 +55,29 @@ const AUDIT_ACTION: Record<string, string> = {
   'target.visibility': 'Sichtbarkeit geändert',
   'asset.delete': 'Asset gelöscht',
   'job.retry': 'Job erneut gestartet',
+  'target.thumbnail': 'Thumbnail gesetzt',
+  'manual_task.created': 'Aufgabe zum Posten von Hand erstellt',
+  'manual_task.done': 'Von Hand gepostet',
+  'manual_task.dismiss': 'Aufgabe verworfen',
+  'comment.reply': 'Kommentar beantwortet',
+  'comment.hide': 'Kommentar ausgeblendet',
+  'comment.delete': 'Kommentar gelöscht',
+  'abtest.create': 'Titel-Test gestartet',
+  'abtest.cancel': 'Titel-Test abgebrochen',
+  'abtest.finished': 'Titel-Test beendet',
+  'idea.delete': 'Idee gelöscht',
+  'series.create': 'Serie angelegt',
+  'series.delete': 'Serie gelöscht',
+  'webhook.create': 'Webhook angelegt',
+  'webhook.update': 'Webhook geändert',
+  'webhook.delete': 'Webhook gelöscht',
+  'token.create': 'Zugangstoken erstellt',
+  'token.revoke': 'Zugangstoken widerrufen',
+  'oauth.authorize': 'Assistent verbunden',
+  'proposal.create': 'Vorschlag eines Assistenten',
+  'proposal.approve': 'Vorschlag angenommen',
+  'proposal.reject': 'Vorschlag abgelehnt',
+  'proposal.failed': 'Vorschlag gescheitert',
 };
 
 /** German label of an audit action ("Post geplant"); unknown (future) codes are shown as they are. */

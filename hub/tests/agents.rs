@@ -643,3 +643,25 @@ async fn mcp_lists_and_calls_tools(pool: PgPool) {
     assert_eq!(body["result"]["isError"], true);
     assert_eq!(body["result"]["content"][0]["text"], "Nicht gefunden");
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn proposal_summaries_name_what_they_act_on(pool: PgPool) {
+    let (app, _) = setup(pool).await;
+    let admin = login(&app, ADMIN_EMAIL, ADMIN_PASSWORD).await;
+    let agent = new_token(&app, &admin, "agent", None).await;
+
+    // Deleting an idea names the idea instead of dumping the JSON input.
+    let (status, idea) = run(&app, &agent, "idea.create", json!({ "title": "Vorher/Nachher" })).await;
+    assert_eq!(status, StatusCode::OK, "{idea}");
+    let idea_id = idea["result"]["id"].as_str().unwrap();
+    let (status, body) = run(&app, &agent, "idea.delete", json!({ "id": idea_id })).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    assert_eq!(body["proposal"]["summary"], "Idee löschen – „Vorher/Nachher“");
+
+    // Planned times are Berlin wall-clock time, not the raw input.
+    let (_, post) = run(&app, &agent, "post.create", json!({ "title": "Herbst-Teaser" })).await;
+    let post_id = post["result"]["id"].as_str().unwrap();
+    let (status, body) = run(&app, &agent, "post.schedule", json!({ "id": post_id, "scheduled_at": "2026-12-01T17:00:00Z" })).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    assert_eq!(body["proposal"]["summary"], "Post planen – „Herbst-Teaser“ (01.12.2026, 18:00 Uhr)");
+}
