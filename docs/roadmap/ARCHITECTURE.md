@@ -98,11 +98,12 @@ Project {
   data dir (`<data>/bin`), `PATH`. Download on first use from pinned URLs with pinned SHA-256 (verify!).
 - Whisper models (`ggml-base`, `ggml-small`, `ggml-medium` …) download on demand into `<data>/models` from
   Hugging Face `ggerganov/whisper.cpp`, pinned SHA-256, with progress events.
-- Face detection / segmentation for reframe and thumbnails: MediaPipe Tasks (WASM) in the Studio WebView,
-  runtime and model files bundled in `apps/studio/public/mediapipe/` (`vision_bundle.mjs`, `wasm/`, `models/`;
-  versions and hashes in its `NOTICE.txt`), loaded at runtime (CSP allows `'wasm-unsafe-eval'`) – no network at
-  runtime. `selfie_segmenter.tflite` ships with the AI tools; a face model (`blaze_face_short_range.tflite`) is
-  picked up when present. Loader: `apps/studio/src/screens/composer/ai/thumbnail/vision.ts`.
+- Face detection / segmentation for reframe and thumbnails: MediaPipe Tasks (WASM) in the Studio WebView through
+  one shared loader, `apps/studio/src/lib/vision.ts` (lazy face detector / image segmenter singletons, blocks
+  MediaPipe's usage logger). The runtime (JS + `.wasm`) comes from the npm package `@mediapipe/tasks-vision` and is
+  bundled by Vite as hashed assets; the models (`blaze_face_short_range.tflite`, `selfie_segmenter.tflite`) live in
+  `apps/studio/public/mediapipe/models/` (licences and SHA-256 in `public/mediapipe/NOTICE.md`). Everything loads
+  from the app origin (CSP: `'wasm-unsafe-eval'`, `connect-src 'self'`) – no network at runtime.
 
 ## Database migrations (numbers are reserved – do not reuse)
 
