@@ -49,6 +49,7 @@ pub async fn save_generated_image(app: AppHandle, request: Request<'_>) -> AppRe
 /// Copies a generated image to a file the user chose in a save dialog ("Speichern unter …").
 #[tauri::command]
 pub async fn export_generated_image(app: AppHandle, source: String, target: String) -> AppResult<()> {
+    engine::plain_local_path(&source)?;
     let dir = engine::media_cache(&app, "generated")?.canonicalize()?;
     let src = Path::new(&source).canonicalize().map_err(|_| AppError::invalid("Das Bild wurde nicht gefunden."))?;
     if !src.starts_with(&dir) {

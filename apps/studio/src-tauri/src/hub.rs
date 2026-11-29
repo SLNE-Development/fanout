@@ -324,6 +324,7 @@ pub async fn upload(
         _ => return Err(AppError::invalid("Unbekanntes Upload-Ziel.")),
     };
     let s = state.require()?;
+    crate::engine::plain_local_path(&file_path)?;
     let path = PathBuf::from(&file_path);
     let file = tokio::fs::File::open(&path).await?;
     let meta = file.metadata().await?;
@@ -446,6 +447,7 @@ pub async fn register_local_file(app: AppHandle, engine: State<'_, EngineState>,
 /// Size of a local file in bytes (shown before an upload starts).
 #[tauri::command]
 pub async fn file_size(path: String) -> AppResult<u64> {
+    crate::engine::plain_local_path(&path)?;
     Ok(tokio::fs::metadata(&path).await?.len())
 }
 

@@ -813,18 +813,34 @@ pub async fn ai_highlights(
 // ---------------------------------------------------------------------------------------------
 
 /// A song from JSON/text source, a JSON value, or a file path.
+/// Whether `s` names a synth preset. Pure string check – no filesystem access.
+pub fn is_preset_id(s: &str) -> bool {
+    fanout_synth::presets::list()
+        .iter()
+        .any(|p| p.id == s.trim())
+}
+
+/// Inline JSON (`[…]`/`{…}`) as is, otherwise the contents of a file checked by `ctx.input` (policy and
+/// local-path checks happen before the filesystem is touched).
+pub fn inline_or_file(ctx: &Ctx, s: &str) -> Result<String> {
+    let t = s.trim_start();
+    if t.starts_with('[') || t.starts_with('{') {
+        Ok(s.to_owned())
+    } else {
+        Ok(std::fs::read_to_string(ctx.input(s)?)?)
+    }
+}
+
 pub fn load_song(ctx: &Ctx, song: &Value) -> Result<fanout_synth::Song> {
     let src = match song {
         Value::String(s) => {
             let t = s.trim_start();
             let looks_inline = t.starts_with('{') || t.starts_with("song") || t.contains('\n');
-            let is_preset = !Path::new(s).is_file()
-                && fanout_synth::presets::list()
-                    .iter()
-                    .any(|p| p.id == s.trim());
+            // Never touch the filesystem with the raw string (a UNC path would open an SMB connection and
+            // leak NTLM credentials): preset ids first, files only through `ctx.input`.
             if looks_inline {
                 s.clone()
-            } else if is_preset {
+            } else if is_preset_id(s) {
                 // A preset id, as `fanout synth render <preset>` accepts (MCP agents said "lofi_chill" and got
                 // "Datei nicht gefunden").
                 return synth_instantiate(s.trim(), &fanout_synth::PresetParams::default());
@@ -1153,5 +1169,29 @@ mod tests {
         let restricted = Ctx::restricted(Settings::default()).unwrap();
         assert!(load_song(&restricted, &json!("house")).is_ok());
         assert!(load_song(&restricted, &json!("no_such_preset")).is_err());
+    }
+
+    /// Security regression: song/marker arguments were probed with `Path::is_file()` before any
+    /// validation, so a UNC string made Windows open an SMB connection (NTLM leak). They are now refused
+    /// by the path check without touching the filesystem.
+    #[test]
+    fn unc_song_and_marker_arguments_are_refused_before_any_io() {
+        for ctx in [
+            Ctx::trusted(Settings::default()),
+            Ctx::restricted(Settings::default()).unwrap(),
+        ] {
+            for unc in [
+                r"\\203.0.113.9\share\song.json",
+                "//203.0.113.9/share/x",
+                r"\\?\UNC\h\s\x",
+            ] {
+                assert!(!is_preset_id(unc));
+                let e = load_song(&ctx, &json!(unc)).unwrap_err();
+                assert_eq!(e.code, "unsafe_path", "{unc}");
+                let e = inline_or_file(&ctx, unc).unwrap_err();
+                assert_eq!(e.code, "unsafe_path", "{unc}");
+            }
+            assert!(inline_or_file(&ctx, r#"[{"at_ms":1,"kind":"whoosh"}]"#).is_ok());
+        }
     }
 }
