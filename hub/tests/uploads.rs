@@ -249,20 +249,14 @@ async fn asset_upload_with_metadata_and_quota(pool: PgPool) {
     assert_eq!(put_part(&app, &admin, &id, 2, parts[1]).await.0, StatusCode::OK);
     assert_eq!(put_part(&app, &admin, &id, 1, parts[0]).await.0, StatusCode::OK);
 
-    // Meanwhile the library fills up: completion re-checks the quota.
+    // The open session reserves its size: a single-request upload cannot take the space meanwhile.
     let req = Request::builder()
         .method(Method::POST)
         .uri("/api/assets?filename=filler.bin")
         .header(header::AUTHORIZATION, format!("Bearer {admin}"))
         .body(Body::from(vec![0u8; 5 * MIB]))
         .unwrap();
-    assert_eq!(send(&app, req).await.0, StatusCode::CREATED);
-    let (status, body) = call(&app, Method::POST, &format!("/api/uploads/{id}/complete"), &admin, None).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-
-    let (_, list) = call(&app, Method::GET, "/api/assets?q=filler", &admin, None).await;
-    let filler = list[0]["id"].as_str().unwrap().to_owned();
-    assert_eq!(call(&app, Method::DELETE, &format!("/api/assets/{filler}"), &admin, None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(send(&app, req).await.0, StatusCode::CONFLICT);
     let (status, asset) = call(&app, Method::POST, &format!("/api/uploads/{id}/complete"), &admin, None).await;
     assert_eq!(status, StatusCode::CREATED, "{asset}");
     assert_eq!(asset["kind"], "audio");
@@ -298,6 +292,79 @@ async fn agent_tokens_may_use_sessions(pool: PgPool) {
     let (_, other) = create(&app, &agent, json!({ "kind": "media", "filename": "b.mp4", "size": 3 })).await;
     let other = other["id"].as_str().unwrap().to_owned();
     assert_eq!(call(&app, Method::DELETE, &format!("/api/uploads/{other}"), &agent, None).await.0, StatusCode::NO_CONTENT);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn parallel_sessions_reserve_the_quota(pool: PgPool) {
+    let (app, state) = setup(pool).await;
+    let admin = login(&app, ADMIN_EMAIL, ADMIN_PASSWORD).await;
+    let editor = create_user(&app, &admin, "editor@fanout.test", "editor").await;
+
+    // Asset quota in tests: 10 MiB. Three users race for 4 MiB each: only two fit.
+    let tokens = [admin.clone(), editor.clone(), admin.clone()];
+    let results = futures::future::join_all(
+        tokens.iter().map(|t| create(&app, t, json!({ "kind": "asset", "filename": "a.wav", "size": 4 * MIB }))),
+    )
+    .await;
+    let created: Vec<&Value> = results.iter().filter(|(s, _)| *s == StatusCode::CREATED).map(|(_, b)| b).collect();
+    assert_eq!(created.len(), 2, "{results:?}");
+    assert!(results.iter().any(|(s, _)| *s == StatusCode::CONFLICT));
+    // Sequentially as well: 2 MiB are left, 3 MiB do not fit, 2 MiB do.
+    assert_eq!(create(&app, &editor, json!({ "kind": "asset", "filename": "b.wav", "size": 3 * MIB })).await.0, StatusCode::CONFLICT);
+    let (status, small) = create(&app, &editor, json!({ "kind": "asset", "filename": "b.wav", "size": 2 * MIB })).await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // Aborting gives the reservation back; an expired session does not hold it either.
+    let first = created[0]["id"].as_str().unwrap().to_owned();
+    let owner = if results[0].0 == StatusCode::CREATED { &admin } else { &editor };
+    assert_eq!(call(&app, Method::DELETE, &format!("/api/uploads/{first}"), owner, None).await.0, StatusCode::NO_CONTENT);
+    sqlx::query("update upload_sessions set expires_at = now() - interval '1 second' where id = $1")
+        .bind(uuid::Uuid::parse_str(small["id"].as_str().unwrap()).unwrap())
+        .execute(&state.db)
+        .await
+        .unwrap();
+    let (status, body) = create(&app, &editor, json!({ "kind": "asset", "filename": "c.wav", "size": 6 * MIB })).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn open_sessions_per_user_are_capped(pool: PgPool) {
+    let (app, state) = setup(pool).await;
+    let admin = login(&app, ADMIN_EMAIL, ADMIN_PASSWORD).await;
+    let editor = create_user(&app, &admin, "editor@fanout.test", "editor").await;
+
+    // Bytes: at most 2 × MAX_UPLOAD_BYTES (50 MiB in tests) open per user.
+    let big = json!({ "kind": "media", "filename": "a.mp4", "size": 45 * MIB });
+    let (_, one) = create(&app, &admin, big.clone()).await;
+    assert_eq!(create(&app, &admin, big.clone()).await.0, StatusCode::CREATED);
+    let (status, body) = create(&app, &admin, big.clone()).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(create(&app, &editor, big.clone()).await.0, StatusCode::CREATED, "the cap is per user");
+    let one = one["id"].as_str().unwrap().to_owned();
+    assert_eq!(call(&app, Method::DELETE, &format!("/api/uploads/{one}"), &admin, None).await.0, StatusCode::NO_CONTENT);
+
+    // Count: at most 4 open sessions per user.
+    for _ in 0..3 {
+        assert_eq!(create(&app, &admin, json!({ "kind": "media", "filename": "s.mp4", "size": 10 })).await.0, StatusCode::CREATED);
+    }
+    let (status, body) = create(&app, &admin, json!({ "kind": "media", "filename": "s.mp4", "size": 10 })).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+
+    // Parts do not extend the lifetime: it stays 24 h from creation.
+    let (_, s) = create(&app, &editor, json!({ "kind": "media", "filename": "t.mp4", "size": 10 })).await;
+    let id = uuid::Uuid::parse_str(s["id"].as_str().unwrap()).unwrap();
+    sqlx::query("update upload_sessions set created_at = now() - interval '23 hours', expires_at = now() + interval '1 hour' where id = $1")
+        .bind(id)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    assert_eq!(put_part(&app, &editor, &id.to_string(), 1, &[1u8; 10]).await.0, StatusCode::OK);
+    let (left,): (f64,) = sqlx::query_as("select extract(epoch from expires_at - now())::float8 from upload_sessions where id = $1")
+        .bind(id)
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    assert!(left < 3601.0, "expires_at was extended: {left}");
 }
 
 /// The same flow against the SeaweedFS of `deploy/compose.dev.yml` (S3 multipart for real). Needs the container

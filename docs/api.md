@@ -260,19 +260,19 @@ type UploadSession = {
   parts: { number: number; size: number }[];   // parts that arrived (ascending)
   received_bytes: number;
   status: 'open' | 'completed';
-  expires_at: string;               // 24 h after creation or the last part
+  expires_at: string;               // 24 h after creation (fixed, parts do not extend it)
 };
 ```
 
 | Method & path | Body → Response |
 |---|---|
-| `POST /api/uploads` | `{ kind, filename, size, content_type?, part_size?, duration_ms?, width?, height?, folder_id?, tags?, license_note? }` → `201 UploadSession`. `part_size` 5–16 MiB (default 8 MiB, at most 10,000 parts). Same rules as the single request: allowed types for media (`400`), `size` ≤ `MAX_UPLOAD_BYTES` (`400`), quota (`409` when the file does not fit). `folder_id`, `tags` (normalized like `PATCH /api/assets/:id`) and `license_note` (≤ 500) only for assets; an unknown folder is `400`, never `404`. |
+| `POST /api/uploads` | `{ kind, filename, size, content_type?, part_size?, duration_ms?, width?, height?, folder_id?, tags?, license_note? }` → `201 UploadSession`. `part_size` 5–16 MiB (default 8 MiB, at most 10,000 parts). Same rules as the single request: allowed types for media (`400`), `size` ≤ `MAX_UPLOAD_BYTES` (`400`), quota (`409` when the file does not fit). The session reserves its full `size`: open sessions count against the quota (also for single-request uploads) until they are completed, aborted or expired. Per user at most 4 open sessions and 2 × `MAX_UPLOAD_BYTES` open bytes (`409`). `folder_id`, `tags` (normalized like `PATCH /api/assets/:id`) and `license_note` (≤ 500) only for assets; an unknown folder is `400`, never `404`. |
 | `PUT /api/uploads/:id/parts/:n` | **raw part bytes** (`n` from 1) → `UploadSession`. The body must have exactly the part's size (`400` otherwise, at most 16 MiB are read). Parts may arrive in any order and in parallel; sending a part again replaces it. `409` once completed. |
 | `GET /api/uploads/:id` | → `UploadSession` – after a failure, send only the parts missing in `parts`. |
 | `POST /api/uploads/:id/complete` | → `201 Media` / `201 Asset`, exactly as from the single-request endpoint (images get their dimensions from the file). All parts must be there (`400` names the missing ones); the quota is checked again (`409`, the session stays open). Calling it again after success → `200` with the same object, so a client may simply retry. |
 | `DELETE /api/uploads/:id` | → `204`; discards the parts. |
 
-Expired open sessions (no part for 24 h) are aborted by the daily `media_cleanup` job; completed ones are forgotten a
+Expired open sessions (24 h after creation) are aborted by the daily `media_cleanup` job; completed ones are forgotten a
 day after completion. The Hub holds at most one part per request in memory.
 
 Client recipe (Studio and CLI): 8 MiB parts, sequentially; each part request has its own timeout (120 s) and up to 5
