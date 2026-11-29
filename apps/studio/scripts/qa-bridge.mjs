@@ -8,7 +8,7 @@
 //   node scripts/qa-bridge.mjs [--port 1430] [--dir <qa folder>] [--cli <fanout binary>]
 //
 // <qa folder>/files  test media shown in the file dialogs (put videos, images, music, fonts here)
-// <qa folder>/out    files "saved" through save dialogs
+// <qa folder>/files/exports  files "saved" through save dialogs
 // <qa folder>/cache  frames, renders, downloads
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -27,7 +27,8 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const PORT = Number(arg('port', '1430'));
 const DIR = path.resolve(arg('dir', path.join(os.tmpdir(), 'fanout-qa')));
 const FILES = path.join(DIR, 'files');
-const OUT = path.join(DIR, 'out');
+// Save dialogs write into the test folder ("exports"), so saved files show up in the open dialogs too.
+const OUT = path.join(FILES, 'exports');
 const CACHE = path.join(DIR, 'cache');
 for (const d of [FILES, OUT, CACHE]) fs.mkdirSync(d, { recursive: true });
 const EXE = process.platform === 'win32' ? '.exe' : '';

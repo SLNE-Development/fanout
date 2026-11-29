@@ -436,6 +436,25 @@ pub fn energy_order(segments: &[Segment], facts: &[Facts], grid: &TimelineGrid) 
     out
 }
 
+/// Segments of one clip keep their original order (the slots they got stay, only who fills them is sorted): someone
+/// speaking must not answer before the question, and the subtitles stay chronological. `segments` lists each clip's
+/// segments in source order (as `pick_segments` returns them). Same rule as the Studio's `keepSourceOrder`.
+pub fn keep_source_order(order: Vec<usize>, segments: &[Segment]) -> Vec<usize> {
+    let mut result = order.clone();
+    let mut clips: Vec<usize> = order.iter().map(|i| segments[*i].clip).collect();
+    clips.sort_unstable();
+    clips.dedup();
+    for clip in clips {
+        let slots: Vec<usize> = (0..order.len()).filter(|s| segments[order[*s]].clip == clip).collect();
+        let mut members: Vec<usize> = slots.iter().map(|s| order[*s]).collect();
+        members.sort_unstable();
+        for (slot, member) in slots.into_iter().zip(members) {
+            result[slot] = member;
+        }
+    }
+    result
+}
+
 /// Cuts the segments onto the grid. Returns `(segments in timeline order, cut times)`; the last segment ends
 /// exactly at `end_ms` (later ones are dropped).
 pub fn beat_cut(
@@ -447,7 +466,7 @@ pub fn beat_cut(
     const MIN_CLIP: u64 = 400;
     let points = energy_cut_points(grid);
     let order = if segments.len() > 1 {
-        energy_order(segments, facts, grid)
+        keep_source_order(energy_order(segments, facts, grid), segments)
     } else {
         (0..segments.len()).collect()
     };
@@ -1133,6 +1152,14 @@ pub fn project_path(p: &std::path::Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn segments_of_one_clip_stay_in_order() {
+        let seg = |clip, in_ms| Segment { clip, in_ms, out_ms: in_ms + 1000, score: 0.5 };
+        let segments = [seg(0, 0), seg(0, 5000), seg(1, 0)];
+        assert_eq!(keep_source_order(vec![1, 2, 0], &segments), vec![0, 2, 1]);
+        assert_eq!(keep_source_order(vec![2, 0, 1], &segments), vec![2, 0, 1]);
+    }
 
     /// Regression: clips with a steady tone or noise bed counted as speech ("> 35 % not silent").
     #[test]

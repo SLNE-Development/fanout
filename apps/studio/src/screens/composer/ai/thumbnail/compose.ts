@@ -248,14 +248,31 @@ export function textLines(t: TextLayer): string[] {
   return text.split('\n');
 }
 
+/**
+ * Font size in canvas px: the layer's size, shrunk (down to 40 %) so its longest line stays inside the picture from
+ * its anchor (a long headline must not run off the edge). Sets `ctx.font`.
+ */
+export function fitTextSize(ctx: CanvasRenderingContext2D, t: TextLayer, W: number, k: number): number {
+  const lines = textLines(t);
+  let size = t.size * k;
+  ctx.font = `${t.weight} ${size}px ${t.font}`;
+  const widest = Math.max(...lines.map((l) => ctx.measureText(l).width), 1);
+  const margin = W * 0.03;
+  const room = t.align === 'left' ? (1 - t.x) * W - margin : t.align === 'right' ? t.x * W - margin : 2 * Math.min(t.x, 1 - t.x) * W - 2 * margin;
+  if (t.rotate === 0 && room > 0 && widest > room) {
+    size = Math.max(size * 0.4, size * (room / widest));
+    ctx.font = `${t.weight} ${size}px ${t.font}`;
+  }
+  return size;
+}
+
 function drawText(ctx: CanvasRenderingContext2D, t: TextLayer, W: number, H: number, k: number) {
   const lines = textLines(t);
   if (!lines.some((l) => l.trim())) return;
-  const size = t.size * k;
   ctx.save();
+  const size = fitTextSize(ctx, t, W, k);
   ctx.translate(t.x * W, t.y * H);
   ctx.rotate((t.rotate * Math.PI) / 180);
-  ctx.font = `${t.weight} ${size}px ${t.font}`;
   ctx.textAlign = t.align;
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
