@@ -23,7 +23,7 @@ import { ChannelLabel, NavRow, PanelHeader, StatusBadge, SwitchField } from '../
 import { isoDate } from '../lib/format';
 import { hub } from '../lib/hub';
 import { cadenceLabel, planning, planningKeys, WEEKDAY_SHORT, type Cadence, type Series as SeriesT, type SeriesInput, type Slot } from '../lib/hub/planning';
-import { canAnywhere } from '../lib/permissions';
+import { canAnywhere, canOnAll, canOnChannel } from '../lib/permissions';
 import { useCreatePlannedPost } from '../lib/plannedPost';
 import { keys, queryClient } from '../lib/query';
 import { LEAVE_MESSAGE, useRouter } from '../lib/router';
@@ -166,7 +166,8 @@ function Editor({ series, onSaved, onDeleted }: { series: SeriesT | null; onSave
 
   const channels = useQuery({ queryKey: keys.channels, queryFn: hub.channels });
   const templates = useQuery({ queryKey: keys.templates, queryFn: hub.templates });
-  const canWrite = canAnywhere(me, 'planning.manage');
+  // The Hub needs planning.manage on every channel of an existing series (anywhere for a new one or one without channels).
+  const canWrite = series ? canOnAll(me, 'planning.manage', series.channels.map((c) => c.id)) : canAnywhere(me, 'planning.manage');
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
   const valid = form.name.trim() && /^\d\d:\d\d$/.test(form.time) && (form.kind === 'interval' || form.weekdays.length > 0);
 
@@ -257,7 +258,7 @@ function Editor({ series, onSaved, onDeleted }: { series: SeriesT | null; onSave
             <span className="text-ui font-semibold">Kanäle</span>
             <div className="flex flex-wrap gap-1.5">
               {(channels.data ?? []).map((c) => (
-                <ToggleChip key={c.id} pressed={form.channelIds.includes(c.id)} disabled={!canWrite} onClick={() => toggleChannel(c.id)}>
+                <ToggleChip key={c.id} pressed={form.channelIds.includes(c.id)} disabled={!canWrite || !canOnChannel(me, 'planning.manage', c.id)} onClick={() => toggleChannel(c.id)}>
                   <ChannelLabel channel={c} />
                 </ToggleChip>
               ))}
