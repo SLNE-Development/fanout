@@ -257,13 +257,16 @@ pub async fn create(State(state): State<AppState>, user: CurrentUser, Json(input
     // Reserve: under the user's lock the per-user caps are checked, under the quota lock the quota minus what
     // other open sessions already reserved, and the session row (= the reservation) is inserted in the same
     // transaction. Parallel sessions therefore cannot together exceed the quota or fill the disk.
+    // Expired sessions keep their reservation until their parts are really gone from storage; abort them now so
+    // the counts below never release space that is still occupied.
+    abort_expired(&state).await?;
     let mut tx = state.db.begin().await?;
     sqlx::query("select pg_advisory_xact_lock(hashtext('fanout.upload_sessions'), hashtext($1::text))")
         .bind(user.id)
         .execute(&mut *tx)
         .await?;
     let (open, open_bytes): (i64, Option<i64>) = sqlx::query_as(
-        "select count(*), sum(total_size)::bigint from upload_sessions where owner_id = $1 and status = 'open' and expires_at > now()",
+        "select count(*), sum(total_size)::bigint from upload_sessions where owner_id = $1 and status = 'open'",
     )
     .bind(user.id)
     .fetch_one(&mut *tx)
@@ -319,11 +322,12 @@ pub async fn create(State(state): State<AppState>, user: CurrentUser, Json(input
     Ok((StatusCode::CREATED, Json(row.session()?)))
 }
 
-/// Bytes reserved by open, unexpired upload sessions of `kind` (except `exclude`). Counted against the quota.
+/// Bytes reserved by open upload sessions of `kind` (except `exclude`), expired ones included until they are
+/// aborted. Counted against the quota.
 pub(crate) async fn reserved_bytes(conn: &mut sqlx::PgConnection, kind: &str, exclude: Option<Uuid>) -> AppResult<u64> {
     let (bytes,): (Option<i64>,) = sqlx::query_as(
         "select sum(total_size)::bigint from upload_sessions
-         where kind = $1 and status = 'open' and expires_at > now() and ($2::uuid is null or id <> $2)",
+         where kind = $1 and status = 'open' and ($2::uuid is null or id <> $2)",
     )
     .bind(kind)
     .bind(exclude)
@@ -522,6 +526,19 @@ async fn abort_multipart(state: &AppState, row: &Row) {
     {
         tracing::warn!(session = %row.id, error = %e, "aborting multipart upload failed");
     }
+}
+
+/// Aborts expired open sessions (their stored parts are deleted) and marks them so they stop reserving space.
+async fn abort_expired(state: &AppState) -> AppResult<()> {
+    let rows: Vec<Row> =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!("select {ROW_COLUMNS} from upload_sessions where status = 'open' and expires_at <= now()")))
+            .fetch_all(&state.db)
+            .await?;
+    for row in rows {
+        abort_multipart(state, &row).await;
+        sqlx::query("delete from upload_sessions where id = $1 and status = 'open'").bind(row.id).execute(&state.db).await?;
+    }
+    Ok(())
 }
 
 /// Part of the daily media_cleanup job: aborts expired open sessions and forgets expired completed ones.
