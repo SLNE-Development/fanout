@@ -4,14 +4,14 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use futures::StreamExt;
-use object_store::aws::AmazonS3Builder;
+use object_store::aws::{AmazonS3, AmazonS3Builder};
 use object_store::path::Path;
 use object_store::{ObjectStore, ObjectStoreExt, WriteMultipart};
 
 use crate::config::S3Config;
 use crate::error::{AppError, AppResult};
 
-pub fn s3(cfg: &S3Config) -> Result<Arc<dyn ObjectStore>, String> {
+pub fn s3(cfg: &S3Config) -> Result<Arc<AmazonS3>, String> {
     let store = AmazonS3Builder::new()
         .with_endpoint(&cfg.endpoint)
         .with_bucket_name(&cfg.bucket)

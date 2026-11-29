@@ -12,7 +12,7 @@ Ids are UUID strings, timestamps RFC 3339 UTC strings (`2026-11-27T17:00:00Z`), 
 - **API tokens** (`fanout_…`, see [API tokens](#api-tokens)) work as `Authorization: Bearer` too. Their effective
   permissions are the user's *current* permissions intersected with the token's scopes. Tokens of kind `agent`
   (agent tokens, MCP OAuth tokens) may only *read* the REST API (`GET`/`HEAD`) and upload files (`POST /api/media`,
-  `POST /api/assets`); every change goes through [commands](#commands), so the approval gate cannot be skipped
+  `POST /api/assets` and the [upload sessions](#upload-sessions-chunked-resumable) under `/api/uploads`); every change goes through [commands](#commands), so the approval gate cannot be skipped
   (`403` otherwise).
 
 ## Errors
@@ -239,6 +239,45 @@ last change once it is `published`/`partially_failed`/`failed`. Counted as a ref
 target's own video, gallery items, any `media_id` inside the cover or the target options (captions, thumbnails …),
 `{ "kind": "media", "id": … }` sources anywhere in the post's `project`, thumbnails of planned/running A/B tests
 (and for 2 days after they finish) and the images of open manual tasks.
+
+### Upload sessions (chunked, resumable)
+
+`POST /api/media` and `POST /api/assets` carry the whole file in one request. Behind a reverse proxy that is fragile:
+Traefik v3 (Coolify) cuts requests whose body takes longer than 60 s (`respondingTimeouts.readTimeout`, answered with
+`504`), Cloudflare-style proxies refuse bodies over 100 MB. Upload sessions split the file into parts, each its own
+short request backed by one S3 multipart upload; a failed part is sent again on its own. Studio and CLI use them
+whenever the Hub offers them (they fall back to the single request on `404`/`405` from `POST /api/uploads`).
+
+Permission: `post.create` for `kind: "media"`, `asset.upload` for `kind: "asset"`. A session belongs to its creator;
+everybody else gets `404`. Agent tokens may use every session endpoint (like the single-request uploads).
+
+```ts
+type UploadSession = {
+  id: string; kind: 'media' | 'asset'; filename: string; content_type: string;
+  size: number;                     // total bytes
+  part_size: number;                // every part except the last has exactly this size; the last one the rest
+  part_count: number;
+  parts: { number: number; size: number }[];   // parts that arrived (ascending)
+  received_bytes: number;
+  status: 'open' | 'completed';
+  expires_at: string;               // 24 h after creation or the last part
+};
+```
+
+| Method & path | Body → Response |
+|---|---|
+| `POST /api/uploads` | `{ kind, filename, size, content_type?, part_size?, duration_ms?, width?, height?, folder_id?, tags?, license_note? }` → `201 UploadSession`. `part_size` 5–16 MiB (default 8 MiB, at most 10,000 parts). Same rules as the single request: allowed types for media (`400`), `size` ≤ `MAX_UPLOAD_BYTES` (`400`), quota (`409` when the file does not fit). `folder_id`, `tags` (normalized like `PATCH /api/assets/:id`) and `license_note` (≤ 500) only for assets; an unknown folder is `400`, never `404`. |
+| `PUT /api/uploads/:id/parts/:n` | **raw part bytes** (`n` from 1) → `UploadSession`. The body must have exactly the part's size (`400` otherwise, at most 16 MiB are read). Parts may arrive in any order and in parallel; sending a part again replaces it. `409` once completed. |
+| `GET /api/uploads/:id` | → `UploadSession` – after a failure, send only the parts missing in `parts`. |
+| `POST /api/uploads/:id/complete` | → `201 Media` / `201 Asset`, exactly as from the single-request endpoint (images get their dimensions from the file). All parts must be there (`400` names the missing ones); the quota is checked again (`409`, the session stays open). Calling it again after success → `200` with the same object, so a client may simply retry. |
+| `DELETE /api/uploads/:id` | → `204`; discards the parts. |
+
+Expired open sessions (no part for 24 h) are aborted by the daily `media_cleanup` job; completed ones are forgotten a
+day after completion. The Hub holds at most one part per request in memory.
+
+Client recipe (Studio and CLI): 8 MiB parts, sequentially; each part request has its own timeout (120 s) and up to 5
+attempts on network errors, `5xx`, `408` and `429` with exponential backoff (1 s, 2 s, 4 s …); before a retry
+`GET /api/uploads/:id` shows whether the part arrived after all. Cancel → `DELETE`.
 
 ### Posts
 
@@ -663,7 +702,7 @@ type Asset = {
 | `DELETE /api/assets/folders/:id` | `asset.manage` | → `204` (folder must be empty → else `409`) |
 | `GET /api/assets?folder_id=&kind=&q=` | `asset.view` | → `Asset[]`; `folder_id=root` lists assets without folder, absent = all |
 | `GET /api/assets/usage` | `asset.view` | → `{ bytes: number; quota_bytes: number \| null }` |
-| `POST /api/assets?filename=&folder_id=&duration_ms=&width=&height=` | `asset.upload` | **raw file bytes** → `Asset` (`409` if the quota would be exceeded) |
+| `POST /api/assets?filename=&folder_id=&duration_ms=&width=&height=` | `asset.upload` | **raw file bytes** → `Asset` (`409` if the quota would be exceeded). Large files: [upload sessions](#upload-sessions-chunked-resumable) with `kind: "asset"` (also take `tags` and `license_note`) |
 | `PATCH /api/assets/:id` | uploader or `asset.manage` | `{ name?, folder_id?, tags?, license_note? }` → `Asset` |
 | `DELETE /api/assets/:id` | uploader or `asset.manage` | → `204` |
 | `GET /api/assets/:id/content` | `asset.view` | → file bytes |
@@ -786,9 +825,11 @@ Catalog (risk in brackets; `*` = needs approval for agents):
 
 ¹ `post.update` needs approval for agents when the post is already approved, scheduled or published.
 
-Files are not uploaded through commands: `media.upload_info` returns the URL and headers for the raw upload
-(`POST /api/media?filename=…` for post media, `POST /api/assets?filename=…` for the asset library), which agent tokens
-may call directly; the returned id is then used as `media_id` in `post.create` / `post.update`.
+Files are not uploaded through commands: `media.upload_info` describes the upload, which agent tokens may do directly:
+`method`/`url`/`headers`/`body` create an [upload session](#upload-sessions-chunked-resumable), `steps` explain parts,
+resume and completion, and `single_request` is the one-request alternative for small files (`POST /api/media?filename=…`
+for post media, `POST /api/assets?filename=…` for the asset library). The returned id is then used as `media_id` in
+`post.create` / `post.update`.
 
 ### Proposals (approval gate)
 

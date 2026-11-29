@@ -2,15 +2,13 @@
 //! OAuth logins are refreshed transparently (access tokens live one hour, refresh tokens rotate).
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use futures_util::StreamExt;
-use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE};
+use fanout_connect::upload as hub_upload;
 use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio_util::io::ReaderStream;
 
 use crate::error::{Error, Result};
 use crate::session::{self, Session};
@@ -296,8 +294,10 @@ impl HubClient {
         })
     }
 
-    /// Streams a file to `POST /api/media` or `/api/assets`. `extra` adds query parameters
-    /// (`duration_ms`, `width`, `height`, `folder_id`). `progress(sent, total)` is called per chunk.
+    /// Uploads a file as post media or asset: in 8 MiB parts through the Hub's upload sessions (each part its
+    /// own request, retried on network errors and `5xx`), or in one request to `POST /api/media` /
+    /// `/api/assets` on Hubs without sessions. `extra` adds metadata (`duration_ms`, `width`, `height`,
+    /// `folder_id`). `progress(sent, total)` is called while bytes go out.
     pub async fn upload(
         &self,
         path: &Path,
@@ -305,48 +305,55 @@ impl HubClient {
         extra: &[(&str, String)],
         progress: impl Fn(u64, u64) + Send + Sync + 'static,
     ) -> Result<Value> {
-        let endpoint = match target {
-            UploadTarget::Media => "/api/media",
-            UploadTarget::Asset => "/api/assets",
-        };
-        let file = tokio::fs::File::open(path).await?;
-        let meta = file.metadata().await?;
-        if !meta.is_file() {
-            return Err(Error::invalid("Das ist keine Datei."));
-        }
-        let total = meta.len();
         let filename = path
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("upload")
             .to_owned();
-        let mut query: Vec<(&str, String)> = vec![("filename", filename)];
-        query.extend(extra.iter().filter(|(_, v)| !v.is_empty()).cloned());
-        let mut sent = 0u64;
-        let stream = ReaderStream::with_capacity(file, 256 * 1024).map(move |chunk| {
-            if let Ok(bytes) = &chunk {
-                sent += bytes.len() as u64;
-                progress(sent, total);
-            }
-            chunk
-        });
-        let token = self.token().await?;
-        let resp = self
-            .http
-            .post(self.url(endpoint))
-            .query(&query)
-            .bearer_auth(token)
-            .header(CONTENT_TYPE, content_type_for(path))
-            .header(CONTENT_LENGTH, total)
-            .body(reqwest::Body::wrap_stream(stream))
-            .send()
-            .await?;
-        let status = resp.status();
-        let value = parse_body(&resp.bytes().await?);
-        if !status.is_success() {
-            return Err(hub_error(status, &value));
+        let spec = hub_upload::Upload {
+            kind: match target {
+                UploadTarget::Media => hub_upload::Kind::Media,
+                UploadTarget::Asset => hub_upload::Kind::Asset,
+            },
+            path,
+            filename,
+            content_type: content_type_for(path).to_owned(),
+            params: extra
+                .iter()
+                .filter(|(_, v)| !v.is_empty())
+                .map(|(k, v)| ((*k).to_owned(), v.clone()))
+                .collect(),
+        };
+        let reply = hub_upload::upload(
+            &self.http,
+            &self.hub_url(),
+            self,
+            &spec,
+            &hub_upload::Options::default(),
+            Arc::new(progress),
+            Arc::default(),
+        )
+        .await
+        .map_err(|e| match e {
+            hub_upload::UploadError::Io(err) => Error::from(err),
+            hub_upload::UploadError::Canceled => Error::new("canceled", "Upload abgebrochen."),
+            other @ hub_upload::UploadError::Network(_) => Error::new("network", other.to_string()),
+        })?;
+        if !reply.is_success() {
+            let status = StatusCode::from_u16(reply.status).unwrap_or(StatusCode::BAD_GATEWAY);
+            return Err(hub_error(status, &reply.body));
         }
-        Ok(value)
+        Ok(reply.body)
+    }
+}
+
+impl hub_upload::Auth for HubClient {
+    async fn token(&self) -> Option<String> {
+        HubClient::token(self).await.ok()
+    }
+
+    async fn refresh(&self) -> bool {
+        HubClient::refresh(self).await.unwrap_or(false)
     }
 }
 

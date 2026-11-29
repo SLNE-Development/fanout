@@ -138,14 +138,18 @@ impl<S: Send + Sync> FromRequestParts<S> for PeerIp {
 
 /// Writes an agent token may send outside `/api/commands` (and `/mcp`): only the binary uploads, which have no
 /// command. Everything else that changes data goes through the commands, so the approval gate cannot be skipped.
-const AGENT_WRITE_PATHS: [&str; 2] = ["/api/media", "/api/assets"];
+/// The chunked upload sessions (`/api/uploads`, `/api/uploads/{id}/…`) count as uploads too.
+const AGENT_WRITE_PATHS: [&str; 3] = ["/api/media", "/api/assets", "/api/uploads"];
 
 fn agent_may_call(parts: &Parts) -> bool {
     if matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS) {
         return true;
     }
     let path = parts.extensions.get::<OriginalUri>().map_or_else(|| parts.uri.path().to_owned(), |u| u.0.path().to_owned());
-    path == "/mcp" || path.starts_with("/api/commands/") || AGENT_WRITE_PATHS.contains(&path.as_str())
+    path == "/mcp"
+        || path.starts_with("/api/commands/")
+        || AGENT_WRITE_PATHS.contains(&path.as_str())
+        || path.strip_prefix("/api/uploads/").is_some_and(|rest| !rest.is_empty() && !rest.contains(".."))
 }
 
 /// `(token id, kind, scopes, user id, email, name)` of an API token.

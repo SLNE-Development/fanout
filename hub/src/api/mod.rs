@@ -15,6 +15,7 @@ pub mod series;
 pub mod system;
 pub mod templates;
 pub mod trends;
+pub mod uploads;
 pub mod webhooks;
 
 use chrono::{DateTime, Utc};

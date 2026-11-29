@@ -507,6 +507,7 @@ async fn cleanup_job(state: &AppState) -> Result<(), JobError> {
         crate::storage::delete(state.store.as_ref(), &key).await?;
         sqlx::query("update media set deleted_at = now() where id = $1").bind(id).execute(&state.db).await.map_err(AppError::from)?;
     }
+    crate::api::uploads::cleanup(state).await?;
     sqlx::query("delete from oauth_states where created_at < now() - interval '1 hour'").execute(&state.db).await.map_err(AppError::from)?;
     sqlx::query("delete from sessions where expires_at < now()").execute(&state.db).await.map_err(AppError::from)?;
     crate::engage::cleanup(state).await?;

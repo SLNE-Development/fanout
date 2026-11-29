@@ -447,9 +447,16 @@ mod schema {
 
     #[derive(JsonSchema)]
     pub struct UploadInfo {
+        /// Erster Schritt des empfohlenen Upload-Ablaufs (Upload-Sitzung anlegen).
         method: String,
         url: String,
         headers: BTreeMap<String, String>,
+        /// JSON-Body für das Anlegen der Upload-Sitzung (size = Dateigröße in Bytes ergänzen).
+        body: Value,
+        /// Alle Schritte des Ablaufs in Teilen (Sitzung, Teile, Abschluss).
+        steps: Vec<String>,
+        /// Alternative für kleine Dateien: die ganze Datei in einem Request (scheitert hinter Proxys bei großen Dateien).
+        single_request: Value,
         /// Hinweise zum Upload.
         notes: String,
     }
@@ -530,24 +537,52 @@ async fn media_get(state: AppState, user: CurrentUser, id: Uuid) -> AppResult<Va
 }
 
 fn upload_info(state: &AppState, user: &CurrentUser, input: MediaUploadIn) -> AppResult<Value> {
-    let permission = if input.target == UploadTarget::Asset { "asset.upload" } else { "post.create" };
-    user.grants.require_anywhere(permission)?;
-    let mut url = state.cfg.public_base_url.clone();
-    url.set_path(if input.target == UploadTarget::Asset { "/api/assets" } else { "/api/media" });
+    let asset = input.target == UploadTarget::Asset;
+    user.grants.require_anywhere(if asset { "asset.upload" } else { "post.create" })?;
+    let base = state.cfg.public_base_url.as_str().trim_end_matches('/').to_owned();
+    let mut single = state.cfg.public_base_url.clone();
+    single.set_path(if asset { "/api/assets" } else { "/api/media" });
     {
-        let mut q = url.query_pairs_mut();
+        let mut q = single.query_pairs_mut();
         q.append_pair("filename", &input.filename);
-        if let (UploadTarget::Asset, Some(folder)) = (input.target, input.folder_id) {
+        if let (true, Some(folder)) = (asset, input.folder_id) {
             q.append_pair("folder_id", &folder.to_string());
         }
     }
     let content_type = crate::storage::content_type_for(&input.filename, None);
+    let mut body = json!({
+        "kind": if asset { "asset" } else { "media" },
+        "filename": input.filename,
+        "content_type": content_type,
+        "size": "<Dateigröße in Bytes>",
+        "part_size": crate::api::uploads::DEFAULT_PART_SIZE,
+    });
+    if let (true, Some(folder)) = (asset, input.folder_id) {
+        body["folder_id"] = json!(folder);
+    }
+    let part = crate::api::uploads::DEFAULT_PART_SIZE;
     Ok(json!({
         "method": "POST",
-        "url": url.to_string(),
-        "headers": { "Authorization": "Bearer <dein Token>", "Content-Type": content_type },
-        "notes": "Die Datei als rohen Request-Body senden (kein multipart). Optional duration_ms, width und height als \
-                  Query-Parameter anhängen. Die Antwort enthält die ID, die bei post.create/post.update als media_id dient.",
+        "url": format!("{base}/api/uploads"),
+        "headers": { "Authorization": "Bearer <dein Token>", "Content-Type": "application/json" },
+        "body": body,
+        "steps": [
+            format!("1. POST {base}/api/uploads mit dem JSON-Body → Sitzung mit id, part_size und part_count."),
+            format!("2. Die Datei in Stücke von part_size Bytes ({} MiB, das letzte Stück ist der Rest) teilen und jedes als rohen Body \
+                     senden: PUT {base}/api/uploads/<id>/parts/<n> (n ab 1, Reihenfolge egal, ein Teil darf wiederholt werden).",
+                    part / 1024 / 1024),
+            format!("3. Nach einem Fehler GET {base}/api/uploads/<id> → parts zeigt, welche Teile schon angekommen sind; nur die fehlenden erneut senden."),
+            format!("4. POST {base}/api/uploads/<id>/complete → die Mediendatei bzw. das Asset (wie beim Einzel-Upload). DELETE {base}/api/uploads/<id> bricht ab."),
+        ],
+        "single_request": {
+            "method": "POST",
+            "url": single.to_string(),
+            "headers": { "Authorization": "Bearer <dein Token>", "Content-Type": content_type },
+        },
+        "notes": "Empfohlen ist der Upload in Teilen: Jeder Request bleibt klein und kurz, so scheitern große Videos nicht an \
+                  Proxy-Zeitlimits. Für kleine Dateien (wenige MB) reicht single_request: die Datei als rohen Request-Body senden \
+                  (kein multipart). duration_ms, width und height gehören in den Sitzungs-Body bzw. als Query-Parameter an \
+                  single_request. Die Antwort enthält die ID, die bei post.create/post.update als media_id dient.",
     }))
 }
 
