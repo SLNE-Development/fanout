@@ -117,7 +117,7 @@ mod tests {
     fn shrinks_when_lines_do_not_fit_the_height() {
         let m = Measure::new(None);
         let (size, lines) = layout("eins zwei drei vier fünf sechs", 100.0, 300.0, 130.0, &m);
-        assert!(size < 100.0 && size >= 50.0, "{size}");
+        assert!((50.0..100.0).contains(&size), "{size}");
         assert!(lines.len() as f64 * size * LINE_HEIGHT <= 130.0 || size == 50.0);
         // Short text stays one line at full size; explicit newlines are kept.
         assert_eq!(
