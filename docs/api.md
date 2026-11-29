@@ -6,7 +6,7 @@ Ids are UUID strings, timestamps RFC 3339 UTC strings (`2026-11-27T17:00:00Z`), 
 ## Authentication
 
 - **Studio (desktop)** sends `Authorization: Bearer <token>` (token from `POST /api/auth/login`).
-- **Admin UI (browser)** relies on the `fanout_session` cookie that login sets (HttpOnly, SameSite=Strict).
+- **Admin UI (browser)** and the **mobile app** (PWA at `/m`, same origin) rely on the `fanout_session` cookie that login sets (HttpOnly, SameSite=Strict).
 - Both work on every endpoint. A missing/invalid session → `401`; missing permission → `403`.
 - Cookie-authenticated writes (anything but `GET`/`HEAD`/`OPTIONS`) need an `Origin` equal to the origin of `PUBLIC_BASE_URL` (or `Sec-Fetch-Site: same-origin`), otherwise `403`; further origins (e.g. the Vite dev server `http://localhost:5173`) can be allowed via `EXTRA_ALLOWED_ORIGINS` (comma-separated). Bearer requests are not affected.
 - **API tokens** (`fanout_…`, see [API tokens](#api-tokens)) work as `Authorization: Bearer` too. Their effective
@@ -226,6 +226,7 @@ type AuditEntry = {
 |---|---|
 | `POST /api/media?filename=&duration_ms=&width=&height=` | **raw file bytes** as body, `Content-Type` = file type → `Media`. Allowed: video (`video/mp4`, `quicktime`, `webm`, `x-m4v`), image (`image/jpeg`, `png`, `webp`, `gif`) or subtitle by extension (`.vtt` → `text/vtt`, `.srt` → `application/x-subrip`, type forced); else `400`. Optional total cap `MEDIA_QUOTA_BYTES` (`409` when full). Max size `MAX_UPLOAD_BYTES` (default 4 GiB). For images the Hub reads `width`/`height` from the file header itself (the query values are only a fallback); they drive the aspect-ratio checks. |
 | `GET /api/media/:id/content` | → file bytes (`post.view`; only own uploads or media of a post the caller can view, else `404`). Served with `Content-Security-Policy: sandbox; default-src 'none'`; everything except video/image as `attachment`. |
+| `GET /api/media/:id/stream` | Same file, permission check and headers as `/content`, for players (`<video>`, `<img>`; works with the session cookie). Supports a single HTTP range (`Range: bytes=0-1`, `bytes=500-`, `bytes=-500`) → `206` with `Content-Range`; always `Accept-Ranges: bytes`; several ranges or an unknown unit → the whole file (`200`); a start beyond the end → `416` with `Content-Range: bytes */<size>`. `Cache-Control: private, max-age=300`. Safari/iOS only plays video from servers that answer range requests. |
 
 ### Posts
 

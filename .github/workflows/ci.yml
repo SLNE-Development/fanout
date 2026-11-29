@@ -84,6 +84,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r typecheck
       - run: pnpm --filter @fanout/admin build
+      - run: pnpm --filter @fanout/mobile build
       - run: pnpm --filter @fanout/studio build
 
   studio:

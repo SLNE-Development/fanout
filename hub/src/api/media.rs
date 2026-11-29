@@ -227,6 +227,78 @@ pub async fn content(State(state): State<AppState>, user: CurrentUser, Path(id):
     Ok(file_response(body, &content_type, size, &filename))
 }
 
+/// One byte range `start..end` (end exclusive) of a file of `size` bytes, parsed from a `Range` header.
+/// `None` = serve the whole file (no header, another unit, several ranges, or garbage – RFC 9110 lets a server
+/// ignore those); `Err(())` = unsatisfiable (416).
+fn parse_range(header: Option<&str>, size: u64) -> Result<Option<(u64, u64)>, ()> {
+    let Some(spec) = header.and_then(|h| h.trim().strip_prefix("bytes=")) else { return Ok(None) };
+    if spec.contains(',') {
+        return Ok(None);
+    }
+    let Some((first, last)) = spec.trim().split_once('-') else { return Ok(None) };
+    let (first, last) = (first.trim(), last.trim());
+    let range = if first.is_empty() {
+        // suffix: the last N bytes
+        let Ok(n) = last.parse::<u64>() else { return Ok(None) };
+        if n == 0 || size == 0 {
+            return Err(());
+        }
+        (size.saturating_sub(n), size)
+    } else {
+        let Ok(start) = first.parse::<u64>() else { return Ok(None) };
+        let end = if last.is_empty() {
+            size
+        } else {
+            let Ok(l) = last.parse::<u64>() else { return Ok(None) };
+            if l < start {
+                return Ok(None);
+            }
+            l.saturating_add(1).min(size)
+        };
+        if start >= size {
+            return Err(());
+        }
+        (start, end)
+    };
+    Ok(Some(range))
+}
+
+/// Streams a post media file for players (`<video>`/`<img>`): like `/content`, plus HTTP range requests, which
+/// Safari/iOS needs to play video at all and every browser uses for seeking.
+pub async fn stream(State(state): State<AppState>, user: CurrentUser, Path(id): Path<Uuid>, headers: HeaderMap) -> AppResult<Response> {
+    user.grants.require_anywhere("post.view")?;
+    let (key, content_type, size, filename, owner) = stored(&state, id).await?;
+    if owner != Some(user.id) && !viewable_via_post(&state, &user, id).await? {
+        return Err(AppError::NotFound);
+    }
+    let total = size.max(0) as u64;
+    let range = parse_range(headers.get(header::RANGE).and_then(|v| v.to_str().ok()), total);
+    let mut response = match range {
+        Err(()) => {
+            let mut r = (StatusCode::RANGE_NOT_SATISFIABLE, Body::empty()).into_response();
+            if let Ok(v) = HeaderValue::from_str(&format!("bytes */{total}")) {
+                r.headers_mut().insert(header::CONTENT_RANGE, v);
+            }
+            r
+        }
+        Ok(None) => file_response(storage::get_body(state.store.as_ref(), &key).await?, &content_type, size, &filename),
+        Ok(Some((start, end))) => {
+            let body = storage::get_range_body(state.store.as_ref(), &key, start, end).await?;
+            let mut r = file_response(body, &content_type, (end - start) as i64, &filename);
+            *r.status_mut() = StatusCode::PARTIAL_CONTENT;
+            if let Ok(v) = HeaderValue::from_str(&format!("bytes {start}-{}/{total}", end - 1)) {
+                r.headers_mut().insert(header::CONTENT_RANGE, v);
+            }
+            r
+        }
+    };
+    let h = response.headers_mut();
+    h.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    // Per user (cookie/bearer), never in shared caches.
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=300"));
+    Ok(response)
+}
+
 #[derive(Deserialize)]
 pub struct SignedQuery {
     exp: i64,
@@ -246,6 +318,22 @@ pub async fn public(State(state): State<AppState>, Path(id): Path<Uuid>, Query(q
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ranges() {
+        assert_eq!(parse_range(None, 100), Ok(None));
+        assert_eq!(parse_range(Some("bytes=0-1"), 100), Ok(Some((0, 2))));
+        assert_eq!(parse_range(Some("bytes=10-"), 100), Ok(Some((10, 100))));
+        assert_eq!(parse_range(Some("bytes=90-500"), 100), Ok(Some((90, 100))));
+        assert_eq!(parse_range(Some("bytes=-30"), 100), Ok(Some((70, 100))));
+        assert_eq!(parse_range(Some("bytes=-300"), 100), Ok(Some((0, 100))));
+        assert_eq!(parse_range(Some("bytes=100-"), 100), Err(()));
+        assert_eq!(parse_range(Some("bytes=-0"), 100), Err(()));
+        assert_eq!(parse_range(Some("bytes=0-1,5-6"), 100), Ok(None));
+        assert_eq!(parse_range(Some("items=0-1"), 100), Ok(None));
+        assert_eq!(parse_range(Some("bytes=5-2"), 100), Ok(None));
+        assert_eq!(parse_range(Some("bytes=abc"), 100), Ok(None));
+    }
 
     #[test]
     fn upload_types() {
