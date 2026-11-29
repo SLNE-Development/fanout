@@ -52,7 +52,6 @@ fn clip(text: &str, max: usize) -> String {
     if text.chars().count() <= max { text.to_owned() } else { format!("{}…", text.chars().take(max).collect::<String>()) }
 }
 
-/// A German one-liner for the approver: the command title plus the post title or the input.
 /// "01.12.2026, 18:00 Uhr" (Berlin time) for an RFC 3339 timestamp; anything unparsable is shown as it is.
 fn local_time(at: &str) -> String {
     match DateTime::parse_from_rfc3339(at) {
@@ -61,19 +60,64 @@ fn local_time(at: &str) -> String {
     }
 }
 
+fn uuid_field(input: &Value, field: &str) -> Option<Uuid> {
+    input.get(field).and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok())
+}
+
+/// What a command acts on, in words: the post, idea, template, asset or platform comment behind the ids in its
+/// input. `None` when the command has no such subject (or it is gone).
+async fn subject(state: &AppState, command: &str, input: &Value) -> AppResult<Option<String>> {
+    let one = |sql: &'static str, id: Uuid| async move {
+        sqlx::query_as::<_, (String,)>(sql).bind(id).fetch_optional(&state.db).await.map(|r| r.map(|(t,)| format!("„{}“", clip(&t, 120))))
+    };
+    let id = uuid_field(input, "id");
+    Ok(match (command, id) {
+        (c, Some(id)) if c.starts_with("post.") => one("select title from posts where id = $1", id).await?,
+        ("idea.delete", Some(id)) => one("select title from ideas where id = $1", id).await?,
+        ("template.delete", Some(id)) => one("select name from templates where id = $1", id).await?,
+        ("asset.delete", Some(id)) => one("select name from assets where id = $1", id).await?,
+        ("abtest.cancel", Some(id)) => {
+            one("select p.title from ab_tests a join post_targets t on t.id = a.target_id join posts p on p.id = t.post_id where a.id = $1", id).await?
+        }
+        ("manual_task.done", Some(id)) => one("select p.title from manual_tasks m join posts p on p.id = m.post_id where m.id = $1", id).await?,
+        ("comment.reply" | "comment.hide", Some(id)) => {
+            let row: Option<(String, String)> =
+                sqlx::query_as("select author_name, text from comments where id = $1").bind(id).fetch_optional(&state.db).await?;
+            row.map(|(author, text)| {
+                let author = if author.is_empty() { "unbekannt".to_owned() } else { clip(&author, 60) };
+                format!("Kommentar von {author}: „{}“", clip(&text, 80))
+            })
+        }
+        ("abtest.create", _) => match uuid_field(input, "target_id") {
+            Some(target) => one("select p.title from post_targets t join posts p on p.id = t.post_id where t.id = $1", target).await?,
+            None => None,
+        },
+        _ => None,
+    })
+}
+
+/// A German one-liner for the approver: the command title plus what it acts on (post title, idea, comment …),
+/// a planned time and, for replies, the text. Unknown inputs fall back to the raw JSON.
 async fn summarize(state: &AppState, cmd: &Command, input: &Value) -> AppResult<String> {
-    let post_id = input.get("id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok()).filter(|_| cmd.name.starts_with("post."));
     let mut text = cmd.title.to_owned();
-    if let Some(id) = post_id {
-        let title: Option<(String,)> = sqlx::query_as("select title from posts where id = $1").bind(id).fetch_optional(&state.db).await?;
-        if let Some((title,)) = title {
-            text.push_str(&format!(" – „{}“", clip(&title, 120)));
+    match subject(state, cmd.name, input).await? {
+        Some(subject) => {
+            text.push_str(" – ");
+            text.push_str(&subject);
+            if let Some(at) = input.get("scheduled_at").and_then(Value::as_str) {
+                text.push_str(&format!(" ({})", local_time(at)));
+            }
+            if cmd.name == "comment.reply"
+                && let Some(reply) = input.get("text").and_then(Value::as_str)
+            {
+                text.push_str(&format!(" – Antwort: „{}“", clip(reply, 120)));
+            }
+            if cmd.name == "comment.hide" && input.get("hidden").and_then(Value::as_bool) == Some(false) {
+                text.push_str(" (wieder einblenden)");
+            }
         }
-        if let Some(at) = input.get("scheduled_at").and_then(Value::as_str) {
-            text.push_str(&format!(" ({})", local_time(at)));
-        }
-    } else if input.as_object().is_some_and(|o| !o.is_empty()) {
-        text.push_str(&format!(" – {}", clip(&input.to_string(), 200)));
+        None if input.as_object().is_some_and(|o| !o.is_empty()) => text.push_str(&format!(" – {}", clip(&input.to_string(), 200))),
+        None => {}
     }
     Ok(text)
 }
