@@ -254,8 +254,15 @@ impl<'a> Builder<'a> {
         )
     }
 
-    /// Video and audio labels for a segment.
-    fn segment(&mut self, seg: &Segment) -> (Option<String>, String) {
+    /// Frames between two timeline positions. Segments are cut to whole frames from their *cumulative*
+    /// timeline position, so per-clip rounding never adds up (A/V drift, cuts drifting off the beat).
+    fn frames_between(&self, start_ms: u64, end_ms: u64) -> u64 {
+        let f = |ms: u64| (ms as f64 * self.fps / 1000.0).round() as u64;
+        f(end_ms).saturating_sub(f(start_ms)).max(1)
+    }
+
+    /// Video and audio labels for a segment; the video is `frames` long.
+    fn segment(&mut self, seg: &Segment, frames: u64) -> (Option<String>, String) {
         let src_s = secs(seg.src_len_ms);
         let out_s = secs(seg.out_ms());
         let pre = if seg.facts.is_image {
@@ -333,7 +340,10 @@ impl<'a> Builder<'a> {
             }
             f.push("format=yuv420p".into());
             f.push("setsar=1".into());
-            f.push(format!("trim=duration={out_s}"));
+            // `trim=duration` keeps every frame that *starts* before the end, i.e. rounds each clip up to
+            // whole frames: with many short clips the picture fell behind the (exact) audio, music and
+            // subtitles – 78 ms after 8 cuts at 30 fps.
+            f.push(format!("trim=end_frame={frames}"));
             let l = self.label("v");
             self.chain(format!("{}{l}", f.join(",")));
             Some(l)
@@ -519,10 +529,21 @@ pub fn build(project: &Project, facts: &Facts, opts: &GraphOptions) -> Result<Pl
 
     // --- main timeline -------------------------------------------------------------------------
     let mut parts = Vec::new();
+    let mut cursor = 0u64;
     for (i, clip) in project.video.iter().enumerate() {
         let seg = clip_segment(clip, facts, i)?;
-        let (v, a) = b.segment(&seg);
-        parts.push((v, a, seg.out_ms(), seg.crossfade_ms));
+        let len = seg.out_ms();
+        // Same overlap rule as `join`.
+        let xf = if i == 0 {
+            0
+        } else {
+            seg.crossfade_ms.min(cursor / 2).min(len / 2)
+        };
+        let start = cursor - xf;
+        let frames = b.frames_between(start, start + len);
+        cursor = start + len;
+        let (v, a) = b.segment(&seg, frames);
+        parts.push((v, a, len, seg.crossfade_ms));
     }
     if parts.is_empty() {
         return Err(MediaError::InvalidProject(vec![
@@ -812,15 +833,20 @@ pub fn build(project: &Project, facts: &Facts, opts: &GraphOptions) -> Result<Pl
     let mut total_ms = main_ms;
     if project.intro.is_some() || project.outro.is_some() {
         let mut parts = Vec::new();
+        let mut before = 0u64;
         if let Some(r) = &project.intro {
             let seg = ref_segment(r, facts, "intro")?;
-            let (sv, sa) = b.segment(&seg);
+            let frames = b.frames_between(0, seg.out_ms());
+            let (sv, sa) = b.segment(&seg, frames);
             parts.push((sv, sa, seg.out_ms(), 0));
+            before = seg.out_ms();
         }
         parts.push((v.clone(), a.clone(), main_ms, 0));
         if let Some(r) = &project.outro {
             let seg = ref_segment(r, facts, "outro")?;
-            let (sv, sa) = b.segment(&seg);
+            let start = before + main_ms;
+            let frames = b.frames_between(start, start + seg.out_ms());
+            let (sv, sa) = b.segment(&seg, frames);
             parts.push((sv, sa, seg.out_ms(), 0));
         }
         let (jv, ja, len) = b.join(parts);
@@ -1012,14 +1038,51 @@ mod tests {
         assert_eq!(plan.inputs.len(), 2);
         assert_eq!(plan.inputs[0].pre_args, ["-ss", "1", "-t", "2"]);
         let expected = "\
-[0:v]setpts=PTS-STARTPTS,fps=30,scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,format=yuv420p,setsar=1,trim=duration=2[v1];
+[0:v]setpts=PTS-STARTPTS,fps=30,scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,format=yuv420p,setsar=1,trim=end_frame=60[v1];
 [0:a]asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=1,apad,atrim=end=2[a2];
-[1:v]setpts=PTS-STARTPTS,fps=30,scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,format=yuv420p,setsar=1,trim=duration=1[v3];
+[1:v]setpts=PTS-STARTPTS,fps=30,scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,format=yuv420p,setsar=1,trim=end_frame=30[v3];
 anullsrc=r=48000:cl=stereo,atrim=end=1[a4];
 [v1][a2][v3][a4]concat=n=2:v=1:a=1[v5][a6];
 [v5]format=yuv420p[vout];
 [a6]anull[aout]";
         assert_eq!(plan.filter, expected);
+    }
+
+    /// Regression: eight 1818 ms clips (one bar at 132 BPM) at 30 fps were cut to 55 frames each (440 in
+    /// total = 14.67 s) while audio, music and subtitles run 14.544 s – the picture drifted 2–3 frames
+    /// late by the last cut. Cumulative rounding keeps the total at round(14.544 s × 30) = 436 frames and
+    /// every cut within half a frame of its timeline time.
+    #[test]
+    fn many_short_clips_do_not_drift() {
+        let mut p = Project::new(1080, 1920, 30.0);
+        for _ in 0..8 {
+            p.video.push(clip("a.mp4", 0, 1818));
+        }
+        p.audio_fx.loudness_lufs = None;
+        let plan = plan(&p, Preset::Reels, LoudnormStage::Off, false);
+        let frames: Vec<u64> = plan
+            .filter
+            .split("trim=end_frame=")
+            .skip(1)
+            .map(|r| {
+                r.split(|c: char| !c.is_ascii_digit())
+                    .next()
+                    .unwrap()
+                    .parse()
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(frames.len(), 8);
+        assert_eq!(frames.iter().sum::<u64>(), 436);
+        let mut acc = 0u64;
+        for (i, f) in frames.iter().enumerate() {
+            acc += f;
+            let cut_ms = (i as f64 + 1.0) * 1818.0;
+            assert!(
+                (acc as f64 * 1000.0 / 30.0 - cut_ms).abs() <= 1000.0 / 60.0 + 1e-9,
+                "cut {i}"
+            );
+        }
     }
 
     #[test]
