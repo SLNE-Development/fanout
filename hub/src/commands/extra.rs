@@ -385,6 +385,18 @@ fn idea_delete_check(s: AppState, u: CurrentUser, v: Value) -> super::CheckFutur
     })
 }
 
+/// `post.publish` on the channel of the manual task in `id` (marking it done publishes the target).
+fn manual_task_check(s: AppState, u: CurrentUser, v: Value) -> super::CheckFuture {
+    Box::pin(async move {
+        let row: Option<(Uuid,)> = sqlx::query_as("select channel_id from manual_tasks where id = $1").bind(id_of(&v, "id")?).fetch_optional(&s.db).await?;
+        let (channel,) = row.ok_or(AppError::NotFound)?;
+        if !u.grants.has_on("post.view", channel) {
+            return Err(AppError::NotFound);
+        }
+        forbid_unless(u.grants.has_on("post.publish", channel))
+    })
+}
+
 // ---------- catalog ----------
 
 pub fn all() -> Vec<Command> {
@@ -505,7 +517,8 @@ pub fn all() -> Vec<Command> {
         command("manual_task.done", "Aufgabe erledigt", "Markiert einen von Hand geposteten Community-Post als erledigt; der Kanal gilt dann als veröffentlicht.")
             .perm(&["post.publish"])
             .scoped()
-            .risk(Write)
+            .risk(Publish)
+            .authorize(manual_task_check)
             .run(|s, u, i: TaskDoneIn| async move {
                 let id = i.id;
                 out(community::task_done(State(s), u, Path(id), Some(Json(conv(i)?))).await?)
