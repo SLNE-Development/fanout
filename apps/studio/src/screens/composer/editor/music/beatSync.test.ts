@@ -6,6 +6,7 @@ import {
   cutGrid,
   cutTimes,
   energyOrder,
+  keepSourceOrder,
   pickSegments,
   placeGrid,
   sharpnessFactor,
@@ -103,6 +104,14 @@ describe('beatCut', () => {
     const clips = [clip(0, 4000), clip(0, 4000)];
     const order = energyOrder(clips, [{ sourceDuration: null, energy: 0.9 }, { sourceDuration: null, energy: 0.1 }], g);
     expect(order).toEqual([1, 0]);
+  });
+
+  it('keeps the segments of one source in their original order', () => {
+    const src = (path: string, inMs: number): Clip => ({ ...clip(inMs, inMs + 1000), source: { kind: 'path', path } });
+    // speech.mp4 twice (0 s and 5 s), broll.mp4 once; energy put the later speech part first.
+    const clips = [src('speech.mp4', 0), src('speech.mp4', 5000), src('broll.mp4', 0)];
+    expect(keepSourceOrder([1, 2, 0], clips)).toEqual([0, 2, 1]);
+    expect(keepSourceOrder([2, 0, 1], clips)).toEqual([2, 0, 1]);
   });
 });
 

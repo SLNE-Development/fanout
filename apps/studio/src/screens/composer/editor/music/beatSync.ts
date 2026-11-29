@@ -146,7 +146,7 @@ export function beatCut(clips: Clip[], facts: (ClipFacts | undefined)[], grid: T
   const align = opts.alignMoments ?? opts.unit === 'energy';
   const points = cutGrid(grid, opts.unit);
   let order = clips.map((_, i) => i);
-  if (opts.order === 'energy' && clips.length > 1) order = energyOrder(clips, facts, grid);
+  if (opts.order === 'energy' && clips.length > 1) order = keepSourceOrder(energyOrder(clips, facts, grid), clips);
 
   const out: Clip[] = [];
   const cuts: number[] = [];
@@ -205,6 +205,25 @@ export function energyOrder(clips: Clip[], facts: (ClipFacts | undefined)[], gri
   const ranked = clipEnergy.map((e, i) => ({ e, i })).sort((a, b) => b.e - a.e || a.i - b.i);
   const result = new Array<number>(clips.length);
   slots.forEach((s, rank) => (result[s.i] = ranked[rank]!.i));
+  return result;
+}
+
+/**
+ * Several segments of one source keep their original order (the slots they got stay, only who fills them is sorted):
+ * someone speaking in a clip must not answer before the question, and the subtitles stay chronological.
+ * `clips` must list each source's segments in source order (as segment picking and the timeline do).
+ */
+export function keepSourceOrder(order: number[], clips: Clip[]): number[] {
+  const bySource = new Map<string, number[]>();
+  order.forEach((clipIndex, slot) => {
+    const key = JSON.stringify(clips[clipIndex]!.source);
+    bySource.set(key, [...(bySource.get(key) ?? []), slot]);
+  });
+  const result = [...order];
+  for (const slots of bySource.values()) {
+    const members = slots.map((slot) => order[slot]!).sort((a, b) => a - b);
+    slots.forEach((slot, n) => (result[slot] = members[n]!));
+  }
   return result;
 }
 
