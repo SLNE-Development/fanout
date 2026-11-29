@@ -4,6 +4,7 @@
  * `in_ms`/`out_ms` are source times (see lib/project.ts).
  */
 import { clipTimelineMs, MAX_SPEED, MIN_SPEED, timelineMs, type AudioTrack, type Clip, type MediaSource, type Overlay, type Project } from '../../../lib/project';
+import { fitKeyframesToClip } from './panels/effects/keyframes';
 
 /** Shortest clip the editor allows (ms of timeline). */
 export const MIN_CLIP_MS = 100;
@@ -156,7 +157,8 @@ export function trimClip(p: Project, index: number, edge: 'start' | 'end', sourc
   const target = { ...clip };
   if (edge === 'start') target.in_ms = Math.round(Math.min(Math.max(0, sourceMs), clip.out_ms - minSource));
   else target.out_ms = Math.round(Math.max(Math.min(max, sourceMs), clip.in_ms + minSource));
-  (next.video ?? [])[index] = target;
+  // Crop/zoom keys must stay inside the clip (the renderer rejects them otherwise).
+  (next.video ?? [])[index] = fitKeyframesToClip(target);
   const delta = clipTimelineMs(target) - clipTimelineMs(clip);
   return clampToTimeline(ripple(next, span.end, delta));
 }

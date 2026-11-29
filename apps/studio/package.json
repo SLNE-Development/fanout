@@ -14,6 +14,7 @@
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@fanout/ui": "workspace:*",
+    "@mediapipe/tasks-vision": "^1.2.3",
     "@tanstack/react-query": "^5.108.4",
     "@tauri-apps/api": "^2.12.5",
     "@tauri-apps/plugin-dialog": "^2.8.4",
@@ -35,6 +36,6 @@
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   }
 }

@@ -128,6 +128,32 @@ fn ease(e: Easing, p: &str) -> String {
     }
 }
 
+/// Ken Burns move for a still image that already covers `w`x`h`: zoom 1 → 1.12 over `dur_ms` with a slow
+/// horizontal pan (direction alternates with `index` so consecutive images do not all drift the same way).
+fn ken_burns(w: u32, h: u32, dur_ms: u64, fps: f64, index: usize) -> String {
+    let frames = ((dur_ms as f64 / 1000.0) * fps).round().max(1.0);
+    let p = format!("min(1,on/{})", num(frames));
+    let (x0, x1) = if index.is_multiple_of(2) {
+        (0.44, 0.56)
+    } else {
+        (0.56, 0.44)
+    };
+    let z = format!("1+0.12*{p}");
+    let cx = format!("{}+{}*{p}", num(x0), num(x1 - x0));
+    let x = format!("clip(iw*({cx})-iw/zoom/2,0,iw-iw/zoom)");
+    let y = "(ih-ih/zoom)/2".to_string();
+    // Upscale first: zoompan positions on whole pixels, 2x halves the jitter.
+    format!(
+        "scale={}:{},zoompan=z={}:x={}:y={}:d=1:s={w}x{h}:fps={}",
+        w * 2,
+        h * 2,
+        fv(&z),
+        fv(&x),
+        fv(&y),
+        num(fps)
+    )
+}
+
 /// Piecewise expression over keyframes `(time_s, value, easing_into_this_key)` in variable `var`.
 /// Constant before the first and after the last keyframe.
 pub fn keyframe_expr(var: &str, keys: &[(f64, f64, Easing)]) -> String {
@@ -601,8 +627,11 @@ pub fn build(project: &Project, facts: &Facts, opts: &GraphOptions) -> Result<Pl
                         format!("[{k}:v]setpts=PTS-STARTPTS"),
                         format!("fps={}", num(b.fps)),
                         fit,
-                        "format=yuva420p".into(),
                     ];
+                    if o.ken_burns && still && o.kind != OverlayKind::Image {
+                        chain.push(ken_burns(rw, rh, dur, b.fps, i));
+                    }
+                    chain.push("format=yuva420p".into());
                     if let Some(fd) = &fade {
                         chain.push(format!("fade=t=in:st=0:d={fd}:alpha=1"));
                         chain.push(format!(
@@ -1073,6 +1102,7 @@ anullsrc=r=48000:cl=stereo,atrim=end=1[a4];
                 align: TextAlign::Center,
             }),
             fade_ms: 200,
+            ken_burns: false,
         });
         p.overlays.push(Overlay {
             id: "b".into(),
@@ -1085,6 +1115,7 @@ anullsrc=r=48000:cl=stereo,atrim=end=1[a4];
             opacity: 1.0,
             text: None,
             fade_ms: 0,
+            ken_burns: false,
         });
         p.subtitles = Some(Subtitles {
             cues: vec![],
@@ -1141,6 +1172,36 @@ anullsrc=r=48000:cl=stereo,atrim=end=1[a4];
                 .iter()
                 .any(|i| i.path == "logo.png" && i.pre_args.contains(&"10".to_string()))
         );
+    }
+
+    #[test]
+    fn broll_image_ken_burns() {
+        let mut p = Project::new(1080, 1920, 30.0);
+        p.video.push(clip("a.mp4", 0, 10_000));
+        let broll = |id: &str, start_ms: u64, ken_burns: bool| Overlay {
+            id: id.into(),
+            kind: OverlayKind::Broll,
+            source: Some(MediaSource::path("logo.png")),
+            start_ms,
+            end_ms: start_ms + 2000,
+            in_ms: 0,
+            rect: Rect::FULL,
+            opacity: 1.0,
+            text: None,
+            fade_ms: 0,
+            ken_burns,
+        };
+        p.overlays.push(broll("k", 1000, true));
+        p.overlays.push(broll("s", 5000, false));
+        let f = plan(&p, Preset::Master, LoudnormStage::Off, false).filter;
+        assert!(
+            f.contains(r"crop=1080:1920,scale=2160:3840,zoompan=z=1+0.12*min(1\,on/60):x=clip(iw*(0.44+0.12*min(1\,on/60))-iw/zoom/2\,0\,iw-iw/zoom):y=(ih-ih/zoom)/2:d=1:s=1080x1920:fps=30,format=yuva420p"),
+            "{f}"
+        );
+        assert_eq!(f.matches("zoompan").count(), 1, "{f}");
+        // Off by default and not written to JSON then.
+        let json = serde_json::to_value(&p.overlays[1]).unwrap();
+        assert!(json.get("ken_burns").is_none());
     }
 
     #[test]

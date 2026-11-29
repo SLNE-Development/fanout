@@ -13,6 +13,7 @@ import { timelineMs, type Clip, type MediaSource, type Project } from '../../../
 import { useEditor, usePlayhead } from './EditorContext';
 import { MARKER_COLOR, MARKER_LABEL, setMarkerStatus } from './markers';
 import { clipSpans, clampToTimeline, dropIndex, moveClip, snap, snapCandidates, sourceKey, timelineTimeOf, trimClip, type ClipSpan } from './ops';
+import { useTimelineLanes } from './timelineLanes';
 
 const LABEL_W = 92;
 const PAD_END = 160;
@@ -40,6 +41,7 @@ export function Timeline({ zoom, setZoom }: { zoom: number; setZoom: (z: number)
   const scrollRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [snapLine, setSnapLine] = useState<number | null>(null);
+  const lanes = useTimelineLanes();
   const total = timelineMs(project);
   const px = zoom / 1000; // px per ms
   const spans = useMemo(() => clipSpans(project), [project]);
@@ -195,17 +197,19 @@ export function Timeline({ zoom, setZoom }: { zoom: number; setZoom: (z: number)
   const ticks: number[] = [];
   for (let t = 0; t <= total + PAD_END / px; t += step) ticks.push(t);
 
-  const rows: { key: keyof typeof ROW; label: string }[] = [
-    { key: 'ruler', label: '' },
-    { key: 'video', label: 'Video' },
-    { key: 'wave', label: 'Ton' },
-    { key: 'overlays', label: 'Einblendungen' },
-    { key: 'audio', label: 'Musik' },
-    { key: 'subtitles', label: 'Untertitel' },
-    { key: 'markers', label: 'Marker' },
+  const rows: { key: string; label: string; height: number }[] = [
+    { key: 'ruler', label: '', height: ROW.ruler },
+    { key: 'video', label: 'Video', height: ROW.video },
+    { key: 'wave', label: 'Ton', height: ROW.wave },
+    // Lanes from feature packages (timelineLanes.ts) sit under the clip's sound.
+    ...lanes.map((l) => ({ key: `lane:${l.id}`, label: l.label, height: l.height })),
+    { key: 'overlays', label: 'Einblendungen', height: ROW.overlays },
+    { key: 'audio', label: 'Musik', height: ROW.audio },
+    { key: 'subtitles', label: 'Untertitel', height: ROW.subtitles },
+    { key: 'markers', label: 'Marker', height: ROW.markers },
   ];
-  const top = (key: keyof typeof ROW) => rows.slice(0, rows.findIndex((r) => r.key === key)).reduce((sum, r) => sum + ROW[r.key], 0);
-  const height = rows.reduce((sum, r) => sum + ROW[r.key], 0);
+  const top = (key: string) => rows.slice(0, rows.findIndex((r) => r.key === key)).reduce((sum, r) => sum + r.height, 0);
+  const height = rows.reduce((sum, r) => sum + r.height, 0);
 
   const selectedMarker = selection?.kind === 'marker' ? project.markers?.find((m) => m.id === selection.id) : undefined;
 
@@ -213,7 +217,7 @@ export function Timeline({ zoom, setZoom }: { zoom: number; setZoom: (z: number)
     <div className="flex min-h-0 border-t border-line bg-surface-sunken select-none" aria-label="Zeitleiste">
       <div className="shrink-0 border-r border-line bg-surface" style={{ width: LABEL_W }}>
         {rows.map((r) => (
-          <div key={r.key} className="flex items-center border-b border-line/60 px-2 text-micro font-medium text-muted" style={{ height: ROW[r.key] }}>
+          <div key={r.key} className="flex items-center border-b border-line/60 px-2 text-micro font-medium text-muted" style={{ height: r.height }}>
             {r.label}
           </div>
         ))}
@@ -256,6 +260,10 @@ export function Timeline({ zoom, setZoom }: { zoom: number; setZoom: (z: number)
           {drag?.kind === 'move-clip' && drag.moved && drag.over !== null && (
             <DropIndicator x={(clipSpans(project).filter((s) => s.index !== drag.index)[drag.over - 1]?.end ?? 0) * px} top={top('video')} height={ROW.video} />
           )}
+
+          {lanes.map((l) => (
+            <l.component key={l.id} px={px} top={top(`lane:${l.id}`)} height={l.height} />
+          ))}
 
           {/* Overlays */}
           {(project.overlays ?? []).map((o) => (

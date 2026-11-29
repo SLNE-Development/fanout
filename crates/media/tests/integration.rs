@@ -333,6 +333,7 @@ fn full_project(f: &Fixtures) -> Project {
             align: TextAlign::Center,
         }),
         fade_ms: 200,
+        ken_burns: false,
     });
     p.overlays.push(Overlay {
         id: "b".into(),
@@ -350,6 +351,7 @@ fn full_project(f: &Fixtures) -> Project {
         opacity: 0.9,
         text: None,
         fade_ms: 0,
+        ken_burns: false,
     });
     p.overlays.push(Overlay {
         id: "i".into(),
@@ -367,6 +369,7 @@ fn full_project(f: &Fixtures) -> Project {
         opacity: 0.7,
         text: None,
         fade_ms: 100,
+        ken_burns: false,
     });
     p.audio.push(AudioTrack {
         id: "m".into(),

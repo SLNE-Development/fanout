@@ -7,6 +7,7 @@ import type { Corner } from '../../../lib/project';
 import { useEditor } from './EditorContext';
 import { sourceKey } from './ops';
 import type { Playback } from './playback';
+import { PreviewLayers } from './previewLayers';
 import { SAFE_ZONES } from './safeZones';
 
 function watermarkStyle(position: Corner | undefined, size: number, margin: number, opacity: number): CSSProperties {
@@ -73,6 +74,7 @@ export function PreviewPlayer({ playback, urls }: { playback: Playback; urls: Re
             )}
           </>
         )}
+        {!previewRender.src && <PreviewLayers playback={playback} />}
         {safeZone &&
           SAFE_ZONES[safeZone].map((z) => (
             <div
