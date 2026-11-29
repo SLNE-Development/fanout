@@ -145,7 +145,7 @@ jobs:
       - name: Abhängigkeiten installieren
         run: pnpm install --frozen-lockfile
 
-      # The `fanout` CLI ships inside the Studio as sidecar (bundle.externalBin → binaries/fanout-<triple>),
+      # The `fanout` CLI ships inside the Studio as sidecar (bundle.externalBin → binaries/fanout-cli-<triple>, installed as fanout-cli next to the Studio),
       # so "Für Claude Desktop einrichten" works without a separate install.
       - name: Fanout-CLI bauen (Sidecar)
         shell: bash

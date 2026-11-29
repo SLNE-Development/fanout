@@ -51,7 +51,7 @@
     ],
     "createUpdaterArtifacts": true,
     "externalBin": [
-      "binaries/fanout"
+      "binaries/fanout-cli"
     ],
     "publisher": "SLNE Development",
     "copyright": "© SLNE Development",
