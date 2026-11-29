@@ -211,7 +211,7 @@ async fn publish_job(state: &AppState, job: &Job) -> Result<Option<DateTime<Utc>
         "select t.post_id, t.channel_id, p.kind, t.options, t.scheduled_at as target_scheduled_at, t.status, t.progress,
                 p.title, p.description, p.cover, p.scheduled_at as post_scheduled_at,
                 m.id as media_id, m.storage_key, m.size, m.content_type, (m.deleted_at is not null) as media_deleted
-         from post_targets t join posts p on p.id = t.post_id left join media m on m.id = p.media_id
+         from post_targets t join posts p on p.id = t.post_id left join media m on m.id = coalesce(t.media_id, p.media_id)
          where t.id = $1",
     )
     .bind(target_id)

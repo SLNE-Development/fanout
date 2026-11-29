@@ -91,6 +91,10 @@ struct TargetIn {
     /// Eigener Veröffentlichungszeitpunkt für diesen Kanal (optional).
     #[serde(skip_serializing_if = "Option::is_none")]
     scheduled_at: Option<DateTime<Utc>>,
+    /// Eigenes Video nur für diesen Kanal (Media-ID, z. B. eine Fassung im passenden Format). Fehlt das Feld,
+    /// bleibt die bisherige Datei des Kanals (außer das Video des Posts wechselt); null = das Video des Posts.
+    #[serde(default, deserialize_with = "double_option", skip_serializing_if = "Option::is_none")]
+    media_id: Option<Option<Uuid>>,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema, Clone, Copy)]
@@ -370,6 +374,10 @@ mod schema {
         remote_url: Option<String>,
         error: Option<String>,
         published_at: Option<DateTime<Utc>>,
+        /// Eigenes Video dieses Kanals; null = das Video des Posts.
+        media_id: Option<Uuid>,
+        /// Die Datei, die dieser Kanal veröffentlicht (eigenes Video, sonst das des Posts).
+        media: Option<MediaOut>,
     }
 
     #[derive(JsonSchema)]
@@ -490,7 +498,7 @@ async fn duplicate(state: AppState, user: CurrentUser, id: Uuid) -> AppResult<Va
         .as_array()
         .into_iter()
         .flatten()
-        .map(|t| json!({ "channel_id": t["channel"]["id"], "options": t["options"] }))
+        .map(|t| json!({ "channel_id": t["channel"]["id"], "options": t["options"], "media_id": t["media_id"] }))
         .collect();
     let input = json!({
         "title": format!("Kopie: {title}"),

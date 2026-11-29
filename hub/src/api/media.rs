@@ -195,7 +195,8 @@ async fn stored(state: &AppState, id: Uuid) -> AppResult<(String, String, i64, S
     row.ok_or(AppError::NotFound)
 }
 
-/// Whether a post the user can view refers to this media file (as video, gallery item, cover image or caption).
+/// Whether a post the user can view refers to this media file (as video, gallery item, cover image or caption),
+/// or a target they can view publishes it as its own file.
 pub async fn viewable_via_post(state: &AppState, user: &CurrentUser, media_id: Uuid) -> AppResult<bool> {
     let posts: Vec<(Uuid, Vec<Uuid>)> = sqlx::query_as(
         "select p.id, coalesce(array_agg(t.channel_id) filter (where t.channel_id is not null), '{}')
@@ -212,9 +213,13 @@ pub async fn viewable_via_post(state: &AppState, user: &CurrentUser, media_id: U
     .fetch_all(&state.db)
     .await?;
     // Same rule as for reading posts: global post.view sees every post, scoped post.view those on its channels.
-    Ok(posts
-        .iter()
-        .any(|(_, channels)| user.grants.has("post.view") || channels.iter().any(|c| user.grants.has_on("post.view", *c))))
+    if posts.iter().any(|(_, channels)| user.grants.has("post.view") || channels.iter().any(|c| user.grants.has_on("post.view", *c))) {
+        return Ok(true);
+    }
+    // A target's own file is visible like the target itself: to whoever may view that channel's posts.
+    let target_channels: Vec<(Uuid,)> =
+        sqlx::query_as("select channel_id from post_targets where media_id = $1").bind(media_id).fetch_all(&state.db).await?;
+    Ok(target_channels.iter().any(|(c,)| user.grants.has_on("post.view", *c)))
 }
 
 pub async fn content(State(state): State<AppState>, user: CurrentUser, Path(id): Path<Uuid>) -> AppResult<Response> {

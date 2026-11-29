@@ -32,6 +32,10 @@ pub struct Target {
     published_at: Option<DateTime<Utc>>,
     /// Result of the automatic first comment (`{ status: 'pending' | 'done' | 'failed', comment_id?, error? }`).
     first_comment: Option<Value>,
+    /// The target's own file (e.g. a render for this platform's preset); null = it publishes the post's video.
+    media_id: Option<Uuid>,
+    /// The file this target publishes: its own file, else the post's video.
+    media: Option<Media>,
 }
 
 /// One entry of a gallery post (or the images of a community post), in order.
@@ -95,6 +99,7 @@ struct TargetRow {
     error: Option<String>,
     published_at: Option<DateTime<Utc>>,
     first_comment: Option<Value>,
+    media_id: Option<Uuid>,
 }
 
 const POST_COLUMNS: &str =
@@ -107,7 +112,7 @@ async fn assemble(state: &AppState, rows: Vec<PostRow>) -> AppResult<Vec<Post>> 
     let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
     let targets: Vec<TargetRow> = sqlx::query_as(
         "select t.id, t.post_id, t.channel_id, c.platform, c.display_name, t.options, t.scheduled_at, t.status,
-                t.remote_id, t.remote_url, t.error, t.published_at, t.progress -> 'first_comment' as first_comment
+                t.remote_id, t.remote_url, t.error, t.published_at, t.progress -> 'first_comment' as first_comment, t.media_id
          from post_targets t join channels c on c.id = t.channel_id
          where t.post_id = any($1) order by c.platform",
     )
@@ -121,6 +126,7 @@ async fn assemble(state: &AppState, rows: Vec<PostRow>) -> AppResult<Vec<Post>> 
             .await?;
     let mut media_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.media_id).collect();
     media_ids.extend(items.iter().map(|(_, m, _)| *m));
+    media_ids.extend(targets.iter().filter_map(|t| t.media_id));
     let media: Vec<Media> = sqlx::query_as(sqlx::AssertSqlSafe(format!("select {MEDIA_COLUMNS} from media where id = any($1)")))
         .bind(&media_ids)
         .fetch_all(&state.db)
@@ -128,8 +134,11 @@ async fn assemble(state: &AppState, rows: Vec<PostRow>) -> AppResult<Vec<Post>> 
     let user_ids: Vec<Uuid> = rows.iter().flat_map(|r| [Some(r.created_by), r.approved_by]).flatten().collect();
     let users: Vec<UserRef> = sqlx::query_as("select id, name, email from users where id = any($1)").bind(&user_ids).fetch_all(&state.db).await?;
 
+    let media: HashMap<Uuid, Media> = media.into_iter().map(|m| (m.id, m)).collect();
+    let post_video: HashMap<Uuid, Option<Uuid>> = rows.iter().map(|r| (r.id, r.media_id)).collect();
     let mut by_post: HashMap<Uuid, Vec<Target>> = HashMap::new();
     for t in targets {
+        let effective = t.media_id.or_else(|| post_video.get(&t.post_id).copied().flatten());
         by_post.entry(t.post_id).or_default().push(Target {
             id: t.id,
             channel: ChannelRef { id: t.channel_id, platform: t.platform, display_name: t.display_name },
@@ -141,9 +150,10 @@ async fn assemble(state: &AppState, rows: Vec<PostRow>) -> AppResult<Vec<Post>> 
             error: t.error,
             published_at: t.published_at,
             first_comment: t.first_comment,
+            media_id: t.media_id,
+            media: effective.and_then(|m| media.get(&m).cloned()),
         });
     }
-    let media: HashMap<Uuid, Media> = media.into_iter().map(|m| (m.id, m)).collect();
     let users: HashMap<Uuid, UserRef> = users.into_iter().map(|u| (u.id, u)).collect();
     let mut items_by_post: HashMap<Uuid, Vec<MediaItem>> = HashMap::new();
     for (post_id, media_id, alt_text) in items {
@@ -309,6 +319,17 @@ pub struct TargetInput {
     #[serde(default)]
     options: Value,
     scheduled_at: Option<DateTime<Utc>>,
+    /// The target's own video. Absent = keep the target's current file (unless the post's video changes),
+    /// null = use the post's video.
+    #[serde(default, deserialize_with = "double_option")]
+    media_id: Option<Option<Uuid>>,
+}
+
+impl TargetInput {
+    /// The target's own video, when the input names one.
+    fn own_media(&self) -> Option<Uuid> {
+        self.media_id.flatten()
+    }
 }
 
 #[derive(Deserialize)]
@@ -421,17 +442,19 @@ fn caption_media(options: &Value) -> Vec<Uuid> {
         .unwrap_or_default()
 }
 
-/// Checks every media file referenced by video, gallery items, cover and the targets' captions.
+/// Checks every media file referenced by video, the targets' own videos, gallery items, cover and the targets'
+/// captions.
 async fn check_references<'a>(
     state: &AppState,
     user: &CurrentUser,
     video: Option<Uuid>,
+    target_videos: &[Uuid],
     items: &[Uuid],
     cover: Option<&Value>,
     target_options: impl IntoIterator<Item = &'a Value>,
 ) -> AppResult<()> {
-    if let Some(m) = video {
-        check_media(state, user, m, MediaRole::Video).await?;
+    for m in video.iter().chain(target_videos) {
+        check_media(state, user, *m, MediaRole::Video).await?;
     }
     if items.len() > MAX_ITEMS {
         return Err(AppError::Validation(format!("Höchstens {MAX_ITEMS} Bilder oder Videos pro Post")));
@@ -485,17 +508,32 @@ async fn write_items(tx: &mut Tx<'_>, post_id: Uuid, items: &[MediaItemInput]) -
     Ok(())
 }
 
-async fn write_targets(state: &AppState, tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, post_id: Uuid, targets: &[TargetInput]) -> AppResult<()> {
+/// Replaces the post's targets. A target whose input has no `media_id` keeps the own file it had so far,
+/// unless `keep_media` is false (the post's video changed, so renders of the old video no longer fit).
+async fn write_targets(state: &AppState, tx: &mut Tx<'_>, post_id: Uuid, targets: &[TargetInput], keep_media: bool) -> AppResult<()> {
+    let previous: HashMap<Uuid, Option<Uuid>> =
+        sqlx::query_as::<_, (Uuid, Option<Uuid>)>("select channel_id, media_id from post_targets where post_id = $1")
+            .bind(post_id)
+            .fetch_all(&mut **tx)
+            .await?
+            .into_iter()
+            .collect();
     sqlx::query("delete from post_targets where post_id = $1").bind(post_id).execute(&mut **tx).await?;
     let ids: Vec<Uuid> = targets.iter().map(|t| t.channel_id).collect();
     let platforms = channel_platforms(state, &ids).await?;
     for t in targets {
         let options = normalize_options(platforms[&t.channel_id], &t.options)?;
-        sqlx::query("insert into post_targets (post_id, channel_id, options, scheduled_at) values ($1, $2, $3, $4)")
+        let media_id = match t.media_id {
+            Some(m) => m,
+            None if keep_media => previous.get(&t.channel_id).copied().flatten(),
+            None => None,
+        };
+        sqlx::query("insert into post_targets (post_id, channel_id, options, scheduled_at, media_id) values ($1, $2, $3, $4, $5)")
             .bind(post_id)
             .bind(t.channel_id)
             .bind(options)
             .bind(t.scheduled_at)
+            .bind(media_id)
             .execute(&mut **tx)
             .await
             .map_err(|e| match AppError::from(e) {
@@ -521,7 +559,8 @@ pub async fn create(State(state): State<AppState>, user: CurrentUser, Json(input
     let kind = parse_kind(input.kind.as_deref())?.unwrap_or_else(|| "video".into());
     let items = input.media_items.unwrap_or_default();
     let item_ids: Vec<Uuid> = items.iter().map(|i| i.media_id).collect();
-    check_references(&state, &user, media_id, &item_ids, cover.as_ref(), targets.iter().map(|t| &t.options)).await?;
+    let target_videos: Vec<Uuid> = targets.iter().filter_map(TargetInput::own_media).collect();
+    check_references(&state, &user, media_id, &target_videos, &item_ids, cover.as_ref(), targets.iter().map(|t| &t.options)).await?;
     let campaign = input.campaign.flatten().map(|c| c.trim().to_owned()).filter(|c| !c.is_empty());
     input.collab.validate(&state, &user).await?;
 
@@ -541,7 +580,7 @@ pub async fn create(State(state): State<AppState>, user: CurrentUser, Json(input
     .fetch_one(&mut *tx)
     .await?;
     write_items(&mut tx, id, &items).await?;
-    write_targets(&state, &mut tx, id, &targets).await?;
+    write_targets(&state, &mut tx, id, &targets, false).await?;
     input.collab.apply(&mut tx, id).await?;
     tx.commit().await?;
     audit::record(&state.db, Some(user.id), "post.create", Some(title), json!({ "post_id": id })).await;
@@ -576,10 +615,12 @@ pub async fn update(
     let title = input.title.as_deref().map(|t| trimmed(t, "Titel", 200)).transpose()?;
     let kind = parse_kind(input.kind.as_deref())?;
     let item_ids: Vec<Uuid> = input.media_items.iter().flatten().map(|i| i.media_id).collect();
+    let target_videos: Vec<Uuid> = input.targets.iter().flatten().filter_map(TargetInput::own_media).collect();
     check_references(
         &state,
         &user,
         input.media_id.flatten(),
+        &target_videos,
         &item_ids,
         input.cover.as_ref().and_then(Option::as_ref),
         input.targets.iter().flatten().map(|t| &t.options),
@@ -622,8 +663,12 @@ pub async fn update(
     if let Some(items) = &input.media_items {
         write_items(&mut tx, id, items).await?;
     }
+    // The targets' own files are renders of the post's video: a different post video makes them stale.
+    let video_changed = input.media_id.is_some_and(|m| m != post.media.as_ref().map(|m| m.id));
     if let Some(targets) = &input.targets {
-        write_targets(&state, &mut tx, id, targets).await?;
+        write_targets(&state, &mut tx, id, targets, !video_changed).await?;
+    } else if video_changed {
+        sqlx::query("update post_targets set media_id = null where post_id = $1").bind(id).execute(&mut *tx).await?;
     }
     input.collab.apply(&mut tx, id).await?;
     tx.commit().await?;
@@ -766,15 +811,18 @@ pub async fn schedule(
         "draft" | "in_review" => return Err(AppError::Conflict("Der Post muss erst freigegeben werden".into())),
         _ => return Err(AppError::Conflict("Der Post ist schon geplant oder veröffentlicht".into())),
     }
-    let video = match post.kind.as_str() {
-        "video" => Some(post.media.as_ref().ok_or_else(|| AppError::Validation("Lade zuerst ein Video hoch".into()))?.id),
-        _ => None,
-    };
+    // A video post needs a file for every target: the target's own one or the post's video.
+    let is_video = post.kind == "video";
+    if is_video && post.targets.iter().any(|t| t.media.is_none()) {
+        return Err(AppError::Validation("Lade zuerst ein Video hoch".into()));
+    }
+    let video = if is_video { post.media.as_ref().map(|m| m.id) } else { None };
+    let target_videos: Vec<Uuid> = if is_video { post.targets.iter().filter_map(|t| t.media_id).collect() } else { vec![] };
     let item_ids: Vec<Uuid> = post.media_items.iter().map(|i| i.media.id).collect();
-    let cover = if post.kind == "video" { post.cover.as_ref() } else { None };
-    check_references(&state, &user, video, &item_ids, cover, post.targets.iter().map(|t| &t.options)).await?;
+    let cover = if is_video { post.cover.as_ref() } else { None };
+    check_references(&state, &user, video, &target_videos, &item_ids, cover, post.targets.iter().map(|t| &t.options)).await?;
     for t in &post.targets {
-        check_publishable(Platform::parse(&t.channel.platform)?, &post, &t.options)?;
+        check_publishable(Platform::parse(&t.channel.platform)?, &post, t.media.as_ref(), &t.options)?;
     }
     let now = Utc::now();
     let scheduled_at = input.and_then(|i| i.0.scheduled_at).filter(|t| *t > now).unwrap_or(now);
@@ -1047,7 +1095,8 @@ fn mb(bytes: i64) -> i64 {
 }
 
 /// Final checks before anything is sent to a platform.
-fn check_publishable(platform: Platform, post: &Post, options: &Value) -> AppResult<()> {
+/// `video` is the file the target publishes (video posts: its own file or the post's video).
+fn check_publishable(platform: Platform, post: &Post, video: Option<&Media>, options: &Value) -> AppResult<()> {
     let text = options["description"].as_str().unwrap_or(&post.description);
     let len = text.chars().count();
     let fail = |m: String| Err(AppError::Validation(format!("{}: {m}", platform.label())));
@@ -1149,7 +1198,7 @@ fn check_publishable(platform: Platform, post: &Post, options: &Value) -> AppRes
                 if options["media_type"] == "FEED" {
                     return fail("Videos werden als Reel oder Story gepostet".into());
                 }
-                if let Some(ms) = post.media.as_ref().and_then(|m| m.duration_ms)
+                if let Some(ms) = video.and_then(|m| m.duration_ms)
                     && ms > 15 * 60 * 1000
                 {
                     return fail("Reels dürfen höchstens 15 Minuten lang sein".into());
