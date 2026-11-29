@@ -19,6 +19,8 @@ import { aspectLabel, formatDuration, formatPercent } from '../lib/format';
 import { errorMessage, hub, PLATFORMS, type Metrics, type Platform, type PostAnalytics } from '../lib/hub';
 import { keys } from '../lib/query';
 import { useRouter } from '../lib/router';
+import { CompareView } from './analytics/CompareView';
+import { RetentionFrames } from './analytics/RetentionFrames';
 
 type MetricKey = 'views' | 'likes' | 'comments' | 'shares';
 
@@ -249,6 +251,9 @@ export function VideoAnalytics({ postId }: { postId: string }) {
               )}
             </CardBody>
           </Card>
+
+          {tab === 'all' && <CompareView postId={postId} durationMs={p.media?.duration_ms ?? null} />}
+          {(tab === 'all' || tab === 'youtube') && <RetentionFrames post={p} />}
 
           <div className={cn('grid gap-4', cards >= 3 ? 'grid-cols-3' : cards === 2 ? 'grid-cols-2' : 'grid-cols-1')}>
             {yt && (tab === 'all' || tab === 'youtube') && (
