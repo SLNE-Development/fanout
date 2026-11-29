@@ -201,8 +201,30 @@ fn channels_of(post: &Post) -> Vec<Uuid> {
 }
 
 /// The permission holds for every channel of the post (globally when it has none).
-fn on_all(user: &CurrentUser, permission: &str, channels: &[Uuid]) -> bool {
+pub(crate) fn on_all(user: &CurrentUser, permission: &str, channels: &[Uuid]) -> bool {
     if channels.is_empty() { user.grants.has(permission) } else { channels.iter().all(|c| user.grants.has_on(permission, *c)) }
+}
+
+/// Permissions an author uses on their own draft before it has a channel.
+const OWN_DRAFT_PERMISSIONS: [&str; 3] = ["post.create", "post.edit.own", "post.submit"];
+
+/// Like [`on_all`] for an existing post. The author's own channel-less draft (the Studio's "Neuer Post" creates the
+/// draft before a channel is chosen) only needs the owner-type permissions on some channel, as creating it did;
+/// everything else on a channel-less post (delete, approve, edit.any, someone else's draft) still needs the global
+/// grant.
+pub(crate) fn on_post(user: &CurrentUser, permission: &str, created_by: Uuid, channels: &[Uuid]) -> bool {
+    if channels.is_empty() && created_by == user.id && OWN_DRAFT_PERMISSIONS.contains(&permission) {
+        return user.grants.has_anywhere(permission);
+    }
+    on_all(user, permission, channels)
+}
+
+/// The visibility rule of a post from its author and channels (shared with comments and commands).
+pub(crate) fn visible_to(user: &CurrentUser, created_by: Uuid, channels: &[Uuid]) -> bool {
+    user.grants.has("post.view")
+        || channels.iter().any(|c| user.grants.has_on("post.view", *c))
+        // Channel-scoped users create channel-less drafts too (the Studio's "Neuer Post"); they keep seeing their own.
+        || (channels.is_empty() && created_by == user.id && user.grants.has_anywhere("post.view"))
 }
 
 fn require_all(user: &CurrentUser, permission: &str, channels: &[Uuid]) -> AppResult<()> {
@@ -210,7 +232,7 @@ fn require_all(user: &CurrentUser, permission: &str, channels: &[Uuid]) -> AppRe
 }
 
 fn can_view(user: &CurrentUser, post: &Post) -> bool {
-    user.grants.has("post.view") || post.targets.iter().any(|t| user.grants.has_on("post.view", t.channel.id))
+    visible_to(user, post.created_by.id, &channels_of(post))
 }
 
 async fn load_visible(state: &AppState, user: &CurrentUser, id: Uuid) -> AppResult<Post> {
@@ -588,7 +610,7 @@ pub async fn create(State(state): State<AppState>, user: CurrentUser, Json(input
 }
 
 fn require_edit(user: &CurrentUser, post: &Post, channels: &[Uuid]) -> AppResult<()> {
-    let own = post.created_by.id == user.id && on_all(user, "post.edit.own", channels);
+    let own = post.created_by.id == user.id && on_post(user, "post.edit.own", post.created_by.id, channels);
     if own || on_all(user, "post.edit.any", channels) { Ok(()) } else { Err(AppError::Forbidden) }
 }
 
@@ -610,7 +632,10 @@ pub async fn update(
         return Err(AppError::Conflict("Geplante oder veröffentlichte Posts können nicht mehr bearbeitet werden".into()));
     }
     if let Some(t) = &input.targets {
-        require_all(&user, "post.create", &t.iter().map(|t| t.channel_id).collect::<Vec<_>>())?;
+        let new: Vec<Uuid> = t.iter().map(|t| t.channel_id).collect();
+        if !on_post(&user, "post.create", post.created_by.id, &new) {
+            return Err(AppError::Forbidden);
+        }
     }
     let title = input.title.as_deref().map(|t| trimmed(t, "Titel", 200)).transpose()?;
     let kind = parse_kind(input.kind.as_deref())?;
@@ -742,7 +767,9 @@ async fn stop_jobs(tx: &mut Tx<'_>, targets: &[Uuid]) -> AppResult<()> {
 
 pub async fn submit(State(state): State<AppState>, user: CurrentUser, Path(id): Path<Uuid>) -> AppResult<Json<Post>> {
     let post = load_visible(&state, &user, id).await?;
-    require_all(&user, "post.submit", &channels_of(&post))?;
+    if !on_post(&user, "post.submit", post.created_by.id, &channels_of(&post)) {
+        return Err(AppError::Forbidden);
+    }
     if post.status != "draft" {
         return Err(AppError::Conflict("Nur Entwürfe können zur Freigabe eingereicht werden".into()));
     }

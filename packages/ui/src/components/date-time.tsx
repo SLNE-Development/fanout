@@ -325,6 +325,9 @@ export function TimePicker({
 }) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
+  // Opening the list on the current value shows every slot; once the user types, only matching ones. Without this
+  // a fully typed time ("20:00") listed all 96 slots from 00:00 on, covering the buttons below the field.
+  const [typed, setTyped] = useState(false);
   const slots = useMemo(() => {
     const list: string[] = [];
     for (let m = 0; m < 24 * 60; m += step) list.push(`${pad(Math.floor(m / 60))}:${pad(m % 60)}`);
@@ -354,12 +357,13 @@ export function TimePicker({
       items={slots}
       value={text}
       onValueChange={change}
+      onOpenChange={(open) => open && setTyped(false)}
       openOnInputClick={!readOnly}
       readOnly={readOnly}
       disabled={disabled}
       filter={(item: string, query: string) => {
         const q = query.trim().replace('.', ':');
-        if (!q || parseTime(q) === q) return true;
+        if (!q || (!typed && parseTime(q) === q)) return true;
         return item.startsWith(q.length === 1 ? `0${q}` : q) || item.startsWith(q);
       }}
     >
@@ -371,6 +375,7 @@ export function TimePicker({
           inputMode="numeric"
           placeholder="hh:mm"
           readOnly={readOnly}
+          onInput={() => setTyped(true)}
           onBlur={commit}
           onKeyDown={(e) => e.key === 'Enter' && commit()}
           className={cn(fieldControl, 'h-7.5 pl-7.5 font-mono')}

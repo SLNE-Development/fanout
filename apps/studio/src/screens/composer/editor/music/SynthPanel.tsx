@@ -223,7 +223,7 @@ export function SynthPanel() {
         )}
         {progress !== null ? (
           <div className="flex items-center gap-2">
-            <Progress value={progress} className="flex-1" label="Musik wird erzeugt" />
+            <Progress value={progress * 100} className="flex-1" label="Musik wird erzeugt" />
             <Button size="sm" variant="ghost" onClick={() => job.current?.cancel()}>
               <Square />
               Abbrechen

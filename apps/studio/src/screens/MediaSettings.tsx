@@ -174,7 +174,7 @@ function FfmpegCard({ settings, save }: CardProps) {
         </div>
         <Field label="Eigener Pfad (optional)" htmlFor={pathId} hint="ffmpeg" help="Nur nötig, wenn eine bestimmte Installation verwendet werden soll – Datei oder Ordner.">
           <div className="flex gap-2">
-            <Input id={pathId} value={path} onChange={(e) => setPath(e.target.value)} placeholder="z. B. C:\\Programme\\ffmpeg\\bin" className="font-mono" />
+            <Input id={pathId} value={path} onChange={(e) => setPath(e.target.value)} placeholder="z. B. C:\Programme\ffmpeg\bin" className="font-mono" />
             <Button onClick={() => void savePath()} disabled={(settings.ffmpeg_path ?? '') === path.trim()}>
               Speichern
             </Button>

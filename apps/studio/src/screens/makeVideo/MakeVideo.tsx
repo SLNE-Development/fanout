@@ -16,7 +16,7 @@ import { cn } from '@fanout/ui/cn';
 import { useQuery } from '@tanstack/react-query';
 import { open } from '@tauri-apps/plugin-dialog';
 import { Check, CircleDashed, Clapperboard, Film, FolderOpen, Library, Minus, Square, Trash2, X } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Main } from '../../components/Shell';
 import { SwitchField } from '../../components/ui';
 import { VIDEO_EXTENSIONS } from '../../lib/constants';
@@ -65,6 +65,12 @@ export function MakeVideo() {
   const [renderVideo, setRenderVideo] = useState(true);
   const [submit, setSubmit] = useState(false);
   const [rows, setRows] = useState<Row[] | null>(null);
+  // The progress card appears below the form – bring it into view when a run starts.
+  const progressRef = useRef<HTMLElement>(null);
+  const showsProgress = rows !== null;
+  useEffect(() => {
+    if (showsProgress) progressRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [showsProgress]);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cancelled = useRef(false);
@@ -262,10 +268,10 @@ export function MakeVideo() {
         </Card>
 
         {rows && (
-          <Card>
+          <Card ref={progressRef}>
             <CardHeader title="Fortschritt" actions={running && <Button size="sm" variant="ghost" onClick={cancel}><Square />Abbrechen</Button>} />
             <CardBody className="flex flex-col gap-2">
-              <Progress value={overall} label="Gesamtfortschritt" />
+              <Progress value={overall * 100} label="Gesamtfortschritt" />
               <ol className="flex flex-col gap-1">
                 {rows.map((r) => (
                   <li key={r.id} className={cn('flex items-center gap-2 text-ui', r.state === 'pending' && 'text-muted')}>

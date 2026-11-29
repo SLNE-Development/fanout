@@ -301,7 +301,7 @@ function Workspace({ editor, project, post, media, readOnly }: { editor: EditorP
 
   return (
     <EditorContext.Provider value={api}>
-      <div className="flex min-h-[640px] flex-col overflow-hidden rounded-md border border-line bg-surface" style={{ height: 'calc(100vh - 190px)' }}>
+      <div className="flex min-h-[560px] flex-col overflow-hidden rounded-md border border-line bg-surface" style={{ height: 'calc(100vh - 190px)' }}>
         {ffmpeg.data && !ffmpeg.data.found && (
           <Notice tone="warning" className="m-2">
             Für Vorschaubilder, Tonspur und „Vorschau rendern“ fehlt noch das Video-Werkzeug.{' '}
@@ -331,7 +331,8 @@ function Workspace({ editor, project, post, media, readOnly }: { editor: EditorP
               value={active?.id ?? ''}
               onChange={setPanel}
               label="Werkzeuge"
-              listClassName="flex-wrap border-b border-line px-2 py-1.5"
+              listClassName="border-b border-line px-2 py-1.5"
+              wrap
               tabs={panels.map((p) => ({ value: p.id, label: (
                 <>
                   {p.icon}

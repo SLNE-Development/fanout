@@ -12,6 +12,13 @@
     /* clip, not hidden: hidden boxes can still be scrolled by focus/scrollIntoView, which shifted the whole window. */
     overflow: clip;
   }
+  /* The root's overflow is propagated to the viewport, where `clip` turns into a scrollable `hidden`: scrollIntoView
+     inside a long screen still moved the whole window (title bar cut off). A fixed body adds nothing to the
+     viewport's scrollable area, so there is nothing left to scroll. */
+  body {
+    position: fixed;
+    inset: 0;
+  }
   button,
   input,
   select,
