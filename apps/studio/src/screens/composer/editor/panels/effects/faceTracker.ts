@@ -3,50 +3,15 @@
  * element, faces are found with MediaPipe's BlazeFace (short range) detector running as WebAssembly in the
  * webview, and frames without a face fall back to the centre of motion (frame differencing).
  *
- * Nothing is downloaded at runtime: the WebAssembly files come from the `@mediapipe/tasks-vision` package and
- * are bundled by Vite, the model lives in `public/mediapipe/` (see the README there for licences).
+ * Nothing is downloaded at runtime: the MediaPipe runtime and model are loaded by the shared `lib/vision` module
+ * (WebAssembly bundled by Vite from `@mediapipe/tasks-vision`, model in `public/mediapipe/models/`).
  */
-import { FaceDetector } from '@mediapipe/tasks-vision';
-import wasmLoaderPath from '@mediapipe/tasks-vision/vision_wasm_internal.js?url';
-import wasmBinaryPath from '@mediapipe/tasks-vision/vision_wasm_internal.wasm?url';
+import { loadFaceDetector } from '../../../../../lib/vision';
 import { motionCentre, pickFace, type FrameSample } from './cropPath';
 
-const MODEL_PATH = `${import.meta.env.BASE_URL}mediapipe/blaze_face_short_range.tflite`;
 /** Width of the analysed frames; BlazeFace works on 128 px input, so more only costs time. */
 const FRAME_W = 320;
 const MOTION_W = 64;
-
-let guarded = false;
-/**
- * The MediaPipe web runtime contains a usage logger that posts to a Google endpoint. The app's content
- * security policy already blocks it; this guard makes sure it never leaves the machine even in dev setups.
- */
-function blockTelemetry() {
-  if (guarded || typeof window === 'undefined') return;
-  guarded = true;
-  const original = window.fetch.bind(window);
-  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (/^https?:\/\/[^/]*googleapis\.com/i.test(url)) return Promise.reject(new TypeError('blocked: no network for local AI'));
-    return original(input, init);
-  };
-}
-
-let detector: Promise<FaceDetector> | null = null;
-
-export function loadFaceDetector(): Promise<FaceDetector> {
-  blockTelemetry();
-  if (!detector) {
-    detector = FaceDetector.createFromOptions(
-      { wasmLoaderPath, wasmBinaryPath },
-      { baseOptions: { modelAssetPath: MODEL_PATH, delegate: 'CPU' }, runningMode: 'IMAGE', minDetectionConfidence: 0.5 },
-    );
-    detector.catch(() => {
-      detector = null;
-    });
-  }
-  return detector;
-}
 
 export class TrackingError extends Error {}
 
