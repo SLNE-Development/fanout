@@ -1160,10 +1160,13 @@ anullsrc=r=48000:cl=stereo,atrim=end=1[a4];
             f.contains(r"overlay=x=0:y=0:eof_action=pass:enable=between(t\,4\,6)"),
             "{f}"
         );
-        assert!(
-            f.contains(r"subtitles=filename=C\\:/subs/a\\\'b.ass:fontsdir=C\\:/subs"),
-            "{f}"
-        );
+        // `C:\subs\a'b.ass` only has a parent folder on Windows; elsewhere the backslashes belong to the name.
+        let expected = if cfg!(windows) {
+            r"subtitles=filename=C\\:/subs/a\\\'b.ass:fontsdir=C\\:/subs["
+        } else {
+            r"subtitles=filename=C\\:/subs/a\\\'b.ass["
+        };
+        assert!(f.contains(expected), "{f}");
         assert!(
             f.contains("scale=192:-2,format=rgba,colorchannelmixer=aa=0.5"),
             "{f}"
