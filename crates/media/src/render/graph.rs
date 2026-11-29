@@ -264,7 +264,10 @@ impl<'a> Builder<'a> {
     /// Video and audio labels for a segment; the video is `frames` long.
     fn segment(&mut self, seg: &Segment, frames: u64) -> (Option<String>, String) {
         let src_s = secs(seg.src_len_ms);
-        let out_s = secs(seg.out_ms());
+        // The audio is exactly as long as the video frames: `concat` starts each segment after its longest
+        // stream, so any difference opens gaps that `-r` fills with duplicated frames (or silence).
+        let samples = (frames as f64 * 48_000.0 / self.fps).round() as u64;
+        let a_end = format!("end_sample={samples}");
         let pre = if seg.facts.is_image {
             vec![
                 "-loop".into(),
@@ -352,12 +355,12 @@ impl<'a> Builder<'a> {
         let al = self.label("a");
         if seg.facts.has_audio {
             self.chain(format!(
-                "[{k}:a]asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo{},volume={},apad,atrim=end={out_s}{al}",
+                "[{k}:a]asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo{},volume={},apad,atrim={a_end}{al}",
                 atempo_chain(seg.speed),
                 num(seg.volume as f64)
             ));
         } else {
-            self.chain(format!("anullsrc=r=48000:cl=stereo,atrim=end={out_s}{al}"));
+            self.chain(format!("anullsrc=r=48000:cl=stereo,atrim={a_end}{al}"));
         }
         (video, al)
     }
@@ -1039,9 +1042,9 @@ mod tests {
         assert_eq!(plan.inputs[0].pre_args, ["-ss", "1", "-t", "2"]);
         let expected = "\
 [0:v]setpts=PTS-STARTPTS,fps=30,scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,format=yuv420p,setsar=1,trim=end_frame=60[v1];
-[0:a]asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=1,apad,atrim=end=2[a2];
+[0:a]asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=1,apad,atrim=end_sample=96000[a2];
 [1:v]setpts=PTS-STARTPTS,fps=30,scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,format=yuv420p,setsar=1,trim=end_frame=30[v3];
-anullsrc=r=48000:cl=stereo,atrim=end=1[a4];
+anullsrc=r=48000:cl=stereo,atrim=end_sample=48000[a4];
 [v1][a2][v3][a4]concat=n=2:v=1:a=1[v5][a6];
 [v5]format=yuv420p[vout];
 [a6]anull[aout]";
@@ -1074,6 +1077,21 @@ anullsrc=r=48000:cl=stereo,atrim=end=1[a4];
             .collect();
         assert_eq!(frames.len(), 8);
         assert_eq!(frames.iter().sum::<u64>(), 436);
+        // Audio segments match their video exactly (concat would otherwise open gaps that the encoder's
+        // `-r` fills with duplicated frames).
+        let samples: Vec<u64> = plan
+            .filter
+            .split("end_sample=")
+            .skip(1)
+            .map(|r| {
+                r.split(|c: char| !c.is_ascii_digit())
+                    .next()
+                    .unwrap()
+                    .parse()
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(samples, frames.iter().map(|f| f * 1600).collect::<Vec<_>>());
         let mut acc = 0u64;
         for (i, f) in frames.iter().enumerate() {
             acc += f;
