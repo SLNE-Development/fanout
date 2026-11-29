@@ -15,6 +15,12 @@ export type Permission =
   | 'asset.manage'
   | 'analytics.view'
   | 'analytics.export'
+  | 'abtest.manage'
+  | 'comment.view'
+  | 'comment.moderate'
+  | 'trend.view'
+  | 'trend.manage'
+  | 'planning.manage'
   | 'channel.view'
   | 'channel.manage'
   | 'admin.access'
@@ -65,6 +71,12 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   'asset.manage': 'Assets verwalten',
   'analytics.view': 'Analytics ansehen',
   'analytics.export': 'Analytics exportieren',
+  'abtest.manage': 'Titel-Tests starten',
+  'comment.view': 'Kommentare der Plattformen lesen',
+  'comment.moderate': 'Kommentare beantworten und moderieren',
+  'trend.view': 'Trends ansehen',
+  'trend.manage': 'Trend-Listen verwalten',
+  'planning.manage': 'Serien und Anlässe planen',
   'channel.view': 'Kanäle ansehen',
   'channel.manage': 'Kanäle verbinden',
   'admin.access': 'Admin-Bereich',
@@ -79,7 +91,8 @@ export const PERMISSION_GROUPS: { label: string; keys: Permission[] }[] = [
     keys: ['post.view', 'post.create', 'post.edit.own', 'post.edit.any', 'post.submit', 'post.approve', 'post.publish', 'post.visibility', 'post.delete'],
   },
   { label: 'Assets', keys: ['asset.view', 'asset.upload', 'asset.manage'] },
-  { label: 'Analytics', keys: ['analytics.view', 'analytics.export'] },
+  { label: 'Analytics', keys: ['analytics.view', 'analytics.export', 'abtest.manage'] },
+  { label: 'Community & Planung', keys: ['comment.view', 'comment.moderate', 'trend.view', 'trend.manage', 'planning.manage'] },
   { label: 'Kanäle', keys: ['channel.view', 'channel.manage'] },
   { label: 'Admin', keys: ['admin.access', 'user.manage', 'role.manage', 'audit.view'] },
 ];
