@@ -53,6 +53,14 @@ fn clip(text: &str, max: usize) -> String {
 }
 
 /// A German one-liner for the approver: the command title plus the post title or the input.
+/// "01.12.2026, 18:00 Uhr" (Berlin time) for an RFC 3339 timestamp; anything unparsable is shown as it is.
+fn local_time(at: &str) -> String {
+    match DateTime::parse_from_rfc3339(at) {
+        Ok(t) => crate::berlin::to_local(t.with_timezone(&Utc)).format("%d.%m.%Y, %H:%M Uhr").to_string(),
+        Err(_) => clip(at, 40),
+    }
+}
+
 async fn summarize(state: &AppState, cmd: &Command, input: &Value) -> AppResult<String> {
     let post_id = input.get("id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok()).filter(|_| cmd.name.starts_with("post."));
     let mut text = cmd.title.to_owned();
@@ -62,7 +70,7 @@ async fn summarize(state: &AppState, cmd: &Command, input: &Value) -> AppResult<
             text.push_str(&format!(" – „{}“", clip(&title, 120)));
         }
         if let Some(at) = input.get("scheduled_at").and_then(Value::as_str) {
-            text.push_str(&format!(" ({at})"));
+            text.push_str(&format!(" ({})", local_time(at)));
         }
     } else if input.as_object().is_some_and(|o| !o.is_empty()) {
         text.push_str(&format!(" – {}", clip(&input.to_string(), 200)));
@@ -297,4 +305,17 @@ pub async fn approve(State(state): State<AppState>, user: CurrentUser, Path(id):
 
 pub async fn reject(State(state): State<AppState>, user: CurrentUser, Path(id): Path<Uuid>, body: Option<Json<DecisionInput>>) -> AppResult<Json<Proposal>> {
     Ok(Json(reject_for(&state, user, id, body.and_then(|b| b.0.note)).await?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::local_time;
+
+    #[test]
+    fn schedule_times_are_shown_in_berlin_time() {
+        assert_eq!(local_time("2026-12-01T17:00:00.000Z"), "01.12.2026, 18:00 Uhr");
+        assert_eq!(local_time("2026-07-01T17:00:00Z"), "01.07.2026, 19:00 Uhr");
+        assert_eq!(local_time("2026-07-01T19:00:00+02:00"), "01.07.2026, 19:00 Uhr");
+        assert_eq!(local_time("morgen"), "morgen");
+    }
 }

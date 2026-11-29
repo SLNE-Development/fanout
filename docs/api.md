@@ -807,7 +807,7 @@ command's own entry). Pending proposals expire after 7 days.
 ```ts
 type Proposal = {
   id: string; command: string; input: object;
-  summary: string;                  // German one-liner, e.g. "Post planen – „Herbst-Teaser“ (2026-12-01T17:00:00Z)"
+  summary: string;                  // German one-liner, e.g. "Post planen – „Herbst-Teaser“ (01.12.2026, 18:00 Uhr)" – times in Berlin time
   reason: string | null;            // the agent's reason
   requested_by: string; requested_by_name: string | null; token_id: string | null;
   status: 'pending' | 'approved' | 'rejected' | 'expired' | 'failed';
