@@ -77,7 +77,8 @@ URL: `https://huggingface.co/ggerganov/whisper.cpp/resolve/<revision>/<file>`.
 `SubtitleStyle` (serde, all fields optional with defaults): `font_family`, `font_size` (px of the script
 resolution), `bold`, `primary_color` / `highlight_color` / `outline_color` / `back_color` (`"#RRGGBB"` or
 `"#RRGGBBAA"`), `outline_width`, `shadow`, `position` (`bottom` | `center` | `top`), `margin`, `margin_h`,
-`max_chars_per_line`, `max_lines`, `uppercase`, `karaoke`:
+`max_chars_per_line`, `max_lines`, `uppercase`, `background_box` (opaque box in `back_color` behind each line,
+`outline_width` is the padding), `karaoke`:
 
 | `karaoke`        | ASS output |
 |------------------|------------|

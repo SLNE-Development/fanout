@@ -36,6 +36,7 @@ import { EditorWorkspace } from './editor/EditorWorkspace';
 import { isPlainOriginal } from './editor/ops';
 import { hubStoresProjects } from './editor/persistence';
 import { usePublishRender } from './editor/RenderStep';
+import { useYoutubeCaptions } from './editor/panels/subtitles/captions';
 import { useEditorProject } from './editor/useEditorProject';
 
 export function Composer({ postId }: { postId: string }) {
@@ -81,6 +82,7 @@ function Editor({ post }: { post: Post }) {
   const stackRef = useRef<HTMLDivElement>(null);
   const editor = useEditorProject(post);
   const publishRender = usePublishRender();
+  const youtubeCaptions = useYoutubeCaptions();
 
   const draftDirty = !sameInput(draft, baseline);
   const dirty = draftDirty || editor.dirty;
@@ -278,6 +280,21 @@ function Editor({ post }: { post: Post }) {
           media_id: prepared.media.id,
           ...(prepared.perTarget ? { targets: toInput(draft).targets.map((t) => ({ ...t, media_id: prepared.perTarget![t.channel_id] ?? null })) } : {}),
         };
+      }
+    }
+    // The editor's subtitles go to YouTube as a caption track (an approved post keeps its options).
+    if (post.status !== 'approved' || canOnAll(me, 'post.approve', targetIds)) {
+      try {
+        const captioned = await youtubeCaptions({
+          project,
+          trust: editor.trust,
+          inputs: extra.targets ?? toInput(draft).targets,
+          platformOf: (id) => draft.targets[id]?.channel.platform,
+        });
+        if (captioned) extra = { ...extra, targets: captioned };
+      } catch (err) {
+        fail('Untertitel für YouTube konnten nicht vorbereitet werden', err);
+        return;
       }
     }
     await run(

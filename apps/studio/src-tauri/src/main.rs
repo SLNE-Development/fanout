@@ -53,6 +53,7 @@ fn main() {
             transcribe::transcript_export,
             transcribe::transcript_export_file,
             transcribe::transcript_cut_suggestions,
+            transcribe::font_family_name,
             transcribe::write_text_file,
             localai::localai_health,
             localai::localai_models,

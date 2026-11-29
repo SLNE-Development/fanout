@@ -82,6 +82,8 @@ export type MediaSettings = {
   picked_files: string[];
   /** Editor defaults per channel id, see screens/composer/editor/defaults.ts. */
   channel_defaults: Record<string, unknown>;
+  /** Named subtitle styles, see screens/composer/editor/panels/subtitles/presets.ts. */
+  subtitle_presets: unknown[];
 };
 
 export const DEFAULT_LOCAL_AI_URL = 'http://127.0.0.1:11434/v1';
@@ -229,16 +231,36 @@ export type TranscriptStyle = {
   max_lines?: number;
   uppercase?: boolean;
   karaoke?: 'none' | 'karaoke' | 'word_highlight' | 'word_pop';
+  /** Opaque box in `back_color` behind each line; `outline_width` is the padding. */
+  background_box?: boolean;
 };
 
 export type SubtitleFormat = 'srt' | 'vtt' | 'ass';
-export type ExportOptions = { style?: TranscriptStyle; width?: number; height?: number };
+export type ExportOptions = {
+  style?: TranscriptStyle;
+  width?: number;
+  height?: number;
+  /** Font file for ASS; the engine reads its family name and ships it with the ASS file. */
+  font_file?: string | null;
+};
+
+/** Options of `suggest_cuts` (crates/transcribe); missing fields use the engine defaults. */
+export type CutOptions = {
+  fillers?: boolean;
+  soft_fillers?: boolean;
+  pauses?: boolean;
+  pause_threshold_ms?: number;
+  pause_keep_ms?: number;
+  soft_gap_ms?: number;
+};
 
 export type CutSuggestion = {
   start_ms: number;
   end_ms: number;
   kind: { kind: 'filler'; word: string; confidence: 'high' | 'low' } | { kind: 'pause'; gap_ms: number };
 };
+
+const DEFAULT_CUT_OPTIONS: Required<CutOptions> = { fillers: true, soft_fillers: true, pauses: true, pause_threshold_ms: 700, pause_keep_ms: 150, soft_gap_ms: 250 };
 
 export const transcribe = {
   models: () => call<WhisperModelStatus[]>('whisper_models'),
@@ -250,9 +272,12 @@ export const transcribe = {
     startJob((jobId) => call<Transcript>('transcribe_media', { jobId, path, trust, request }), onProgress),
   export: (transcript: Transcript, format: SubtitleFormat, options: ExportOptions = {}) => call<string>('transcript_export', { transcript, format, options }),
   /** Writes the subtitles into the cache and returns the path (burn-in, caption upload). */
-  exportFile: (transcript: Transcript, format: SubtitleFormat, options: ExportOptions = {}) =>
-    call<string>('transcript_export_file', { transcript, format, options }),
-  cutSuggestions: (transcript: Transcript) => call<CutSuggestion[]>('transcript_cut_suggestions', { transcript, options: null }),
+  exportFile: (transcript: Transcript, format: SubtitleFormat, options: ExportOptions = {}, trust: Trust = 'trusted') =>
+    call<string>('transcript_export_file', { transcript, format, options, trust }),
+  cutSuggestions: (transcript: Transcript, options: CutOptions | null = null) =>
+    call<CutSuggestion[]>('transcript_cut_suggestions', { transcript, options: options ? { ...DEFAULT_CUT_OPTIONS, ...options } : null }),
+  /** Family name of a font file (.ttf/.otf). */
+  fontFamily: (path: string, trust: Trust) => call<string>('font_family_name', { path, trust }),
   /** Saves text to a path the user picked in a save dialog. */
   writeTextFile: (path: string, contents: string) => call<void>('write_text_file', { path, contents }),
 };

@@ -12,6 +12,7 @@ import { formatDuration } from '../../../lib/format';
 import { timelineMs, type Clip, type MediaSource, type Project } from '../../../lib/project';
 import { useEditor, usePlayhead } from './EditorContext';
 import { MARKER_COLOR, MARKER_LABEL, setMarkerStatus } from './markers';
+import { SubtitleTrack } from './panels/subtitles/SubtitleTrack';
 import { clipSpans, clampToTimeline, dropIndex, moveClip, snap, snapCandidates, sourceKey, timelineTimeOf, trimClip, type ClipSpan } from './ops';
 import { useTimelineLanes } from './timelineLanes';
 
@@ -315,17 +316,8 @@ export function Timeline({ zoom, setZoom }: { zoom: number; setZoom: (z: number)
             );
           })}
 
-          {/* Subtitles */}
-          {(project.subtitles?.cues ?? []).map((c, i) => (
-            <div
-              key={i}
-              title={c.text}
-              className="absolute truncate rounded-[3px] bg-surface-raised px-1 text-[10px] leading-[16px] text-muted"
-              style={{ left: c.start_ms * px, width: Math.max(2, (c.end_ms - c.start_ms) * px - 1), top: top('subtitles') + 2, height: ROW.subtitles - 4 }}
-            >
-              {c.text}
-            </div>
-          ))}
+          {/* Subtitles (editable: drag edges or the cue) */}
+          <SubtitleTrack px={px} top={top('subtitles')} height={ROW.subtitles} />
 
           {/* Markers */}
           {(project.markers ?? []).map((m) => {

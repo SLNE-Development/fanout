@@ -4,6 +4,8 @@
 //! `apps/studio/src/lib/project.ts`; keep both in sync. Times are integer milliseconds, positions and
 //! sizes inside the frame are normalised to `0.0..=1.0` (relative to the canvas or source frame).
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// Current schema version.
@@ -378,6 +380,37 @@ pub struct SubtitleStyle {
     pub margin_v: f64,
     #[serde(default = "default_words_per_line")]
     pub max_words_per_line: u32,
+    /// Line length limit used by the ASS/SRT writer (characters).
+    #[serde(default = "default_chars_per_line")]
+    pub max_chars_per_line: u32,
+    #[serde(default = "default_max_lines")]
+    pub max_lines: u32,
+    /// Drop shadow distance in px (0 = none).
+    #[serde(default)]
+    pub shadow: f32,
+    /// Shadow / box colour (`#RRGGBB[AA]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back_color: Option<String>,
+    /// Opaque box in `back_color` behind each line instead of an outline.
+    #[serde(default)]
+    pub background_box: bool,
+    /// Word animation; overrides `karaoke` when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub karaoke_mode: Option<KaraokeMode>,
+    /// Font file (asset library or a picked file); `font` is then its family name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_source: Option<MediaSource>,
+}
+
+/// Word animation of burned-in subtitles (see `crates/transcribe`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KaraokeMode {
+    #[default]
+    None,
+    Karaoke,
+    WordHighlight,
+    WordPop,
 }
 
 fn default_font() -> String {
@@ -401,6 +434,12 @@ fn default_margin() -> f64 {
 fn default_words_per_line() -> u32 {
     4
 }
+fn default_chars_per_line() -> u32 {
+    24
+}
+fn default_max_lines() -> u32 {
+    2
+}
 
 impl Default for SubtitleStyle {
     fn default() -> Self {
@@ -417,11 +456,18 @@ impl Default for SubtitleStyle {
             position: SubtitlePosition::Bottom,
             margin_v: default_margin(),
             max_words_per_line: default_words_per_line(),
+            max_chars_per_line: default_chars_per_line(),
+            max_lines: default_max_lines(),
+            shadow: 0.0,
+            back_color: None,
+            background_box: false,
+            karaoke_mode: None,
+            font_source: None,
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Subtitles {
     #[serde(default)]
     pub cues: Vec<Cue>,
@@ -429,6 +475,28 @@ pub struct Subtitles {
     pub style: SubtitleStyle,
     #[serde(default)]
     pub burn_in: bool,
+    /// Per encoding preset (`youtube`, `shorts`, `tiktok`, `reels`): burn in or not. Missing presets follow
+    /// `burn_in`, except YouTube long-form, which gets the cues as a caption track instead.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub burn_in_presets: BTreeMap<String, bool>,
+    /// Spoken language (ISO 639-1) of the cues.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// Attach the cues as a caption track to YouTube uploads (default on).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub youtube_captions: Option<bool>,
+}
+
+impl Subtitles {
+    /// Whether the cues are burned into a render with the given preset.
+    pub fn burn_in_for(&self, preset: &str) -> bool {
+        !self.cues.is_empty()
+            && self
+                .burn_in_presets
+                .get(preset)
+                .copied()
+                .unwrap_or(self.burn_in && preset != "youtube")
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -1091,6 +1159,38 @@ impl std::fmt::Display for MediaSource {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn subtitles_burn_in_per_preset() {
+        let mut s = Subtitles {
+            burn_in: true,
+            ..Default::default()
+        };
+        assert!(!s.burn_in_for("tiktok"), "nothing to burn without cues");
+        s.cues.push(Cue {
+            start_ms: 0,
+            end_ms: 500,
+            text: "Hallo".into(),
+            words: vec![],
+        });
+        assert!(s.burn_in_for("tiktok"));
+        assert!(
+            !s.burn_in_for("youtube"),
+            "long-form gets a caption track by default"
+        );
+        s.burn_in_presets.insert("youtube".into(), true);
+        s.burn_in_presets.insert("tiktok".into(), false);
+        assert!(s.burn_in_for("youtube"));
+        assert!(!s.burn_in_for("tiktok"));
+        let json = serde_json::to_value(&s).unwrap();
+        assert_eq!(json["burn_in_presets"]["tiktok"], false);
+        let style: SubtitleStyle = serde_json::from_value(
+            serde_json::json!({ "karaoke_mode": "word_pop", "background_box": true }),
+        )
+        .unwrap();
+        assert_eq!(style.karaoke_mode, Some(KaraokeMode::WordPop));
+        assert_eq!(style.max_lines, 2);
+    }
+
     use super::*;
 
     pub(crate) fn clip(path: &str, in_ms: u64, out_ms: u64) -> Clip {

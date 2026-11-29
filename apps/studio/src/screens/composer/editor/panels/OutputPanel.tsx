@@ -11,7 +11,7 @@ import { timelineMs } from '../../../../lib/project';
 import { useEditor } from '../EditorContext';
 import { presetFor } from '../publish';
 import { resolveProject } from '../resolve';
-import { subtitlesAssFor } from '../subtitles';
+import { projectForPreset, subtitlesAssFor } from '../subtitles';
 import { Hint, PanelSection } from './common';
 
 const EXPORT_PRESETS: Preset[] = ['master', 'youtube', 'shorts', 'tiktok', 'reels'];
@@ -29,8 +29,8 @@ export function OutputPanel() {
     if (!path) return;
     setProgress(0);
     try {
-      const resolved = await resolveProject(project, trust);
-      const ass = await subtitlesAssFor(resolved);
+      const resolved = projectForPreset(await resolveProject(project, trust), [preset]);
+      const ass = await subtitlesAssFor(resolved, undefined, trust);
       job.current = render.run(resolved, preset, trust, { subtitlesAss: ass, output: path }, (p) => setProgress(p.fraction));
       const out = await job.current.promise;
       toast({ tone: 'success', title: 'Video gespeichert', description: out.warnings.join(' ') || undefined });

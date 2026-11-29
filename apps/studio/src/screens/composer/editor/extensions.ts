@@ -25,3 +25,4 @@ registerEditorPanel({ id: 'output', label: 'Ausgabe', icon: icon(Download), orde
 import './panels/music';
 import './panels/effects';
 import './panels/ai/AiPanel';
+import './panels/subtitles';
