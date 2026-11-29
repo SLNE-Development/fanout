@@ -22,6 +22,7 @@ const MAX_BPM: f64 = 220.0;
 const PRIOR_BPM: f64 = 120.0;
 const PRIOR_OCTAVES: f64 = 1.0;
 const TIGHTNESS: f64 = 100.0;
+const CHANGE_WEIGHT: f64 = 0.3;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OnsetEnvelope {
@@ -338,20 +339,141 @@ pub fn track_beats(env: &OnsetEnvelope, bpm: f64) -> Vec<usize> {
     beats
 }
 
-/// Picks the bar phase (0–3) whose beats carry the most onset strength.
-fn downbeat_phase(env: &OnsetEnvelope, beats: &[usize]) -> usize {
-    (0..4.min(beats.len().max(1)))
+/// Log energy in 24 log-spaced bands (50 Hz – 5 kHz) per analysis frame (same hop as the onset envelope).
+fn band_frames(pcm: &Pcm) -> Vec<[f32; 24]> {
+    let sr = pcm.sample_rate as f64;
+    if pcm.samples.len() < N_FFT {
+        return Vec::new();
+    }
+    let fft: Arc<dyn Fft<f32>> = FftPlanner::new().plan_fft_forward(N_FFT);
+    let window: Vec<f32> = (0..N_FFT)
+        .map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N_FFT as f32).cos())
+        .collect();
+    let edges: Vec<usize> = (0..=24)
+        .map(|k| {
+            let f = 50.0 * (5000.0f64 / 50.0).powf(k as f64 / 24.0);
+            ((f * N_FFT as f64 / sr).round() as usize).clamp(1, N_FFT / 2)
+        })
+        .collect();
+    let mut buf = vec![Complex::new(0f32, 0f32); N_FFT];
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start + N_FFT <= pcm.samples.len() {
+        for (i, b) in buf.iter_mut().enumerate() {
+            *b = Complex::new(pcm.samples[start + i] * window[i], 0.0);
+        }
+        fft.process(&mut buf);
+        let mut bands = [0f32; 24];
+        for (k, band) in bands.iter_mut().enumerate() {
+            let (a, b) = (edges[k], edges[k + 1].max(edges[k] + 1));
+            let e: f32 = buf[a..b].iter().map(|c| c.norm_sqr()).sum();
+            *band = (1e-6 + e).ln();
+        }
+        out.push(bands);
+        start += HOP;
+    }
+    out
+}
+
+/// Picks the bar phase (0–3). Two cues, each normalised over the four phases and added:
+/// - onset strength on the beat (accented downbeats);
+/// - harmonic/timbral change: the beat-synchronous band spectrum *gains* energy over the previous beat
+///   (chord, bass note or section changes land on the "one"). With four-on-the-floor every beat has the
+///   same kick, so the onset cue alone picked a random phase – downbeats were wrong on most renders.
+fn downbeat_phase(env: &OnsetEnvelope, beats: &[usize], bands: &[[f32; 24]]) -> usize {
+    let n = 4.min(beats.len().max(1));
+    let mean_at = |p: usize, f: &dyn Fn(usize) -> f64| -> f64 {
+        let v: Vec<f64> = (p..beats.len()).step_by(4).map(f).collect();
+        v.iter().sum::<f64>() / v.len().max(1) as f64
+    };
+    let onset: Vec<f64> = (0..n)
+        .map(|p| {
+            mean_at(p, &|i| {
+                env.strength.get(beats[i]).copied().unwrap_or(0.0) as f64
+            })
+        })
+        .collect();
+    // Beat-synchronous spectra (frames of the onset envelope are centred, band frames start at 0: the
+    // offset of half a window is irrelevant at beat resolution).
+    let spectra: Vec<Option<[f64; 24]>> = beats
+        .iter()
+        .enumerate()
+        .map(|(i, &b)| {
+            // The last beat has no end: no spectrum (a 1-frame window there gave huge "changes").
+            let end = beats.get(i + 1).copied()?;
+            // Middle half of the beat only: a window reaching across the next beat would credit its
+            // change to this one. Band frame t starts where onset frame t+2 is centred (N_FFT/2 / HOP).
+            let q = (end.saturating_sub(b)) / 4;
+            let (from, to) = (
+                (b + q).saturating_sub(2),
+                (end - q).saturating_sub(2).max(b + q - 1),
+            );
+            let frames = bands.get(from.min(bands.len())..to.min(bands.len()))?;
+            if frames.is_empty() {
+                return None;
+            }
+            let mut s = [0f64; 24];
+            for f in frames {
+                for (k, v) in f.iter().enumerate() {
+                    s[k] += *v as f64 / frames.len() as f64;
+                }
+            }
+            Some(s)
+        })
+        .collect();
+    let novelty = |i: usize| -> f64 {
+        match (i.checked_sub(1).and_then(|j| spectra[j]), spectra[i]) {
+            (Some(a), Some(b)) => a.iter().zip(&b).map(|(x, y)| (y - x).max(0.0)).sum(),
+            _ => 0.0,
+        }
+    };
+    let change: Vec<f64> = (0..n).map(|p| mean_at(p, &novelty)).collect();
+    // Relative contrast between the phases (a cue that is the same on every beat contributes ~0).
+    let norm = |v: &[f64]| -> Vec<f64> {
+        let mean = v.iter().sum::<f64>() / v.len().max(1) as f64;
+        v.iter()
+            .map(|x| {
+                if mean.abs() > 1e-9 {
+                    (x - mean) / mean.abs()
+                } else {
+                    0.0
+                }
+            })
+            .collect()
+    };
+    let (o, c) = (norm(&onset), norm(&change));
+    // Backbeat: kick (low bands) on 1 and 3, snare/clap (~1–5 kHz) on 2 and 4. Band onsets at each beat.
+    let band_onset = |i: usize, ks: std::ops::Range<usize>| -> f64 {
+        let b = beats[i] + 2; // band frame starting at the beat ≈ centred onset frame + 2
+        match (bands.get(b.saturating_sub(2)), bands.get(b)) {
+            (Some(before), Some(at)) => ks.map(|k| (at[k] - before[k]).max(0.0) as f64).sum(),
+            _ => 0.0,
+        }
+    };
+    let low = norm(
+        &(0..n)
+            .map(|p| mean_at(p, &|i| band_onset(i, 0..8)))
+            .collect::<Vec<_>>(),
+    );
+    let mid = norm(
+        &(0..n)
+            .map(|p| mean_at(p, &|i| band_onset(i, 16..24)))
+            .collect::<Vec<_>>(),
+    );
+    let backbeat: Vec<f64> = (0..n)
+        .map(|p| {
+            if n < 4 {
+                return 0.0;
+            }
+            let at = |v: &[f64], k: usize| v[(p + k) % 4];
+            (at(&low, 0) + at(&low, 2) - at(&low, 1) - at(&low, 3))
+                + (at(&mid, 1) + at(&mid, 3) - at(&mid, 0) - at(&mid, 2))
+        })
+        .collect();
+    (0..n)
         .max_by(|a, b| {
-            let sum = |p: usize| -> f64 {
-                let v: Vec<f64> = beats
-                    .iter()
-                    .skip(p)
-                    .step_by(4)
-                    .map(|f| env.strength.get(*f).copied().unwrap_or(0.0) as f64)
-                    .collect();
-                v.iter().sum::<f64>() / v.len().max(1) as f64
-            };
-            sum(*a).total_cmp(&sum(*b))
+            let s = |p: usize| o[p] + CHANGE_WEIGHT * c[p] + backbeat[p];
+            s(*a).total_cmp(&s(*b))
         })
         .unwrap_or(0)
 }
@@ -371,7 +493,7 @@ pub fn analyze_beats(pcm: &Pcm) -> BeatAnalysis {
         };
     }
     let beats = track_beats(&env, bpm);
-    let phase = downbeat_phase(&env, &beats);
+    let phase = downbeat_phase(&env, &beats, &band_frames(pcm));
     BeatAnalysis {
         bpm: (bpm * 10.0).round() / 10.0,
         confidence,
@@ -470,6 +592,78 @@ pub(crate) mod tests {
     #[test]
     fn click_track_150() {
         check_grid(150.0, 0.5);
+    }
+
+    /// Four-on-the-floor: the same kick on every beat (so onset strength alone cannot find the "one"), a
+    /// noise clap on beats 2 and 4 and a chord that changes every bar. Downbeats must be the bar starts –
+    /// before, the phase was picked from equal kick onsets (wrong on most real renders).
+    #[test]
+    fn four_on_the_floor_downbeats_follow_backbeat_and_chords() {
+        let sr = 22_050u32;
+        let bpm = 124.0;
+        let seconds = 24.0;
+        let offset = 0.3; // first downbeat
+        let n = (sr as f64 * seconds) as usize;
+        let mut s = vec![0f32; n];
+        let period = 60.0 / bpm;
+        let mut seed = 5u32;
+        let mut noise = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+        };
+        let chords = [
+            [220.0, 277.2, 329.6],
+            [196.0, 246.9, 293.7],
+            [174.6, 220.0, 261.6],
+            [196.0, 246.9, 311.1],
+        ];
+        for (i, v) in s.iter_mut().enumerate() {
+            let t = i as f64 / sr as f64;
+            if t < offset {
+                continue;
+            }
+            let bar = ((t - offset) / (4.0 * period)) as usize;
+            *v += chords[bar % 4]
+                .iter()
+                .map(|f| 0.05 * (std::f64::consts::TAU * f * t).sin())
+                .sum::<f64>() as f32;
+        }
+        let mut k = 0usize;
+        loop {
+            let t0 = offset + k as f64 * period;
+            if t0 >= seconds {
+                break;
+            }
+            let start = (t0 * sr as f64) as usize;
+            for i in 0..(sr as usize / 5) {
+                if start + i >= n {
+                    break;
+                }
+                let t = i as f64 / sr as f64;
+                s[start + i] +=
+                    (0.6 * (-t * 18.0).exp() * (std::f64::consts::TAU * 55.0 * t).sin()) as f32;
+                if k % 2 == 1 && i < sr as usize / 12 {
+                    s[start + i] += 0.5 * noise() * (-t as f32 * 40.0).exp();
+                }
+            }
+            k += 1;
+        }
+        let a = analyze_beats(&Pcm {
+            sample_rate: sr,
+            samples: s,
+        });
+        assert!((a.bpm - bpm).abs() < 1.5, "bpm {}", a.bpm);
+        let bar_ms = 4.0 * period * 1000.0;
+        assert!(a.downbeats_ms.len() >= 4);
+        for d in &a.downbeats_ms {
+            let rel = (*d as f64 - offset * 1000.0) / bar_ms;
+            let err = (rel - rel.round()).abs() * bar_ms;
+            assert!(
+                err < 40.0,
+                "downbeat {d} is {err:.0} ms off a bar start: {:?}",
+                a.downbeats_ms
+            );
+        }
     }
 
     /// House-like loop: a 55 Hz kick thump on every beat under loud 16th-note noise hats with an accented

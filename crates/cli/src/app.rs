@@ -21,6 +21,7 @@ static FORCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new
 
 pub async fn run(cli: Cli) -> Result<()> {
     FORCE.store(cli.force, std::sync::atomic::Ordering::Relaxed);
+    crate::progress::set_quiet(cli.quiet);
     match cli.command {
         Command::Login(a) => login(a).await,
         Command::Logout => logout(),
@@ -447,11 +448,7 @@ async fn upload(a: UploadArgs) -> Result<()> {
 
 fn media_progress(label: &'static str) -> fanout_media::ProgressFn {
     Arc::new(move |p: fanout_media::Progress| {
-        let pct = (p.fraction * 100.0).round() as u64;
-        eprint!("\r{label} {pct:>3} %   ");
-        if p.fraction >= 1.0 {
-            eprintln!();
-        }
+        crate::progress::report(label, (p.fraction * 100.0).round() as u64, "");
     })
 }
 
@@ -621,10 +618,7 @@ fn summarize_analysis(v: &Value) {
 
 fn transcribe_progress() -> Box<dyn FnMut(u8) + Send> {
     Box::new(|pct| {
-        eprint!("\rTranskribiere {pct:>3} %   ");
-        if pct >= 100 {
-            eprintln!();
-        }
+        crate::progress::report("Transkribiere", pct as u64, "");
     })
 }
 
@@ -884,9 +878,8 @@ async fn synth(s: SynthCmd) -> Result<()> {
                 bit_depth,
             };
             let v = local::synth_render(&ctx, &parsed, out.as_deref(), &args, |p| {
-                eprint!("\rRendern {:>3} %   ", (p * 100.0).round() as u32);
+                crate::progress::report("Rendern", (p * 100.0).round() as u64, "");
             })?;
-            eprintln!();
             if json {
                 output::print_json(&v);
             } else {

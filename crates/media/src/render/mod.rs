@@ -2,6 +2,7 @@
 
 pub mod graph;
 pub mod presets;
+pub mod text;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

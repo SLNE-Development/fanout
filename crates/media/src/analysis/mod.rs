@@ -6,6 +6,7 @@ pub mod filters;
 pub mod frames;
 pub mod moments;
 pub mod pcm;
+pub mod speech;
 
 use std::path::Path;
 
@@ -20,6 +21,7 @@ pub use filters::{
 pub use frames::{ImageFormat, extract_frame, laplacian_variance, sharpness_at};
 pub use moments::{Moment, MomentOptions, interesting_moments};
 pub use pcm::{ANALYSIS_SAMPLE_RATE, Pcm, decode_mono};
+pub use speech::{SpeechEstimate, estimate_speech};
 
 use crate::error::Result;
 use crate::ffmpeg::Ffmpeg;
