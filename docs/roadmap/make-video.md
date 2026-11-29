@@ -33,18 +33,25 @@ download library clips, upload the results and create the post.
    points every bar, every 2 beats inside `drop`/`chorus` sections; the most energetic segments go to the
    strongest sections; each cut moves to the nearest grid point the clip's source can reach; the last clip ends
    exactly with the music.
-5. **extras** – optional steps registered by other packages with `registerMakeVideoExtra` (auto-reframe,
-   subtitles). Missing packages are reported as "übersprungen", errors in an extra never stop the pipeline.
-6. **project** – canvas from `direction`, the clips, the music as track 1 (`duck: true` when the clips are
-   mostly not silent, i.e. someone speaks), beat markers (`kind: beat`, downbeats `score: 1`), and with
-   `sound_design` an SFX stem from `synth_sfx` (role `sfx`).
-7. **draft** (screen) – music uploaded to the asset library (licence note "Selbst erzeugt (Fanout Synth)", tags
+5. **extras** – steps registered with `registerMakeVideoExtra` in `makeVideo/extras.ts`: **Auto-Reframe**
+   (`editor/panels/effects/reframe.ts`, face/motion tracking for clips whose aspect differs from the canvas)
+   and **Untertitel** (`editor/panels/subtitles/auto.ts`: transcription when someone speaks, the channel's
+   style for the direction's platform or the shipped look, burned in for vertical formats; skipped with a
+   reason when the speech model is missing or the switch is off). Errors in an extra never stop the pipeline.
+6. **sound** – with `sound_design` an SFX stem from `synth_sfx` (whoosh at the cuts, impact at text overlays,
+   role `sfx`), else reported as skipped.
+7. **project** – canvas from `direction`, the clips, the music as track 1 (`duck: true` when the clips are
+   mostly not silent, i.e. someone speaks), beat markers (`kind: beat`, downbeats `score: 1`).
+8. **draft** (screen) – music uploaded to the asset library (licence note "Selbst erzeugt (Fanout Synth)", tags
    `musik`, `selbst erzeugt`, style) and the track switched to the asset; optional render with the platform
    preset and upload as post media; `POST /api/posts` with `project`; optional `POST /api/posts/:id/submit`.
 
 ## CLI/MCP mirror
 
-The same flow maps onto engine functions without the Studio:
+`fanout media make-video <clips…>` and the local MCP tool `make_video` (`crates/cli/src/make_video.rs`) run the
+same steps in Rust without the Studio. Differences: no face tracking (MediaPipe runs in the WebView), so
+reframing keeps the renderer's centre crop; subtitles use the shipped look (no channel styles, which live in
+the Studio settings); no draft is created – the agent calls `create_draft_from_file` with the render.
 
 | step | Rust |
 |---|---|
@@ -52,6 +59,8 @@ The same flow maps onto engine functions without the Studio:
 | select | `fanout_media::analysis::sharpness_at` + the `pickSegments` rules above |
 | music | `fanout_synth::presets::instantiate` → `render_with` (grid in `Rendered::grid`) |
 | cut | the `beatCut` rules above on `BeatGrid::{beats_ms, bars_ms, sections}` |
+| reframe | none – empty `crop` = centre crop in the renderer |
+| subtitles | `fanout_transcribe` (cached per file) → words mapped onto the clips → `build_cues` → `Project.subtitles`; `render_project` writes the ASS (`to_ass`) and burns it in |
 | sfx | `fanout_synth::render_sfx` with markers at the cut times |
 | render | `fanout_media::render` with the direction's preset |
 

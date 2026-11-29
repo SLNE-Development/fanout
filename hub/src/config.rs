@@ -128,7 +128,7 @@ impl Config {
     pub fn is_allowed_origin(&self, origin: &str) -> bool {
         let origin = origin.trim().trim_end_matches('/').to_lowercase();
         origin == self.public_base_url.origin().ascii_serialization().to_lowercase()
-            || self.extra_allowed_origins.iter().any(|o| *o == origin)
+            || self.extra_allowed_origins.contains(&origin)
     }
 
     pub fn secure_cookies(&self) -> bool {

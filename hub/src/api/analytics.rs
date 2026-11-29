@@ -279,7 +279,7 @@ pub async fn overview(
             TopPost { post_id, title: titles.get(&post_id).cloned().unwrap_or_default(), platforms, views: m.views, avg_view_duration_s: m.avg_view_duration_s }
         })
         .collect();
-    top_posts.sort_by(|a, b| b.views.cmp(&a.views));
+    top_posts.sort_by_key(|a| std::cmp::Reverse(a.views));
     top_posts.truncate(10);
 
     let (last_sync_at,): (Option<DateTime<Utc>>,) = sqlx::query_as("select max(at) from metric_snapshots").fetch_one(&state.db).await?;

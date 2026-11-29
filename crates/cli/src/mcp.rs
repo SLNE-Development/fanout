@@ -4,8 +4,8 @@
 //!   own `/mcp`: `post_create`, `proposal_list` …). Only offered with an **agent token** (`fanout login`
 //!   creates one), so publishing, approving, scheduling and deleting become proposals a human approves.
 //! * **Local tools:** probe, analyse, beats, frames, transcription, cut suggestions, rendering projects,
-//!   uploading files, drafts from local files and music. They only touch files inside folders the user
-//!   allowed with `fanout config allow-folder <path>` (plus the Fanout cache dir).
+//!   "make me a video" from clips (`make_video`), uploading files, drafts from local files and music. They
+//!   only touch files inside folders the user allowed with `fanout config allow-folder <path>` (plus the Fanout cache dir).
 //!
 //! The tool descriptions are Claude's documentation – keep them precise.
 
@@ -29,6 +29,7 @@ use crate::config;
 use crate::error::{Error, Result};
 use crate::hub::{CommandInfo, HubClient, Outcome, UploadTarget};
 use crate::local::{self, AnalyzeArgs, Ctx, SubtitleFormat, SynthRenderArgs, TranscribeArgs};
+use crate::make_video::{self, Direction, MakeVideoArgs};
 use crate::session::{self, TokenKind};
 
 /// Extra argument on Hub tools that may need approval (same as the Hub's MCP endpoint).
@@ -38,7 +39,7 @@ const COMMAND_CACHE: Duration = Duration::from_secs(60);
 const INSTRUCTIONS: &str = "Fanout plant und veröffentlicht Videos auf YouTube, TikTok und Instagram; dieser Server läuft lokal \
 beim Nutzer. Starte mit fanout_status. Hub-Werkzeuge (post_*, calendar_list, analytics_*, proposal_*) arbeiten im Fanout Hub: \
 Freigeben, Planen, Veröffentlichen und Löschen legen nur einen Vorschlag an, den ein Mensch freigibt – gib dafür approval_note an. \
-Lokale Werkzeuge (media_*, transcribe, cut_suggestions, render_project, synth_*, upload_file, create_draft_from_file) lesen und \
+Lokale Werkzeuge (media_*, transcribe, cut_suggestions, render_project, make_video, synth_*, upload_file, create_draft_from_file) lesen und \
 schreiben nur in Ordnern, die der Nutzer mit `fanout config allow-folder <ordner>` freigegeben hat, und im Fanout-Cache. \
 Ergebnisse ohne Ausgabepfad landen im Cache; die Pfade stehen in der Antwort.";
 
@@ -188,6 +189,30 @@ fn local_tools() -> Vec<LocalTool> {
                     "output": output_prop()
                 }),
                 &["project", "preset"],
+            ),
+            read_only: false,
+            open_world: false,
+        },
+        LocalTool {
+            name: "make_video",
+            title: "Video aus Clips erstellen",
+            description: "„Mach mir ein Video“: macht aus mehreren Clips ein fertiges, im Takt geschnittenes Video mit selbst erzeugter,                           lizenzfreier Musik – wie „Aus Clips erstellen“ im Studio. Schritte: Clips analysieren (Energie, Szenen,                           Momente) → schärfste, beste Stellen ohne Dopplungen wählen → Musik im gewünschten Stil passend zur Länge                           erzeugen → Schnitte auf Takte legen (energiereiche Stellen in Drops) → Format (Hochformat: mittiger                           Ausschnitt; die Gesichtsverfolgung gibt es nur im Studio) → optional Untertitel aus der Sprache (lokales                           whisper, eingebrannt bei tiktok/reels/shorts) → optional Soundeffekte an den Schnitten → Projekt-JSON und                           optional fertiges Video. Liefert Projektpfad, Musikpfad, Schnitte, einen Bericht je Schritt und ggf. den                           Render. Dauert je nach Clips einige Minuten. Danach mit create_draft_from_file als Entwurf anlegen.",
+            schema: obj(
+                json!({
+                    "clips": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Absolute Pfade der Clips (freigegebene Ordner), beliebige Reihenfolge; besser 3–10." },
+                    "direction": { "type": "string", "enum": ["tiktok", "reels", "shorts", "youtube"], "description": "Plattform und Format: tiktok/reels/shorts 1080×1920, youtube 1920×1080. Standard reels." },
+                    "seconds": { "type": "number", "minimum": 5, "maximum": 300, "description": "Wunschlänge in Sekunden (Standard 30, YouTube 60; Hochformat höchstens 90)." },
+                    "style": { "type": "string", "description": "Musik-Preset aus synth_presets (z. B. lofi_chill, house) oder auto (Standard: aus prompt gewählt)." },
+                    "prompt": { "type": "string", "description": "Kurze Beschreibung des Videos; steuert den Musikstil bei auto." },
+                    "sound_design": { "type": "boolean", "description": "Whoosh-Effekte an den Schnitten (Standard false)." },
+                    "subtitles": { "type": "boolean", "description": "Untertitel, wenn jemand spricht (Standard true; braucht das Sprachmodell, siehe transcribe)." },
+                    "model": { "type": "string", "description": "Whisper-Modell für die Untertitel." },
+                    "language": { "type": "string", "description": "Gesprochene Sprache (Standard de, auto erkennt sie)." },
+                    "download_model": { "type": "boolean", "description": "Fehlendes Sprachmodell herunterladen." },
+                    "render": { "type": "boolean", "description": "Fertiges Video rendern (Standard true)." },
+                    "output": { "type": "string", "description": "Optional: Projektdatei (.json) in einem freigegebenen Ordner; das Video landet daneben. Ohne Angabe: Fanout-Cache." }
+                }),
+                &["clips"],
             ),
             read_only: false,
             open_world: false,
@@ -576,6 +601,31 @@ impl FanoutMcp {
                         _ => return Err(Error::invalid("Argument „project“ fehlt.")),
                     };
                     Ok(ok(local::render(ctx, &project, req(a, "preset")?, s(a, "output"), None).await?))
+                }
+                .await
+            }
+            "make_video" => {
+                async {
+                    let clips: Vec<String> = a
+                        .get("clips")
+                        .and_then(Value::as_array)
+                        .map(|c| c.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                        .unwrap_or_default();
+                    let args = MakeVideoArgs {
+                        clips,
+                        style: s(a, "style").unwrap_or("auto").to_owned(),
+                        seconds: n(a, "seconds"),
+                        direction: Direction::parse(s(a, "direction").unwrap_or("reels"))?,
+                        prompt: s(a, "prompt").unwrap_or("").to_owned(),
+                        sound_design: b(a, "sound_design").unwrap_or(false),
+                        subtitles: b(a, "subtitles").unwrap_or(true),
+                        model: s(a, "model").map(str::to_owned),
+                        language: s(a, "language").map(str::to_owned),
+                        download_model: b(a, "download_model").unwrap_or(false),
+                        render: b(a, "render").unwrap_or(true),
+                        output: s(a, "output").map(str::to_owned),
+                    };
+                    Ok(ok(make_video::make_video(ctx, &args, |_, _| {}).await?))
                 }
                 .await
             }

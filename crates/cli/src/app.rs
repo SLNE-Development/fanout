@@ -529,6 +529,56 @@ async fn media(m: MediaCmd) -> Result<()> {
                 }
             }
         }
+        MediaCmd::MakeVideo {
+            clips,
+            direction,
+            seconds,
+            style,
+            prompt,
+            sound_design,
+            no_subtitles,
+            download_model,
+            no_render,
+            out,
+            json,
+        } => {
+            let args = crate::make_video::MakeVideoArgs {
+                clips,
+                style,
+                seconds,
+                direction: crate::make_video::Direction::parse(&direction)?,
+                prompt,
+                sound_design,
+                subtitles: !no_subtitles,
+                model: None,
+                language: None,
+                download_model,
+                render: !no_render,
+                output: out,
+            };
+            let v = crate::make_video::make_video(&ctx, &args, |_, note| {
+                if !json {
+                    eprintln!("… {note}");
+                }
+            })
+            .await?;
+            if json {
+                output::print_json(&v);
+            } else {
+                for st in v["steps"].as_array().into_iter().flatten() {
+                    let mark = if st["state"] == "done" { "✓" } else { "–" };
+                    println!(
+                        "{mark} {} {}",
+                        st["step"].as_str().unwrap_or("?"),
+                        st["note"].as_str().unwrap_or_default()
+                    );
+                }
+                println!("Projekt: {}", v["project_path"].as_str().unwrap_or("?"));
+                if let Some(o) = v["render"]["output"].as_str() {
+                    println!("Video: {o}");
+                }
+            }
+        }
     }
     Ok(())
 }

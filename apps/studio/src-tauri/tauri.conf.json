@@ -50,6 +50,9 @@
       "icons/icon.ico"
     ],
     "createUpdaterArtifacts": true,
+    "externalBin": [
+      "binaries/fanout-cli"
+    ],
     "publisher": "SLNE Development",
     "copyright": "© SLNE Development",
     "homepage": "https://github.com/SLNE-Development/fanout",

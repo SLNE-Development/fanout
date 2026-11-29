@@ -19,10 +19,12 @@ opened in the Studio editor, so keep it tidy.
 - `audio[].role`: `music` (ducked under speech when `duck: true`), `voice` (narration, also triggers ducking),
   `sfx`. `gain_db` negative for music (−12 … −18 is typical under speech).
 - `audio_fx.loudness_lufs` defaults to −14 (all platforms); `denoise` / `dereverb` for phone recordings.
-- `subtitles.burn_in: true` burns the cues in. Easiest: `transcribe` with `formats: ["ass"]` – the renderer
-  burns an ASS file when the Studio/CLI passes it; in a project you give `cues` (words with times) and a
-  `style` (`font`, `font_size`, `primary_color`, `highlight_color`, `outline_color`, `bold`, `uppercase`,
-  `karaoke`, `position` bottom|center|top, `max_words_per_line`).
+- `subtitles.burn_in: true` burns the cues in: `render_project` writes an ASS file from `cues` (timeline times,
+  words with times for karaoke) and `style` (`font`, `font_size`, `primary_color`, `highlight_color`,
+  `outline_color`, `outline_width`, `bold`, `uppercase`, `karaoke_mode` none|karaoke|word_highlight|word_pop,
+  `position` bottom|center|top, `margin_v` 0–1, `max_chars_per_line`, `max_lines`, `background_box`). It burns
+  them in for `shorts`/`reels`/`tiktok`/`master`/`preview`; for `youtube` only with
+  `burn_in_presets: {"youtube": true}` (long-form gets a caption file instead). `make_video` fills this for you.
 - `markers` are notes for the editor (`beat`, `cut_suggestion`, `filler`, `silence`, `highlight`) and do not
   change the render.
 

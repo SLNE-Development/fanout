@@ -41,7 +41,8 @@ See `references/concepts.md` for statuses, options and the proposal lifecycle in
 | Numbers | `analytics_summary`, `analytics_post`, `analytics_channel` |
 | Inspect local media | `media_probe`, `media_analyze` (silence, loudness, beats, scenes, best moments), `media_beats`, `media_frames` (you *see* the frames) |
 | Speech | `transcribe` (local whisper, word timestamps, srt/vtt/ass), `cut_suggestions` (filler words, pauses) |
-| Edit / render | `render_project` (Fanout project JSON → platform file) – format in `references/project-format.md` |
+| Edit / render | `render_project` (Fanout project JSON → platform file, burns in `subtitles` with `burn_in`) – format in `references/project-format.md` |
+| Video from clips | `make_video` (analyse → best moments → music → beat cut → subtitles/SFX → project → render) |
 | Music & SFX | `synth_presets`, `synth_instantiate_preset`, `synth_render` (WAV + beat grid), `synth_sfx`, `synth_docs` |
 
 Local tools only read and write inside folders the user allowed (`fanout config allow-folder <ordner>` in a
@@ -56,9 +57,10 @@ Detailed step lists with tool calls are in `references/workflows.md`. In short:
    probe the clips → propose a slot plan (platform-fitting times, no two posts on one channel within ~4 h,
    respect series) and *show it to the user first* → `create_draft_from_file` per clip with captions per
    platform → `post_submit` → `post_schedule` with `approval_note` → summarise the proposals.
-2. **„Mach mir ein Video aus diesen Clips“** – probe/analyze clips, `media_frames` to see them, pick the best
-   moments, optional music (`synth_instantiate_preset` with `seconds` = video length, `synth_render`, cut on
-   `grid.bars_ms`), build a project, `render_project` with `preview` first, then the real preset.
+2. **„Mach mir ein Video aus diesen Clips“** – `make_video` does it in one call (direction, length, style,
+   optional subtitles and SFX) and reports each step; check the result with `media_frames`, then
+   `create_draft_from_file`. For a hand-made story: probe/analyze, `media_frames`, music with
+   `synth_instantiate_preset` + `synth_render`, cut on `grid.bars_ms`, `render_project` (`preview` first).
 3. **„Untertitel + Shorts aus langem Video“** – `transcribe` (formats `srt` + `ass`), `cut_suggestions`,
    choose 3–5 highlights (15–60 s, strong hook in the first 2 s, complete thought), one project per short
    (9:16 crop, burned-in ASS subtitles), render `shorts`/`reels`/`tiktok`, create drafts.
