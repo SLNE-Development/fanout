@@ -80,11 +80,21 @@ impl Transcriber {
                     .unwrap_or_default(),
             ));
         }
-        let ctx = WhisperContext::new_with_params(model_path, WhisperContextParameters::default())
-            .map_err(|e| TranscribeError::ModelLoad {
+        let mut cp = WhisperContextParameters::default();
+        if let Some(preset) = dtw_preset(model_path) {
+            cp.dtw_parameters(whisper_rs::DtwParameters {
+                mode: whisper_rs::DtwMode::ModelPreset {
+                    model_preset: preset,
+                },
+                ..Default::default()
+            });
+        }
+        let ctx = WhisperContext::new_with_params(model_path, cp).map_err(|e| {
+            TranscribeError::ModelLoad {
                 path: model_path.to_path_buf(),
                 detail: e.to_string(),
-            })?;
+            }
+        })?;
         Ok(Self {
             ctx,
             model_path: model_path.to_path_buf(),
@@ -182,12 +192,25 @@ impl Transcriber {
                     start_ms: cs_to_ms(data.t0),
                     end_ms: cs_to_ms(data.t1),
                     prob: data.p,
+                    // -1 when the model was loaded without alignment heads.
+                    dtw_ms: (data.t_dtw >= 0).then(|| cs_to_ms(data.t_dtw)),
                 });
             }
             let words = merge_tokens(&tokens, start_ms, end_ms);
             if text.is_empty() && words.is_empty() {
                 continue;
             }
+            // With DTW word times the segment follows its words (whisper's segment ends often run into the
+            // following pause, so the subtitle would stay on screen over silence).
+            let (start_ms, end_ms) =
+                if tokens.iter().all(|t| t.dtw_ms.is_some()) && !words.is_empty() {
+                    (
+                        words[0].start_ms,
+                        words.iter().map(|w| w.end_ms).max().unwrap_or(end_ms),
+                    )
+                } else {
+                    (start_ms, end_ms)
+                };
             segments.push(Segment {
                 start_ms,
                 end_ms,
@@ -197,6 +220,33 @@ impl Transcriber {
         }
         Ok(Transcript { language, segments })
     }
+}
+
+/// DTW alignment heads for the model file (by its ggml file name); `None` = unknown model, no DTW.
+fn dtw_preset(model_path: &Path) -> Option<whisper_rs::DtwModelPreset> {
+    use whisper_rs::DtwModelPreset as P;
+    let name = model_path
+        .file_name()?
+        .to_string_lossy()
+        .to_ascii_lowercase();
+    let stem = name.strip_prefix("ggml-")?.strip_suffix(".bin")?;
+    // Quantised files (ggml-small-q5_1.bin) use the same heads.
+    let base = stem.split("-q").next().unwrap_or(stem);
+    Some(match base {
+        "tiny" => P::Tiny,
+        "tiny.en" => P::TinyEn,
+        "base" => P::Base,
+        "base.en" => P::BaseEn,
+        "small" => P::Small,
+        "small.en" => P::SmallEn,
+        "medium" => P::Medium,
+        "medium.en" => P::MediumEn,
+        "large-v1" => P::LargeV1,
+        "large-v2" => P::LargeV2,
+        "large-v3" | "large" => P::LargeV3,
+        "large-v3-turbo" => P::LargeV3Turbo,
+        _ => return None,
+    })
 }
 
 fn cs_to_ms(cs: i64) -> u64 {
@@ -223,4 +273,23 @@ pub async fn transcribe_blocking(
     tokio::task::spawn_blocking(move || transcriber.transcribe(&pcm, &opts, progress, cancel))
         .await
         .map_err(|e| TranscribeError::Whisper(e.to_string()))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dtw_preset_from_model_file_name() {
+        let p = |n: &str| dtw_preset(Path::new(n)).map(|p| format!("{p:?}"));
+        assert_eq!(p("/m/ggml-base.bin").as_deref(), Some("Base"));
+        assert_eq!(p("ggml-small.bin").as_deref(), Some("Small"));
+        assert_eq!(p("ggml-small-q5_1.bin").as_deref(), Some("Small"));
+        assert_eq!(
+            p("ggml-large-v3-turbo.bin").as_deref(),
+            Some("LargeV3Turbo")
+        );
+        assert_eq!(p("ggml-medium.en.bin").as_deref(), Some("MediumEn"));
+        assert_eq!(p("custom-model.bin"), None);
+    }
 }
