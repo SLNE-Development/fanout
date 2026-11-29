@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use object_store::ObjectStore;
+use object_store::multipart::MultipartStore;
 use sqlx::PgPool;
 use tokio::sync::Semaphore;
 
@@ -14,6 +15,8 @@ pub struct AppState {
     pub db: PgPool,
     pub cfg: Arc<Config>,
     pub store: Arc<dyn ObjectStore>,
+    /// The same storage through its low-level multipart API (chunked upload sessions, `api::uploads`).
+    pub multipart: Arc<dyn MultipartStore>,
     pub http: reqwest::Client,
     pub crypto: Arc<Crypto>,
     /// Failed logins per e-mail address.
@@ -25,7 +28,7 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(db: PgPool, cfg: Config, store: Arc<dyn ObjectStore>) -> Self {
+    pub fn new<S: ObjectStore + MultipartStore>(db: PgPool, cfg: Config, store: Arc<S>) -> Self {
         let crypto = Arc::new(Crypto::new(&cfg.token_key));
         let http = reqwest::Client::builder()
             .user_agent(concat!("fanout-hub/", env!("CARGO_PKG_VERSION")))
@@ -38,7 +41,8 @@ impl AppState {
         AppState {
             db,
             cfg: Arc::new(cfg),
-            store,
+            store: store.clone(),
+            multipart: store,
             http,
             crypto,
             login_limiter: Arc::new(LoginLimiter::new(MAX_FAILURES_PER_EMAIL)),

@@ -1572,10 +1572,16 @@ dependencies = [
 name = "fanout-connect"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "bytes",
  "dirs",
+ "futures-util",
+ "reqwest",
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

@@ -33,7 +33,7 @@ use axum::routing::{delete, get, patch, post, put};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
-use crate::api::{abtests, admin as a, analytics, assets, channels, community, compare, media, posts, system, templates, trends};
+use crate::api::{abtests, admin as a, analytics, assets, channels, community, compare, media, posts, system, templates, trends, uploads as up};
 use crate::commands::proposals;
 use crate::error::AppError;
 use crate::mcp::oauth;
@@ -75,6 +75,11 @@ pub fn router(state: AppState) -> Router {
     let uploads = Router::new()
         .route("/media", post(media::upload))
         .route("/assets", get(assets::list).post(assets::upload))
+        // chunked, resumable upload sessions (parts ≤ 16 MiB each, checked by the handler)
+        .route("/uploads", post(up::create))
+        .route("/uploads/{id}", get(up::get).delete(up::abort))
+        .route("/uploads/{id}/parts/{number}", put(up::put_part))
+        .route("/uploads/{id}/complete", post(up::complete))
         .layer(DefaultBodyLimit::disable());
 
     let api = Router::new()

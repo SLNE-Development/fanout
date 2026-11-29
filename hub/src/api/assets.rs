@@ -88,7 +88,7 @@ const ASSET_SELECT: &str = "select a.id, a.folder_id, a.name, a.kind, a.content_
         a.tags, a.license_note, u.id as uploader_id, u.name as uploader_name, u.email as uploader_email, a.created_at
      from assets a join users u on u.id = a.uploaded_by";
 
-async fn load_asset(state: &AppState, id: Uuid) -> AppResult<Asset> {
+pub(crate) async fn load_asset(state: &AppState, id: Uuid) -> AppResult<Asset> {
     let row: AssetRow = sqlx::query_as(sqlx::AssertSqlSafe(format!("{ASSET_SELECT} where a.id = $1"))).bind(id).fetch_one(&state.db).await?;
     Ok(row.into())
 }
@@ -112,7 +112,7 @@ const ACTIVE_TYPES: [&str; 11] = [
 const ACTIVE_EXTENSIONS: [&str; 10] = [".html", ".htm", ".shtml", ".svg", ".svgz", ".xhtml", ".xht", ".xml", ".js", ".mjs"];
 
 /// The type an asset is stored and served with: the MIME essence, neutralized for active content.
-fn stored_type(filename: &str, sent: Option<&str>) -> String {
+pub(crate) fn stored_type(filename: &str, sent: Option<&str>) -> String {
     let ct = essence(&content_type_for(filename, sent));
     let lower = filename.to_ascii_lowercase();
     if ct.is_empty() || ACTIVE_TYPES.contains(&ct.as_str()) || ACTIVE_EXTENSIONS.iter().any(|e| lower.ends_with(e)) {
@@ -122,7 +122,7 @@ fn stored_type(filename: &str, sent: Option<&str>) -> String {
     }
 }
 
-fn kind_of(content_type: &str, filename: &str) -> &'static str {
+pub(crate) fn kind_of(content_type: &str, filename: &str) -> &'static str {
     let lower = filename.to_ascii_lowercase();
     if content_type.starts_with("audio/") {
         "audio"
@@ -139,7 +139,7 @@ fn kind_of(content_type: &str, filename: &str) -> &'static str {
 
 // ---------- folders ----------
 
-async fn load_folder(state: &AppState, id: Uuid) -> AppResult<Folder> {
+pub(crate) async fn load_folder(state: &AppState, id: Uuid) -> AppResult<Folder> {
     Ok(sqlx::query_as(
         "select f.id, f.parent_id, f.name, (select count(*) from assets a where a.folder_id = f.id) as asset_count
          from asset_folders f where f.id = $1",
@@ -297,6 +297,83 @@ pub struct UploadQuery {
     height: Option<i32>,
 }
 
+/// Takes the asset quota lock for the rest of the transaction and returns how many bytes are still free
+/// (`None` = no quota). `409` when nothing is left.
+pub(crate) async fn quota_left(state: &AppState, tx: &mut sqlx::PgConnection) -> AppResult<Option<u64>> {
+    let Some(quota) = state.cfg.asset_quota_bytes else { return Ok(None) };
+    sqlx::query("select pg_advisory_xact_lock(hashtext('fanout.asset_quota'))").execute(&mut *tx).await?;
+    let (used,): (Option<i64>,) = sqlx::query_as("select sum(size)::bigint from assets").fetch_one(&mut *tx).await?;
+    let left = quota.saturating_sub(used.unwrap_or(0).max(0) as u64);
+    if left == 0 {
+        return Err(AppError::Conflict("Der Speicher für Assets ist voll".into()));
+    }
+    Ok(Some(left))
+}
+
+/// Lowercase, trimmed, deduplicated tags (at most 40 characters each).
+pub(crate) fn normalize_tags(tags: Vec<String>) -> Vec<String> {
+    let mut tags: Vec<String> = tags.into_iter().map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty() && t.len() <= 40).collect();
+    tags.sort();
+    tags.dedup();
+    tags
+}
+
+pub(crate) fn check_license_note(note: &str) -> AppResult<()> {
+    if note.chars().count() > 500 {
+        return Err(AppError::Validation("Die Lizenz-Notiz ist zu lang".into()));
+    }
+    Ok(())
+}
+
+/// Metadata the client sends with an asset upload (query parameters or the upload session).
+#[derive(Default, Clone, Serialize, Deserialize)]
+pub(crate) struct AssetMeta {
+    pub folder_id: Option<Uuid>,
+    pub duration_ms: Option<i32>,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub license_note: String,
+}
+
+pub(crate) struct NewAsset<'a> {
+    pub id: Uuid,
+    pub filename: &'a str,
+    pub content_type: &'a str,
+    pub size: u64,
+    pub meta: &'a AssetMeta,
+    pub key: &'a str,
+    pub owner: Uuid,
+}
+
+pub(crate) async fn insert_asset(conn: &mut sqlx::PgConnection, a: &NewAsset<'_>) -> AppResult<()> {
+    sqlx::query(
+        "insert into assets (id, folder_id, name, kind, content_type, size, duration_ms, width, height, tags, license_note,
+                             storage_key, uploaded_by)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+    )
+    .bind(a.id)
+    .bind(a.meta.folder_id)
+    .bind(a.filename)
+    .bind(kind_of(a.content_type, a.filename))
+    .bind(a.content_type)
+    .bind(a.size as i64)
+    .bind(a.meta.duration_ms.filter(|d| *d >= 0))
+    .bind(a.meta.width.filter(|w| *w > 0))
+    .bind(a.meta.height.filter(|h| *h > 0))
+    .bind(&a.meta.tags)
+    .bind(&a.meta.license_note)
+    .bind(a.key)
+    .bind(a.owner)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Single-request upload: the whole file as the request body. Behind a proxy with a read timeout or a size
+/// limit, large files need the chunked upload sessions (`api::uploads`) instead.
 pub async fn upload(
     State(state): State<AppState>,
     user: CurrentUser,
@@ -318,35 +395,10 @@ pub async fn upload(
     // gets its real size after the upload and is removed again if the upload fails.
     let max = state.cfg.max_upload_bytes;
     let mut tx = state.db.begin().await?;
-    let limit = match state.cfg.asset_quota_bytes {
-        Some(quota) => {
-            sqlx::query("select pg_advisory_xact_lock(hashtext('fanout.asset_quota'))").execute(&mut *tx).await?;
-            let (used,): (Option<i64>,) = sqlx::query_as("select sum(size)::bigint from assets").fetch_one(&mut *tx).await?;
-            let left = quota.saturating_sub(used.unwrap_or(0).max(0) as u64);
-            if left == 0 {
-                return Err(AppError::Conflict("Der Speicher für Assets ist voll".into()));
-            }
-            left.min(max)
-        }
-        None => max,
-    };
-    sqlx::query(
-        "insert into assets (id, folder_id, name, kind, content_type, size, duration_ms, width, height, storage_key, uploaded_by)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
-    )
-    .bind(id)
-    .bind(q.folder_id)
-    .bind(&filename)
-    .bind(kind_of(&content_type, &filename))
-    .bind(&content_type)
-    .bind(limit as i64)
-    .bind(q.duration_ms.filter(|d| *d >= 0))
-    .bind(q.width.filter(|w| *w > 0))
-    .bind(q.height.filter(|h| *h > 0))
-    .bind(&key)
-    .bind(user.id)
-    .execute(&mut *tx)
-    .await?;
+    let limit = quota_left(&state, &mut tx).await?.map_or(max, |left| left.min(max));
+    let meta = AssetMeta { folder_id: q.folder_id, duration_ms: q.duration_ms, width: q.width, height: q.height, ..Default::default() };
+    let new = NewAsset { id, filename: &filename, content_type: &content_type, size: limit, meta: &meta, key: &key, owner: user.id };
+    insert_asset(&mut tx, &new).await?;
     tx.commit().await?;
 
     let size = match storage::put_stream(state.store.as_ref(), &key, body, limit).await {
@@ -389,16 +441,9 @@ pub struct UpdateInput {
 pub async fn update(State(state): State<AppState>, user: CurrentUser, Path(id): Path<Uuid>, Json(input): Json<UpdateInput>) -> AppResult<Json<Asset>> {
     require_owner_or_manage(&state, &user, id).await?;
     let name = input.name.as_deref().map(|n| trimmed(n, "Name", 200)).transpose()?;
-    let tags = input.tags.map(|t| {
-        let mut tags: Vec<String> = t.into_iter().map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty() && t.len() <= 40).collect();
-        tags.sort();
-        tags.dedup();
-        tags
-    });
-    if let Some(note) = &input.license_note
-        && note.chars().count() > 500
-    {
-        return Err(AppError::Validation("Die Lizenz-Notiz ist zu lang".into()));
+    let tags = input.tags.map(normalize_tags);
+    if let Some(note) = &input.license_note {
+        check_license_note(note)?;
     }
     sqlx::query(
         "update assets set name = coalesce($2, name), folder_id = case when $3 then $4 else folder_id end,
