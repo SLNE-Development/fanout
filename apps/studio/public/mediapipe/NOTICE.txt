@@ -1,0 +1,13 @@
+MediaPipe Tasks Vision – bundled for local, offline use in Fanout Studio (no network at runtime).
+
+Copyright 2023 The MediaPipe Authors. Licensed under the Apache License, Version 2.0
+(https://www.apache.org/licenses/LICENSE-2.0). Files are unmodified.
+
+vision_bundle.mjs                 @mediapipe/tasks-vision 1.2.3 (npm)                sha256 fb0c02c296f44ce0cc324ba16bd646d8773eb4a7847db4019cc4d0430db7a9b5
+wasm/vision_wasm_internal.js      @mediapipe/tasks-vision 1.2.3 (npm)                sha256 2aa5fd3fdd3d8208cd7587df0bb19fb6925c4ea16a76dd025aedc1f64d6a6309
+wasm/vision_wasm_internal.wasm    @mediapipe/tasks-vision 1.2.3 (npm)                sha256 225bc06c0f51a9cf31fea0e9e0b0243e9e01fb5ef332cc1a7fa6656dbdfdaabf
+models/selfie_segmenter.tflite    storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest
+                                  (MediaPipe Selfie Segmentation, Apache-2.0)        sha256 191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b
+
+Optional (added by the effects package, used when present):
+models/blaze_face_short_range.tflite   MediaPipe BlazeFace short range face detector (Apache-2.0)
