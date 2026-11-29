@@ -25,7 +25,10 @@ const DROPS = 4;
 
 type Drop = { at_ms: number; from: number; to: number; loss: number };
 
-/** The steepest falls of the curve (ignoring the first 3 % where everyone skims), at least 5 % of the length apart. */
+/**
+ * The steepest falls of the curve (ignoring the first 3 % where everyone skims), at least 5 % of the length apart and
+ * at least a quarter as steep as the steepest one.
+ */
 export function biggestDrops(r: Retention, count = DROPS): Drop[] {
   const pts = r.points.filter((p) => p.at_ms !== null).sort((a, b) => a.ratio - b.ratio);
   const drops: Drop[] = [];
@@ -37,10 +40,13 @@ export function biggestDrops(r: Retention, count = DROPS): Drop[] {
     if (loss > 0) drops.push({ at_ms: b.at_ms!, from: a.audience_watch_ratio, to: b.audience_watch_ratio, loss });
   }
   drops.sort((x, y) => y.loss - x.loss);
+  // A curve that only slopes down evenly has no real drop-off: keep falls of at least a quarter of the steepest one
+  // instead of filling the slots with the even decline right after the start.
+  const minLoss = (drops[0]?.loss ?? 0) / 4;
   const minGap = (r.duration_ms ?? 0) * 0.05;
   const picked: Drop[] = [];
   for (const d of drops) {
-    if (picked.length >= count) break;
+    if (picked.length >= count || d.loss < minLoss) break;
     if (picked.every((p) => Math.abs(p.at_ms - d.at_ms) >= minGap)) picked.push(d);
   }
   return picked.sort((a, b) => a.at_ms - b.at_ms);
