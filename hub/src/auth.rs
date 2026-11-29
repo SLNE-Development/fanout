@@ -116,7 +116,10 @@ fn same_origin(parts: &Parts, state: &AppState) -> bool {
 
 /// The origin part of the CSRF check, also used for the OAuth consent form.
 pub fn is_same_origin_write(headers: &HeaderMap, state: &AppState) -> bool {
-    if let Some(origin) = headers.get(ORIGIN).and_then(|v| v.to_str().ok()) {
+    // Browsers send `Origin: null` for form posts from pages with a no-referrer policy (and from sandboxed or
+    // privacy-hardened contexts). That says nothing about the origin, so it falls back to `Sec-Fetch-Site`, which
+    // the browser sets itself and scripts cannot forge: a cross-site post still says `cross-site` there.
+    if let Some(origin) = headers.get(ORIGIN).and_then(|v| v.to_str().ok()).filter(|o| !o.trim().eq_ignore_ascii_case("null")) {
         return state.cfg.is_allowed_origin(origin);
     }
     headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()).is_some_and(|v| v.eq_ignore_ascii_case("same-origin"))

@@ -328,6 +328,22 @@ async fn oauth_tokens(app: &Router) -> (String, Value) {
     // Cross-site posts are refused (CSRF).
     let (status, _, _) = post_form(app, "/oauth2/authorize", form(&submit), Some("https://evil.example")).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+    // `Origin: null` (no-referrer pages, hardened browsers) falls back to Sec-Fetch-Site.
+    let null_origin = |site: &'static str, body: String| {
+        Request::builder()
+            .method(Method::POST)
+            .uri("/oauth2/authorize")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(header::ORIGIN, "null")
+            .header("sec-fetch-site", site)
+            .body(Body::from(body))
+            .unwrap()
+    };
+    let (status, _, _) = send(app, null_origin("cross-site", form(&submit))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _, resp) = send(app, null_origin("same-origin", form(&deny))).await;
+    assert_eq!(status, StatusCode::SEE_OTHER, "same-origin post with Origin: null must pass the CSRF check");
+    assert_eq!(query_param(resp.headers()[header::LOCATION].to_str().unwrap(), "error").as_deref(), Some("access_denied"));
     let (status, _, resp) = post_form(app, "/oauth2/authorize", form(&submit), Some(ORIGIN)).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     let location = resp.headers()[header::LOCATION].to_str().unwrap().to_owned();
