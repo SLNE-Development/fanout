@@ -578,33 +578,14 @@ pub fn build(project: &Project, facts: &Facts, opts: &GraphOptions) -> Result<Pl
             match o.kind {
                 OverlayKind::Text => {
                     let Some(t) = &o.text else { continue };
-                    let file = opts.work_dir.join(format!("text_{i}.txt"));
-                    b.files.push((file.clone(), t.text.clone()));
                     let font = t.font_file.as_deref().map(Path::new).or(opts.default_font);
-                    let size = ((t.font_size as f64) * px).round().max(4.0) as u32;
-                    let x = match t.align {
-                        TextAlign::Left => format!("{rx}"),
-                        TextAlign::Center => format!("{rx}+({rw}-text_w)/2"),
-                        TextAlign::Right => format!("{rx}+{rw}-text_w"),
-                    };
-                    let y = format!("{ry}+({rh}-text_h)/2");
-                    let mut f = format!(
-                        "drawtext=textfile={}:expansion=none:fontsize={size}:fontcolor={}:x={}:y={}:enable={enable}",
-                        fpath(&file),
-                        color_arg(&t.color, 1.0),
-                        fv(&x),
-                        fv(&y)
-                    );
-                    if let Some(font) = font {
-                        f.push_str(&format!(":fontfile={}", fpath(font)));
-                    }
-                    if let Some(bc) = &t.box_color {
-                        f.push_str(&format!(
-                            ":box=1:boxcolor={}:boxborderw={}",
-                            color_arg(bc, 1.0),
-                            (size / 4).max(2)
-                        ));
-                    }
+                    let wanted = ((t.font_size as f64) * px).round().max(4.0);
+                    // Wrap into the box (drawtext never wraps); keep a little room for the box border.
+                    let measure = super::text::Measure::new(font);
+                    let (fit, lines) =
+                        super::text::layout(&t.text, wanted, rw as f64 * 0.94, rh as f64, &measure);
+                    let size = fit.round().max(4.0) as u32;
+                    let line_h = (size as f64 * super::text::LINE_HEIGHT).round() as i64;
                     let alpha = match &fade {
                         Some(fd) => format!(
                             "{}*min(1,min((t-{})/{fd},({}-t)/{fd}))",
@@ -614,10 +595,47 @@ pub fn build(project: &Project, facts: &Facts, opts: &GraphOptions) -> Result<Pl
                         ),
                         None => num(o.opacity as f64),
                     };
-                    f.push_str(&format!(":alpha={}", fv(&alpha)));
-                    let l = b.label("v");
-                    b.chain(format!("{base}{f}{l}"));
-                    base = l;
+                    // One drawtext per line, each aligned on its own width.
+                    for (li, line) in lines.iter().enumerate() {
+                        let file = if li == 0 {
+                            opts.work_dir.join(format!("text_{i}.txt"))
+                        } else {
+                            opts.work_dir.join(format!("text_{i}_{li}.txt"))
+                        };
+                        b.files.push((file.clone(), line.clone()));
+                        let x = match t.align {
+                            TextAlign::Left => format!("{rx}"),
+                            TextAlign::Center => format!("{rx}+({rw}-text_w)/2"),
+                            TextAlign::Right => format!("{rx}+{rw}-text_w"),
+                        };
+                        let y = if lines.len() == 1 {
+                            format!("{ry}+({rh}-text_h)/2")
+                        } else {
+                            let block = line_h * lines.len() as i64;
+                            format!("{}", ry + (rh as i64 - block) / 2 + li as i64 * line_h)
+                        };
+                        let mut f = format!(
+                            "drawtext=textfile={}:expansion=none:fontsize={size}:fontcolor={}:x={}:y={}:enable={enable}",
+                            fpath(&file),
+                            color_arg(&t.color, 1.0),
+                            fv(&x),
+                            fv(&y)
+                        );
+                        if let Some(font) = font {
+                            f.push_str(&format!(":fontfile={}", fpath(font)));
+                        }
+                        if let Some(bc) = &t.box_color {
+                            f.push_str(&format!(
+                                ":box=1:boxcolor={}:boxborderw={}",
+                                color_arg(bc, 1.0),
+                                (size / 4).max(2)
+                            ));
+                        }
+                        f.push_str(&format!(":alpha={}", fv(&alpha)));
+                        let l = b.label("v");
+                        b.chain(format!("{base}{f}{l}"));
+                        base = l;
+                    }
                 }
                 OverlayKind::Image | OverlayKind::Video | OverlayKind::Broll => {
                     let Some(src) = &o.source else { continue };
