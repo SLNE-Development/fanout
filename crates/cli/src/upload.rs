@@ -25,20 +25,9 @@ pub async fn media_query(ctx: &Ctx, path: &Path) -> Vec<(&'static str, String)> 
     q
 }
 
-/// Progress line on stderr: `\r  42 % (12,3 / 29,0 MB)`.
+/// Progress on stderr: `42 % (12,3 / 29,0 MB)` (see [`crate::progress`]).
 pub fn progress_line(label: &str, sent: u64, total: u64) {
-    use std::io::Write;
     let pct = (sent * 100).checked_div(total).unwrap_or(100);
     let mb = |b: u64| format!("{:.1}", b as f64 / 1_000_000.0).replace('.', ",");
-    let mut err = std::io::stderr();
-    let _ = write!(
-        err,
-        "\r{label} {pct:>3} % ({} / {} MB)   ",
-        mb(sent),
-        mb(total)
-    );
-    if sent >= total {
-        let _ = writeln!(err);
-    }
-    let _ = err.flush();
+    crate::progress::report(label, pct, &format!("({} / {} MB)", mb(sent), mb(total)));
 }

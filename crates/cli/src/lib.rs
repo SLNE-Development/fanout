@@ -11,6 +11,7 @@ pub mod make_video;
 pub mod mcp;
 pub mod oauth;
 pub mod output;
+pub mod progress;
 pub mod session;
 pub mod upload;
 
