@@ -23,6 +23,7 @@ import { useSignOut } from '../lib/signOut';
 import { useTheme } from '../lib/theme';
 import { useToast } from '@fanout/ui/components/toast';
 import { useUpdater } from '../lib/updater';
+import { BrandVoiceSettings } from './composer/ai/BrandVoiceSettings';
 import { MediaSettingsSection } from './MediaSettings';
 
 const SECTIONS: { id: SettingsSection; label: string }[] = [
@@ -67,7 +68,12 @@ export function Settings({ section, create = false }: { section: SettingsSection
           <h1 className="text-xl font-semibold">{SECTIONS.find((s) => s.id === section)?.label}</h1>
           {section === 'account' && <AccountSection />}
           {section === 'appearance' && <AppearanceSection />}
-          {section === 'media' && <MediaSettingsSection />}
+          {section === 'media' && (
+            <>
+              <MediaSettingsSection />
+              <BrandVoiceSettings />
+            </>
+          )}
           {section === 'templates' && <TemplateManager key={`text-${create}`} kind="text" create={create} />}
           {section === 'hashtags' && <TemplateManager key={`hashtags-${create}`} kind="hashtags" create={create} />}
         </div>
