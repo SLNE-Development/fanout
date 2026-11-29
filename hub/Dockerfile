@@ -7,7 +7,7 @@
 # ---------------------------------------------------------------------------
 # Stage 1: admin UI and mobile PWA (Vite) -> /src/apps/admin/dist, /src/apps/mobile/dist
 # ---------------------------------------------------------------------------
-FROM node:24-bookworm-slim AS web
+FROM node:26-bookworm-slim AS web
 ARG PNPM_VERSION=12.3.4
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
