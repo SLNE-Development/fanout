@@ -77,6 +77,11 @@ pub fn onset_envelope(pcm: &Pcm) -> OnsetEnvelope {
             pcm.samples[i as usize]
         }
     };
+    // Frequency weighting ~1/f: kicks and bass carry the beat; without it the many hi-hat bins dominate the
+    // flux and the tracker locks onto 16th or off-beat hats (house, trap renders were a 16th/half beat off).
+    let weight: Vec<f32> = (0..bins)
+        .map(|k| if k == 0 { 0.0 } else { 4.0 / (k as f32 + 3.0) })
+        .collect();
     let mut prev = vec![0f32; bins];
     let mut cur = vec![0f32; bins];
     let mut buf = vec![Complex::new(0f32, 0f32); N_FFT];
@@ -95,7 +100,8 @@ pub fn onset_envelope(pcm: &Pcm) -> OnsetEnvelope {
         } else {
             cur.iter()
                 .zip(&prev)
-                .map(|(c, p)| (c - p).max(0.0))
+                .zip(&weight)
+                .map(|((c, p), w)| w * (c - p).max(0.0))
                 .sum::<f32>()
         };
         flux.push(f);
@@ -464,6 +470,87 @@ pub(crate) mod tests {
     #[test]
     fn click_track_150() {
         check_grid(150.0, 0.5);
+    }
+
+    /// House-like loop: a 55 Hz kick thump on every beat under loud 16th-note noise hats with an accented
+    /// open hat on the off-beat 8ths. Beats must land on the kicks, not on the off-beat hats.
+    #[test]
+    fn kick_under_sixteenth_hats_sets_the_phase() {
+        let sr = 22_050u32;
+        let bpm = 128.0;
+        let seconds = 20.0;
+        let n = (sr as f64 * seconds) as usize;
+        let mut samples = vec![0f32; n];
+        let period = 60.0 / bpm;
+        let mut seed = 99u32;
+        let mut noise = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+        };
+        let mut k = 0usize;
+        loop {
+            let t0 = k as f64 * period / 4.0;
+            if t0 >= seconds {
+                break;
+            }
+            let start = (t0 * sr as f64) as usize;
+            // Hat: bright noise (first difference of white noise) on every 16th, the off-beat 8th accented
+            // and longer (open hat).
+            let open = k % 4 == 2;
+            let (amp, len, decay) = if open {
+                (1.6, 0.12, 25.0)
+            } else {
+                (0.8, 0.03, 120.0)
+            };
+            let mut last = 0.0;
+            for i in 0..(sr as f32 * len) as usize {
+                if start + i >= n {
+                    break;
+                }
+                let t = i as f32 / sr as f32;
+                let w = noise();
+                samples[start + i] += amp * (w - last) * (-t * decay).exp();
+                last = w;
+            }
+            if k.is_multiple_of(4) {
+                for i in 0..(sr as usize / 4) {
+                    if start + i >= n {
+                        break;
+                    }
+                    let t = i as f64 / sr as f64;
+                    samples[start + i] +=
+                        (0.6 * (-t * 14.0).exp() * (2.0 * std::f64::consts::PI * 55.0 * t).sin())
+                            as f32;
+                }
+            }
+            k += 1;
+        }
+        let a = analyze_beats(&Pcm {
+            sample_rate: sr,
+            samples,
+        });
+        let period_ms = period * 1000.0;
+        let ratio = a.bpm / bpm;
+        assert!(
+            (ratio - 1.0).abs() < 0.02 || (ratio - 0.5).abs() < 0.01,
+            "bpm {}",
+            a.bpm
+        );
+        let off: Vec<f64> = a
+            .beats_ms
+            .iter()
+            .map(|b| {
+                let rel = *b as f64 / period_ms;
+                (rel - rel.round()).abs() * period_ms
+            })
+            .collect();
+        let on_kick = off.iter().filter(|e| **e < 30.0).count();
+        assert!(
+            on_kick * 10 >= off.len() * 9,
+            "only {on_kick}/{} beats on the kicks: {:?}",
+            off.len(),
+            &a.beats_ms[..a.beats_ms.len().min(12)]
+        );
     }
 
     #[test]
