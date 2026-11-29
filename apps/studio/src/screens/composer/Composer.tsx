@@ -448,7 +448,7 @@ function Editor({ post }: { post: Post }) {
 
   return (
     <>
-      <Main label="Post bearbeiten" className="flex flex-col gap-5 pb-16">
+      <Main label="Post bearbeiten" className={cn('flex flex-col gap-5', mode === 'edit' ? 'pb-5' : 'pb-16')}>
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
           <div className="flex min-w-[280px] flex-1 items-start gap-3.5">
             <Button variant="ghost" size="icon" aria-label="Zurück zur Bibliothek" onClick={() => void navigate({ name: 'library' })}>
