@@ -196,7 +196,7 @@ fn local_tools() -> Vec<LocalTool> {
         LocalTool {
             name: "make_video",
             title: "Video aus Clips erstellen",
-            description: "„Mach mir ein Video“: macht aus mehreren Clips ein fertiges, im Takt geschnittenes Video mit selbst erzeugter,                           lizenzfreier Musik – wie „Aus Clips erstellen“ im Studio. Schritte: Clips analysieren (Energie, Szenen,                           Momente) → schärfste, beste Stellen ohne Dopplungen wählen → Musik im gewünschten Stil passend zur Länge                           erzeugen → Schnitte auf Takte legen (energiereiche Stellen in Drops) → Format (Hochformat: mittiger                           Ausschnitt; die Gesichtsverfolgung gibt es nur im Studio) → optional Untertitel aus der Sprache (lokales                           whisper, eingebrannt bei tiktok/reels/shorts) → optional Soundeffekte an den Schnitten → Projekt-JSON und                           optional fertiges Video. Liefert Projektpfad, Musikpfad, Schnitte, einen Bericht je Schritt und ggf. den                           Render. Dauert je nach Clips einige Minuten. Danach mit create_draft_from_file als Entwurf anlegen.",
+            description: "„Mach mir ein Video“: macht aus mehreren Clips ein fertiges, im Takt geschnittenes Video mit selbst erzeugter, lizenzfreier Musik – wie „Aus Clips erstellen“ im Studio. Schritte: Clips analysieren (Energie, Szenen, Momente) → schärfste, beste Stellen ohne Dopplungen wählen → Musik im gewünschten Stil passend zur Länge erzeugen → Schnitte auf Takte legen (energiereiche Stellen in Drops) → Format (Hochformat: mittiger Ausschnitt; die Gesichtsverfolgung gibt es nur im Studio) → optional Untertitel aus der Sprache (lokales whisper, eingebrannt bei tiktok/reels/shorts) → optional Soundeffekte an den Schnitten → Projekt-JSON und optional fertiges Video. Liefert Projektpfad, Musikpfad, Schnitte, einen Bericht je Schritt und ggf. den Render. Dauert je nach Clips einige Minuten. Danach mit create_draft_from_file als Entwurf anlegen.",
             schema: obj(
                 json!({
                     "clips": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Absolute Pfade der Clips (freigegebene Ordner), beliebige Reihenfolge; besser 3–10." },
@@ -301,7 +301,7 @@ fn local_tools() -> Vec<LocalTool> {
                           seconds passt die Länge an; stems=true schreibt zusätzlich eine Datei pro Spur.",
             schema: obj(
                 json!({
-                    "song": { "description": "Song als Objekt, Textform (beginnt mit `song …`) oder Dateipfad. Format siehe synth_docs." },
+                    "song": { "description": "Song als Objekt, Textform (beginnt mit `song …`), Dateipfad oder Preset-ID aus synth_presets (z. B. lofi_chill). Format siehe synth_docs." },
                     "seconds": { "type": "number" },
                     "stems": { "type": "boolean" },
                     "output": output_prop()
@@ -569,7 +569,8 @@ impl FanoutMcp {
                         .unwrap_or_default();
                     let style: Option<fanout_transcribe::SubtitleStyle> = a.get("subtitle_style").map(|v| serde_json::from_value(v.clone())).transpose()?;
                     let stem = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "untertitel".into());
-                    let subs = local::write_subtitles(ctx, &t, &stem, &formats, s(a, "output_dir"), style.as_ref())?;
+                    let size = if formats.contains(&SubtitleFormat::Ass) { local::subtitle_canvas(ctx, path).await } else { (1080, 1920) };
+                    let subs = local::write_subtitles(ctx, &t, &stem, &formats, s(a, "output_dir"), style.as_ref(), size)?;
                     let full = local::plain_text(&t);
                     let shown: String = full.chars().take(6000).collect();
                     Ok(ok(json!({
@@ -804,4 +805,31 @@ pub async fn serve_stdio() -> Result<()> {
     }
     let (stdin, stdout) = rmcp::transport::io::stdio();
     serve(server, stdin, stdout).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Regression: the make_video description contained runs of ~27 spaces (string continued over lines
+    /// without `\`). Also: every required argument is a declared property.
+    #[test]
+    fn local_tool_definitions_are_clean() {
+        for t in local_tools() {
+            assert!(
+                !t.description.contains("  "),
+                "{}: double spaces in the description",
+                t.name
+            );
+            let props = t.schema["properties"].as_object().expect("properties");
+            for r in t.schema["required"].as_array().expect("required") {
+                let r = r.as_str().expect("string");
+                assert!(
+                    props.contains_key(r),
+                    "{}: required {r} is not a property",
+                    t.name
+                );
+            }
+        }
+    }
 }

@@ -450,7 +450,16 @@ pub fn beat_cut(
         let end = if last {
             Some(cursor + max_len.min(end_ms - cursor))
         } else {
-            nearest_in(&points, cursor + want, cursor + MIN_CLIP, cursor + max_len)
+            // No bar/2-beat point within reach (short source, slow tempo): fall back to any beat rather
+            // than cutting off the grid (lo-fi at 77 BPM had 3 of 9 cuts between beats).
+            nearest_in(&points, cursor + want, cursor + MIN_CLIP, cursor + max_len).or_else(|| {
+                nearest_in(
+                    &grid.beats,
+                    cursor + want,
+                    cursor + MIN_CLIP,
+                    cursor + max_len,
+                )
+            })
         };
         let len = end
             .unwrap_or(cursor + want)
@@ -869,7 +878,7 @@ pub async fn make_video(
         .enumerate()
         .map(|(n, s)| Clip {
             id: format!("clip_{n}"),
-            source: MediaSource::path(config::display(&paths[s.clip])),
+            source: MediaSource::path(project_path(&paths[s.clip])),
             in_ms: s.in_ms,
             out_ms: s.out_ms,
             speed: 1.0,
@@ -1095,9 +1104,23 @@ pub async fn make_video(
     }))
 }
 
+/// Clip path as stored in the project: absolute, so the project JSON renders from any working directory
+/// (relative clip arguments were written as given, and `fanout media render <project>` from elsewhere
+/// failed with "No such file or directory").
+pub fn project_path(p: &std::path::Path) -> String {
+    config::display(&std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_paths_are_absolute() {
+        let p = project_path(std::path::Path::new("clip.mp4"));
+        assert!(std::path::Path::new(&p).is_absolute(), "{p}");
+        assert!(p.ends_with("clip.mp4"));
+    }
 
     fn cand(clip: usize, dur: u64, moments: &[(u64, u64, f64)]) -> Candidate {
         Candidate {
@@ -1177,6 +1200,55 @@ mod tests {
         assert_eq!(total, 12_000);
         // Drops get every second beat as a cut point, intros only bars.
         assert!(points.contains(&5000) && !points.contains(&1000));
+    }
+
+    /// Regression: a 2 s source segment at 76.8 BPM (bar 3125 ms) could reach no bar, and the cut landed at
+    /// 2000 ms – between beats. It now falls back to the nearest reachable beat.
+    #[test]
+    fn short_sources_fall_back_to_beats() {
+        let beat = 781u64;
+        let grid = TimelineGrid {
+            beats: (0..40).map(|i| i * beat).collect(),
+            bars: (0..10).map(|i| i * 4 * beat).collect(),
+            sections: vec![("main".into(), 0, 40 * beat)],
+        };
+        let segs = [
+            Segment {
+                clip: 0,
+                in_ms: 6000,
+                out_ms: 8000,
+                score: 0.9,
+            },
+            Segment {
+                clip: 1,
+                in_ms: 0,
+                out_ms: 4000,
+                score: 0.5,
+            },
+            Segment {
+                clip: 2,
+                in_ms: 0,
+                out_ms: 4000,
+                score: 0.5,
+            },
+        ];
+        let facts = [
+            Facts {
+                source_duration: 8000,
+                energy: 0.1, // least energetic: goes first, where only beats are reachable
+            },
+            Facts {
+                source_duration: 10_000,
+                energy: 0.5,
+            },
+            Facts {
+                source_duration: 10_000,
+                energy: 0.4,
+            },
+        ];
+        let (_, cuts) = beat_cut(&segs, &facts, &grid, 8 * beat * 2);
+        assert!(!cuts.is_empty());
+        assert!(cuts.iter().all(|c| grid.beats.contains(c)), "{cuts:?}");
     }
 
     #[test]

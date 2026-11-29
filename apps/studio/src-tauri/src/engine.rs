@@ -390,8 +390,16 @@ pub fn hash_key(parts: &[&[u8]]) -> String {
     hex::encode(h.finalize())[..24].to_owned()
 }
 
+/// Rejects UNC/device paths, URLs and other non-local strings *before* the filesystem is touched: on
+/// Windows even a `metadata`/`canonicalize` of `\\host\share\x` opens an SMB connection and can leak
+/// NTLM credentials.
+pub fn plain_local_path(path: &str) -> AppResult<()> {
+    check_local_path(path).map_err(|p| problem_message(path, p))
+}
+
 /// Identity of a local file for caches: canonical path, size and modification time.
 pub fn file_identity(path: &str) -> AppResult<String> {
+    plain_local_path(path)?;
     let meta = std::fs::metadata(path)?;
     let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis());
     let real = std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path));
@@ -488,6 +496,15 @@ mod tests {
         assert!(validate_settings(model).is_err());
         let lang = MediaSettings { whisper_language: "AUTO".into(), ..Default::default() };
         assert_eq!(validate_settings(lang).unwrap().whisper_language, "auto");
+    }
+
+    /// Security regression: raw strings from the webview reached `metadata`/`canonicalize` (SMB/NTLM).
+    #[test]
+    fn unc_paths_are_refused_before_io() {
+        for unc in [r"\\203.0.113.9\share\a.mp4", "//203.0.113.9/share/a.mp4", r"\\?\UNC\h\s\a.mp4"] {
+            assert!(plain_local_path(unc).is_err(), "{unc}");
+            assert!(file_identity(unc).is_err(), "{unc}");
+        }
     }
 
     #[test]

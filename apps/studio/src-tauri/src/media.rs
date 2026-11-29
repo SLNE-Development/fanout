@@ -286,6 +286,7 @@ async fn run_render(app: &AppHandle, state: &EngineState, job_id: &str, job: Ren
 
     let (target, cache) = match output {
         Some(out) => {
+            engine::plain_local_path(&out)?;
             let out = PathBuf::from(out);
             if out.file_name().is_none() || !out.is_absolute() {
                 return Err(AppError::invalid("Ungültiger Zielpfad."));

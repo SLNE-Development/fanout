@@ -546,7 +546,8 @@ pub async fn transcribe(
     let cached = config::cache_dir()?.join("transcripts").join(format!(
         "{}-{}.json",
         file_stem(&p),
-        cache_key(&p, &format!("{model_id}|{lang}"))
+        // v2: DTW word times and non-speech filtering (older cached transcripts have drifting words and "[Musik]").
+        cache_key(&p, &format!("v2|{model_id}|{lang}"))
     ));
     if let Ok(raw) = std::fs::read_to_string(&cached)
         && let Ok(t) = serde_json::from_str::<Transcript>(&raw)
@@ -606,14 +607,50 @@ impl SubtitleFormat {
     }
 }
 
-/// Renders subtitles in a format. ASS uses the given style and script size (default 1080×1920).
+/// ASS look without an explicit style: the shipped short-form look with word highlighting (what `--ass`
+/// promises), with wider lines and a smaller font on landscape video.
+pub fn default_ass_style(size: (u32, u32)) -> SubtitleStyle {
+    let mut s = SubtitleStyle {
+        karaoke: fanout_transcribe::KaraokeMode::WordHighlight,
+        ..Default::default()
+    };
+    if size.0 > size.1 {
+        s.font_size = (size.1 as f64 * 0.06).round() as u32;
+        s.margin = (size.1 as f64 * 0.08).round() as u32;
+        s.margin_h = (size.0 as f64 * 0.05).round() as u32;
+        s.max_chars_per_line = 42;
+    }
+    s
+}
+
+/// Display size of a video (rotation applied) for the ASS script; 1080×1920 for audio, images, transcripts.
+pub async fn subtitle_canvas(ctx: &Ctx, path: &str) -> (u32, u32) {
+    const FALLBACK: (u32, u32) = (1080, 1920);
+    if path.to_ascii_lowercase().ends_with(".json") {
+        return FALLBACK;
+    }
+    let (Ok(p), Ok(ff)) = (ctx.input(path), ctx.ffmpeg().await) else {
+        return FALLBACK;
+    };
+    match fanout_media::probe(&ff, &p, None).await {
+        Ok(info) => match info.video {
+            Some(v) if !info.is_image && v.display_width > 0 && v.display_height > 0 => {
+                (v.display_width, v.display_height)
+            }
+            _ => FALLBACK,
+        },
+        Err(_) => FALLBACK,
+    }
+}
+
+/// Renders subtitles in a format. ASS uses the given style (default: [`default_ass_style`]) and script size.
 pub fn subtitles(
     t: &Transcript,
     format: SubtitleFormat,
     style: Option<&SubtitleStyle>,
     size: (u32, u32),
 ) -> String {
-    let style = style.cloned().unwrap_or_default();
+    let style = style.cloned().unwrap_or_else(|| default_ass_style(size));
     match format {
         SubtitleFormat::Srt => fanout_transcribe::to_srt(t, &CueOptions::default()),
         SubtitleFormat::Vtt => fanout_transcribe::to_vtt(t, &CueOptions::default()),
@@ -629,6 +666,7 @@ pub fn write_subtitles(
     formats: &[SubtitleFormat],
     out_dir: Option<&str>,
     style: Option<&SubtitleStyle>,
+    size: (u32, u32),
 ) -> Result<Vec<PathBuf>> {
     let mut paths = Vec::new();
     for f in formats {
@@ -641,7 +679,7 @@ pub fn write_subtitles(
             )?,
             None => ctx.output(None, "subtitles", &name)?,
         };
-        std::fs::write(&target, subtitles(t, *f, style, (1080, 1920)))?;
+        std::fs::write(&target, subtitles(t, *f, style, size))?;
         paths.push(target);
     }
     Ok(paths)
@@ -716,15 +754,22 @@ pub async fn ai_caption(
 pub async fn ai_chapters(ctx: &Ctx, t: &Transcript) -> Result<Value> {
     let ai = ctx.localai()?;
     let chapters = ai.chapters(&timed(t)).await?;
-    let issues = fanout_localai::validate_chapters(
+    Ok(chapters_json(
         &chapters,
         t.segments.last().map(|s| s.end_ms).unwrap_or(0),
-    );
-    Ok(json!({
+    ))
+}
+
+/// Chapters plus YouTube's rules check: `valid` and, when not, the `issue` (instead of a serialised `Result`,
+/// which came out as `{"Ok": null}`).
+pub fn chapters_json(chapters: &[fanout_localai::Chapter], duration_ms: u64) -> Value {
+    let check = fanout_localai::validate_chapters(chapters, duration_ms);
+    json!({
         "chapters": chapters,
-        "youtube_text": fanout_localai::format_chapters(&chapters),
-        "issues": issues,
-    }))
+        "youtube_text": fanout_localai::format_chapters(chapters),
+        "valid": check.is_ok(),
+        "issue": check.err(),
+    })
 }
 
 pub async fn ai_highlights(
@@ -768,13 +813,37 @@ pub async fn ai_highlights(
 // ---------------------------------------------------------------------------------------------
 
 /// A song from JSON/text source, a JSON value, or a file path.
+/// Whether `s` names a synth preset. Pure string check – no filesystem access.
+pub fn is_preset_id(s: &str) -> bool {
+    fanout_synth::presets::list()
+        .iter()
+        .any(|p| p.id == s.trim())
+}
+
+/// Inline JSON (`[…]`/`{…}`) as is, otherwise the contents of a file checked by `ctx.input` (policy and
+/// local-path checks happen before the filesystem is touched).
+pub fn inline_or_file(ctx: &Ctx, s: &str) -> Result<String> {
+    let t = s.trim_start();
+    if t.starts_with('[') || t.starts_with('{') {
+        Ok(s.to_owned())
+    } else {
+        Ok(std::fs::read_to_string(ctx.input(s)?)?)
+    }
+}
+
 pub fn load_song(ctx: &Ctx, song: &Value) -> Result<fanout_synth::Song> {
     let src = match song {
         Value::String(s) => {
             let t = s.trim_start();
             let looks_inline = t.starts_with('{') || t.starts_with("song") || t.contains('\n');
+            // Never touch the filesystem with the raw string (a UNC path would open an SMB connection and
+            // leak NTLM credentials): preset ids first, files only through `ctx.input`.
             if looks_inline {
                 s.clone()
+            } else if is_preset_id(s) {
+                // A preset id, as `fanout synth render <preset>` accepts (MCP agents said "lofi_chill" and got
+                // "Datei nicht gefunden").
+                return synth_instantiate(s.trim(), &fanout_synth::PresetParams::default());
             } else {
                 std::fs::read_to_string(ctx.input(s)?)?
             }
@@ -1014,6 +1083,59 @@ mod tests {
         assert_ne!(std::fs::read(&victim).unwrap(), b"keep");
     }
 
+    /// Regression: `transcribe --ass` (help: "ASS mit Karaoke-Stil") wrote plain cues without any karaoke
+    /// tags, always for a 1080×1920 script – on landscape video short lines in a portrait layout.
+    #[test]
+    fn default_ass_is_karaoke_and_follows_the_video() {
+        let t = Transcript {
+            language: "de".into(),
+            segments: vec![fanout_transcribe::Segment {
+                start_ms: 0,
+                end_ms: 1000,
+                text: "Hallo Welt".into(),
+                words: vec![
+                    fanout_transcribe::Word {
+                        start_ms: 0,
+                        end_ms: 400,
+                        text: "Hallo".into(),
+                        prob: 1.0,
+                    },
+                    fanout_transcribe::Word {
+                        start_ms: 500,
+                        end_ms: 1000,
+                        text: "Welt".into(),
+                        prob: 1.0,
+                    },
+                ],
+            }],
+        };
+        let land = subtitles(&t, SubtitleFormat::Ass, None, (1920, 1080));
+        assert!(land.contains("PlayResX: 1920") && land.contains("PlayResY: 1080"));
+        let portrait = subtitles(&t, SubtitleFormat::Ass, None, (1080, 1920));
+        assert!(portrait.contains("PlayResY: 1920"));
+        // Word highlighting: one event per word.
+        assert_eq!(portrait.matches("Dialogue:").count(), 2, "{portrait}");
+        assert!(
+            default_ass_style((1920, 1080)).font_size < default_ass_style((1080, 1920)).font_size
+        );
+    }
+
+    /// Regression: `ai chapters --json` printed `"issues": {"Ok": null}`.
+    #[test]
+    fn chapters_json_reports_validity() {
+        let ch = |s: u64, t: &str| fanout_localai::Chapter {
+            start_ms: s,
+            title: t.into(),
+        };
+        let ok = chapters_json(&[ch(0, "A"), ch(11_000, "B"), ch(21_000, "C")], 47_000);
+        assert_eq!(ok["valid"], true);
+        assert!(ok["issue"].is_null());
+        assert!(ok.get("issues").is_none());
+        let bad = chapters_json(&[ch(0, "A"), ch(11_000, "B")], 47_000);
+        assert_eq!(bad["valid"], false);
+        assert_eq!(bad["issue"], "TooFew");
+    }
+
     #[test]
     fn parses_presets_platforms_formats() {
         assert!(parse_preset("Shorts").is_ok());
@@ -1038,5 +1160,38 @@ mod tests {
         .unwrap();
         let again = load_song(&ctx, &Value::String(song.to_json())).unwrap();
         assert_eq!(again.bpm, song.bpm);
+        // Regression: a preset id (as the CLI accepts) was looked up as a file over MCP.
+        let preset = load_song(&ctx, &json!("lofi_chill")).unwrap();
+        assert_eq!(
+            preset,
+            synth_instantiate("lofi_chill", &fanout_synth::PresetParams::default()).unwrap()
+        );
+        let restricted = Ctx::restricted(Settings::default()).unwrap();
+        assert!(load_song(&restricted, &json!("house")).is_ok());
+        assert!(load_song(&restricted, &json!("no_such_preset")).is_err());
+    }
+
+    /// Security regression: song/marker arguments were probed with `Path::is_file()` before any
+    /// validation, so a UNC string made Windows open an SMB connection (NTLM leak). They are now refused
+    /// by the path check without touching the filesystem.
+    #[test]
+    fn unc_song_and_marker_arguments_are_refused_before_any_io() {
+        for ctx in [
+            Ctx::trusted(Settings::default()),
+            Ctx::restricted(Settings::default()).unwrap(),
+        ] {
+            for unc in [
+                r"\\203.0.113.9\share\song.json",
+                "//203.0.113.9/share/x",
+                r"\\?\UNC\h\s\x",
+            ] {
+                assert!(!is_preset_id(unc));
+                let e = load_song(&ctx, &json!(unc)).unwrap_err();
+                assert_eq!(e.code, "unsafe_path", "{unc}");
+                let e = inline_or_file(&ctx, unc).unwrap_err();
+                assert_eq!(e.code, "unsafe_path", "{unc}");
+            }
+            assert!(inline_or_file(&ctx, r#"[{"at_ms":1,"kind":"whoosh"}]"#).is_ok());
+        }
     }
 }
