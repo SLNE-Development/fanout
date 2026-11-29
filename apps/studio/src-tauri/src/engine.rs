@@ -25,6 +25,7 @@ use crate::error::{AppError, AppResult};
 
 const SETTINGS_FILE: &str = "media-settings.json";
 const MAX_PICKED_FILES: usize = 500;
+const MAX_SUBTITLE_PRESETS: usize = 100;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 /// Event carrying [`JobProgress`] for every long-running engine job.
 pub const PROGRESS_EVENT: &str = "engine-progress";
@@ -47,6 +48,8 @@ pub struct MediaSettings {
     pub picked_files: Vec<String>,
     /// Editor defaults per channel id (intro, outro, watermark …), owned by the frontend.
     pub channel_defaults: Map<String, Value>,
+    /// Named subtitle styles of the team's brand (`{ id, name, style }`), owned by the frontend.
+    pub subtitle_presets: Vec<Value>,
 }
 
 impl Default for MediaSettings {
@@ -59,6 +62,7 @@ impl Default for MediaSettings {
             media_folders: Vec::new(),
             picked_files: Vec::new(),
             channel_defaults: Map::new(),
+            subtitle_presets: Vec::new(),
         }
     }
 }
@@ -304,7 +308,7 @@ impl PathGate {
     }
 
     #[cfg(test)]
-    fn from_parts(policy: SourcePolicy, picked: HashSet<PathBuf>) -> PathGate {
+    pub(crate) fn from_parts(policy: SourcePolicy, picked: HashSet<PathBuf>) -> PathGate {
         PathGate { policy, picked }
     }
 
@@ -412,6 +416,10 @@ pub fn engine_save_settings(app: AppHandle, state: State<'_, EngineState>, setti
     // The list of picked files is only ever extended by `engine_allow_file`, never by the settings form.
     next.picked_files = state.settings(&app).picked_files;
     check_channel_defaults(&next.channel_defaults, &next.picked_files)?;
+    // Subtitle presets may carry a font file: the same rule as for channel defaults.
+    next.subtitle_presets.truncate(MAX_SUBTITLE_PRESETS);
+    let presets = Map::from_iter([("subtitle_presets".to_owned(), Value::Array(next.subtitle_presets.clone()))]);
+    check_channel_defaults(&presets, &next.picked_files)?;
     state.set_ffmpeg(None);
     state.store_settings(&app, next)
 }

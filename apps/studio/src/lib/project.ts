@@ -94,6 +94,8 @@ export type AudioTrack = {
 };
 
 export type Word = { start_ms: number; end_ms: number; text: string };
+/** Word animation of burned-in subtitles. */
+export type KaraokeMode = 'none' | 'karaoke' | 'word_highlight' | 'word_pop';
 export type Cue = { start_ms: number; end_ms: number; text: string; words?: Word[] };
 export type SubtitlePosition = 'top' | 'center' | 'bottom';
 
@@ -110,9 +112,28 @@ export type SubtitleStyle = {
   position?: SubtitlePosition;
   margin_v?: number;
   max_words_per_line?: number;
+  max_chars_per_line?: number; // default 24
+  max_lines?: number; // default 2
+  shadow?: number;
+  back_color?: string | null;
+  background_box?: boolean;
+  /** Overrides `karaoke` when set. */
+  karaoke_mode?: KaraokeMode | null;
+  /** Font file (asset library or a picked file); `font` is then its family name. */
+  font_source?: MediaSource | null;
 };
 
-export type Subtitles = { cues?: Cue[]; style?: SubtitleStyle; burn_in?: boolean };
+export type Subtitles = {
+  cues?: Cue[];
+  style?: SubtitleStyle;
+  burn_in?: boolean;
+  /** Per encoding preset (`youtube`, `tiktok` …): burn in or not; missing presets follow `burn_in`. */
+  burn_in_presets?: Record<string, boolean>;
+  /** Spoken language (ISO 639-1). */
+  language?: string | null;
+  /** Attach the cues as a caption track to YouTube uploads (default on). */
+  youtube_captions?: boolean | null;
+};
 
 export type Corner = 'top_left' | 'top_right' | 'bottom_left' | 'bottom_right' | 'center';
 
