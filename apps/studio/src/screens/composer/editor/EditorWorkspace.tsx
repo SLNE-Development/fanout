@@ -25,6 +25,7 @@ import { addMarkers, removeMarkers, setMarkerStatus, type AddMarkersOptions, typ
 import { clipSpans, deleteClip, projectSources, sourceKey, splitAt } from './ops';
 import { useEditorPanels } from './panels';
 import { usePlayback } from './playback';
+import { usePanelWidth } from './layout';
 import { PreviewPlayer } from './PreviewPlayer';
 import { playableSrc, resolveProject, resolveSource } from './resolve';
 import { SAFE_ZONE_LABEL, type SafeZonePlatform } from './safeZones';
@@ -153,6 +154,8 @@ function Workspace({ editor, project, post, media, readOnly }: { editor: EditorP
 
   // Fit the whole video into the timeline once.
   const timelineRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const panelLayout = usePanelWidth(bodyRef);
   const fit = useCallback(() => {
     const w = (timelineRef.current?.clientWidth ?? 900) - 92 - 60;
     if (duration > 0) setZoom(Math.min(400, Math.max(4, (w / duration) * 1000)));
@@ -322,11 +325,21 @@ function Workspace({ editor, project, post, media, readOnly }: { editor: EditorP
           setSnapping={setSnapping}
           canDelete={!!selectedClip && clipCount > 1}
         />
-        <div className="flex min-h-0 flex-1">
-          <div className="flex min-w-0 flex-1 items-center justify-center bg-surface-sunken p-3">
-            <PreviewPlayer playback={playback} urls={urls} />
+        {/* Preview and timeline on the left, the tools over the full height on the right (drag the divider). */}
+        <div ref={bodyRef} className="flex min-h-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex min-h-[180px] flex-1 items-center justify-center bg-surface-sunken p-3">
+              <PreviewPlayer playback={playback} urls={urls} />
+            </div>
+            <div ref={timelineRef}>
+              <Timeline zoom={zoom} setZoom={setZoom} />
+            </div>
           </div>
-          <aside className="flex w-[340px] shrink-0 flex-col border-l border-line" aria-label="Werkzeuge">
+          <div
+            {...panelLayout.separator}
+            className="w-1.5 shrink-0 cursor-col-resize border-l border-line bg-surface outline-none hover:bg-primary/30 focus-visible:bg-primary/40"
+          />
+          <aside className="flex shrink-0 flex-col" style={{ width: panelLayout.width }} aria-label="Werkzeuge">
             <Tabs
               value={active?.id ?? ''}
               onChange={setPanel}
@@ -348,9 +361,6 @@ function Workspace({ editor, project, post, media, readOnly }: { editor: EditorP
               ))}
             </Tabs>
           </aside>
-        </div>
-        <div ref={timelineRef}>
-          <Timeline zoom={zoom} setZoom={setZoom} />
         </div>
       </div>
     </EditorContext.Provider>
