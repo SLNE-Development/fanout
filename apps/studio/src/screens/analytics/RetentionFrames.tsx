@@ -136,7 +136,7 @@ function RetentionCard({ post, target }: { post: Post; target: Target }) {
               </ResponsiveContainer>
             </div>
             {drops.length > 0 && (
-              <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${drops.length}, minmax(0, 1fr))` }}>
+              <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${DROPS}, minmax(0, 1fr))` }}>
                 {drops.map((d, i) => {
                   const url = frames.urls[i] ?? null;
                   return (
