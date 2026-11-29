@@ -41,6 +41,7 @@ import { useEditorProject } from './editor/useEditorProject';
 import { ReviewComments, useOpenReviewCount } from './comments/ReviewComments';
 import { FormatSection } from './formats/FormatSection';
 import { SeriesSection } from './planning/SeriesSection';
+import { planning, planningKeys } from '../../lib/hub/planning';
 
 export function Composer({ postId }: { postId: string }) {
   const post = useQuery({
@@ -426,13 +427,16 @@ function Editor({ post }: { post: Post }) {
     post.status === 'scheduled' && time ? `Geplant · ${formatWhen(time)}` : post.status === 'published' && time ? `Live seit ${formatWhen(time)}` : undefined;
   const showPublish = !editableStatus;
 
+  // Same query as SeriesSection, which shows its card whenever the Hub has series (not only when one is chosen).
+  const seriesList = useQuery({ queryKey: planningKeys.series, queryFn: () => planning.series(), staleTime: 60_000 });
+  const showSeries = !!draft.seriesId || (seriesList.data?.length ?? 0) > 0;
   const sections: { id: string; label: ReactNode; count?: number; sub?: boolean }[] = [
     ...(showPublish ? [{ id: 'sec-publish', label: 'Veröffentlichung' }] : []),
     { id: 'sec-format', label: 'Format' },
     ...(draft.kind === 'video' ? [{ id: 'sec-video', label: 'Video' }] : []),
     { id: 'sec-text', label: 'Texte' },
     ...(draft.media ? [{ id: 'sec-ai', label: 'KI-Werkzeuge' }] : []),
-    ...(draft.seriesId ? [{ id: 'sec-series', label: 'Serie & Folge' }] : []),
+    ...(showSeries ? [{ id: 'sec-series', label: 'Serie & Folge' }] : []),
     { id: 'sec-channels', label: 'Kanäle', count: targets.length },
     { id: 'sec-platforms', label: 'Plattformen' },
     ...targets.map((t) => ({ id: `sec-platform-${t.channel.id}`, label: <ChannelLabel channel={t.channel} />, sub: true })),
