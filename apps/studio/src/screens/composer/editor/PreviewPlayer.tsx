@@ -7,6 +7,7 @@ import type { Corner } from '../../../lib/project';
 import { useEditor } from './EditorContext';
 import { sourceKey } from './ops';
 import type { Playback } from './playback';
+import { SubtitleOverlay } from './panels/subtitles/SubtitleOverlay';
 import { SAFE_ZONES } from './safeZones';
 
 function watermarkStyle(position: Corner | undefined, size: number, margin: number, opacity: number): CSSProperties {
@@ -49,6 +50,7 @@ export function PreviewPlayer({ playback, urls }: { playback: Playback; urls: Re
         ) : (
           <>
             <video ref={playback.videoRef} className="size-full object-contain" playsInline preload="auto" muted={false} />
+            <SubtitleOverlay />
             {wm && wmUrl && <img src={wmUrl} alt="" aria-hidden="true" style={watermarkStyle(wm.position, wm.size ?? 0.15, wm.margin ?? 0.03, wm.opacity ?? 0.8)} />}
             {(project.audio ?? []).map((a) => {
               const url = urls[sourceKey(a.source)];
@@ -95,8 +97,8 @@ export function PreviewPlayer({ playback, urls }: { playback: Playback; urls: Re
           </Button>
         </div>
       )}
-      {!previewRender.src && (project.intro || project.outro || project.overlays?.length || project.subtitles?.burn_in) ? (
-        <p className={cn('text-micro text-muted')}>Intro, Outro, Einblendungen und Untertitel zeigt die gerenderte Vorschau.</p>
+      {!previewRender.src && (project.intro || project.outro || project.overlays?.length) ? (
+        <p className={cn('text-micro text-muted')}>Intro, Outro und Einblendungen zeigt die gerenderte Vorschau.</p>
       ) : null}
     </div>
   );
