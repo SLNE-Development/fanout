@@ -92,6 +92,18 @@ export const PERM_LABEL: Record<string, string> = {
   'role.manage': 'Rollen verwalten',
   'channel.manage': 'Kanäle verwalten',
   'audit.view': 'Audit-Log ansehen',
+  'integration.manage': 'Integrationen verwalten',
+};
+
+/** Fallback names for notification events (the Hub also sends German labels). */
+export const WEBHOOK_EVENT_LABEL: Record<string, string> = {
+  post_published: 'Post veröffentlicht',
+  post_failed: 'Veröffentlichen fehlgeschlagen',
+  review_requested: 'Freigabe angefragt',
+  proposal_created: 'Vorschlag eines Assistenten',
+  reminder: 'Erinnerung an einen Anlass',
+  manual_task: 'Community-Beitrag von Hand posten',
+  abtest_finished: 'Titel-Test beendet',
 };
 
 export function permLabel(key: string): string {

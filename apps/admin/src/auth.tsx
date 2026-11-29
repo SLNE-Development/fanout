@@ -11,6 +11,7 @@ export const PERM = {
   roleManage: 'role.manage',
   channelManage: 'channel.manage',
   auditView: 'audit.view',
+  integrationManage: 'integration.manage',
 } as const;
 
 const MeContext = createContext<Me | null>(null);
