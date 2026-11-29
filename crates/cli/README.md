@@ -38,7 +38,8 @@ print the proposal they created instead of a result.
 
 ## Local tools
 
-`fanout media probe|analyze|beats|frames|render`, `fanout transcribe <file> [--model small] [--srt] [--vtt] [--ass]`,
+`fanout media probe|analyze|beats|frames|render|make-video` (`make-video` = clips → best moments → own music →
+beat-synced cut → optional subtitles/SFX → project + render, see `docs/roadmap/make-video.md`), `fanout transcribe <file> [--model small] [--srt] [--vtt] [--ass]`,
 `fanout cuts <file>`, `fanout ai caption|chapters|highlights` (local LLM via `fanout-localai`),
 `fanout synth presets|preset|render|sfx|docs`, `fanout ffmpeg install|status`, `fanout models list|download`,
 `fanout config show|allow-folder|disallow-folder|ffmpeg|localai|whisper-model`.
@@ -58,7 +59,7 @@ asks before writing) or `claude mcp add fanout -- fanout mcp` (`fanout mcp claud
   Only offered when the stored token is an agent token (`fanout_agt_…`, `fanout_mcp_…`), so the approval gate
   always applies.
 - **Local tools**: `fanout_status`, `media_probe`, `media_analyze`, `media_beats`, `media_frames` (returns the
-  frames as images), `transcribe`, `cut_suggestions`, `render_project`, `upload_file`, `create_draft_from_file`,
+  frames as images), `transcribe`, `cut_suggestions`, `render_project` (burns in `subtitles` with `burn_in`), `make_video`, `upload_file`, `create_draft_from_file`,
   `synth_docs`, `synth_presets`, `synth_instantiate_preset`, `synth_render`, `synth_sfx`.
 - **File access** follows `fanout_media::SourcePolicy::restricted`: inputs and outputs must be inside folders
   allowed with `fanout config allow-folder <path>` or the cache dir (default: no folder). Paths are

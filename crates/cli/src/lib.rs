@@ -7,6 +7,7 @@ pub mod config;
 pub mod error;
 pub mod hub;
 pub mod local;
+pub mod make_video;
 pub mod mcp;
 pub mod oauth;
 pub mod output;

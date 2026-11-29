@@ -330,25 +330,143 @@ pub async fn render(
 ) -> Result<Value> {
     let p = load_project(ctx, project)?;
     let preset = parse_preset(preset)?;
-    let name = format!(
-        "render-{}-{}.mp4",
-        serde_json::to_value(preset)?.as_str().unwrap_or("video"),
-        chrono::Utc::now().format("%Y%m%d-%H%M%S")
-    );
-    let out = ctx.output(output, "renders", &name)?;
-    let ff = ctx.ffmpeg().await?;
-    let mut opts = RenderOptions::new(&out, preset);
-    if let Some(policy) = &ctx.policy {
-        opts.policy = policy.clone();
-    }
+    render_project(ctx, &p, preset, output, progress).await
+}
+
+/// Renders a loaded project. Burned-in subtitles (`subtitles.burn_in`, per preset as in the Studio) are written
+/// as an ASS file next to the render first.
+pub async fn render_project(
+    ctx: &Ctx,
+    p: &Project,
+    preset: Preset,
+    output: Option<&str>,
+    progress: Option<fanout_media::ProgressFn>,
+) -> Result<Value> {
+    let preset_name = serde_json::to_value(preset)?
+        .as_str()
+        .unwrap_or("video")
+        .to_owned();
+    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+    let out = ctx.output(
+        output,
+        "renders",
+        &format!("render-{preset_name}-{stamp}.mp4"),
+    )?;
     if let Err(errors) = p.validate() {
         return Err(Error::invalid(format!(
             "Projekt ungültig: {}",
             serde_json::to_string(&errors)?
         )));
     }
-    let report = fanout_media::render(&ff, &p, &opts, progress, None).await?;
+    let ff = ctx.ffmpeg().await?;
+    let mut opts = RenderOptions::new(&out, preset);
+    if let Some(policy) = &ctx.policy {
+        opts.policy = policy.clone();
+    }
+    if burn_in_for(p, &preset_name) {
+        let subs = p.subtitles.as_ref().expect("burn_in_for checks subtitles");
+        let t = cues_to_transcript(&subs.cues, subs.language.as_deref().unwrap_or("de"));
+        let ass = fanout_transcribe::to_ass(
+            &t,
+            &ass_style(&subs.style, p.canvas.width, p.canvas.height),
+            p.canvas.width,
+            p.canvas.height,
+        );
+        let path = ctx.output(None, "subtitles", &format!("burn-in-{stamp}.ass"))?;
+        std::fs::write(&path, ass)?;
+        opts.subtitles_ass = Some(path);
+    }
+    let report = fanout_media::render(&ff, p, &opts, progress, None).await?;
     to_value(&report)
+}
+
+/// Whether a render with `preset` burns the subtitles in (Studio rule: TikTok/Reels/Shorts follow `burn_in`,
+/// YouTube long-form only when set per preset; overrides in `burn_in_presets`).
+pub fn burn_in_for(p: &Project, preset: &str) -> bool {
+    let Some(subs) = p.subtitles.as_ref().filter(|s| !s.cues.is_empty()) else {
+        return false;
+    };
+    match preset {
+        "master" | "preview" => subs.burn_in,
+        "youtube" => subs.burn_in_presets.get(preset).copied().unwrap_or(false),
+        _ => subs
+            .burn_in_presets
+            .get(preset)
+            .copied()
+            .unwrap_or(subs.burn_in),
+    }
+}
+
+/// Project cues as a transcript for the ASS writer (one segment per cue keeps the cue boundaries).
+pub fn cues_to_transcript(cues: &[fanout_media::project::Cue], language: &str) -> Transcript {
+    Transcript {
+        language: language.to_owned(),
+        segments: cues
+            .iter()
+            .map(|c| fanout_transcribe::Segment {
+                start_ms: c.start_ms,
+                end_ms: c.end_ms,
+                text: c.text.clone(),
+                words: c
+                    .words
+                    .iter()
+                    .map(|w| fanout_transcribe::Word {
+                        start_ms: w.start_ms,
+                        end_ms: w.end_ms,
+                        text: w.text.clone(),
+                        prob: 1.0,
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
+/// Maps the project's subtitle style onto the ASS writer's style (as the Studio's `toAssStyle`).
+pub fn ass_style(
+    s: &fanout_media::project::SubtitleStyle,
+    width: u32,
+    height: u32,
+) -> SubtitleStyle {
+    use fanout_media::project::{KaraokeMode as K, SubtitlePosition as P};
+    use fanout_transcribe::{Color, KaraokeMode, Position};
+    let d = SubtitleStyle::default();
+    let color = |v: &str, fallback: Color| Color::parse(v).unwrap_or(fallback);
+    let mode = s
+        .karaoke_mode
+        .unwrap_or(if s.karaoke { K::WordHighlight } else { K::None });
+    SubtitleStyle {
+        font_family: s.font.clone(),
+        font_size: s.font_size,
+        bold: s.bold,
+        primary_color: color(&s.primary_color, d.primary_color),
+        highlight_color: color(&s.highlight_color, d.highlight_color),
+        outline_color: color(&s.outline_color, d.outline_color),
+        back_color: s
+            .back_color
+            .as_deref()
+            .map(|c| color(c, d.back_color))
+            .unwrap_or(d.back_color),
+        outline_width: s.outline_width,
+        shadow: s.shadow,
+        position: match s.position {
+            P::Top => Position::Top,
+            P::Center => Position::Center,
+            P::Bottom => Position::Bottom,
+        },
+        margin: (s.margin_v * height as f64).round() as u32,
+        margin_h: (width as f64 * 0.0556).round() as u32,
+        max_chars_per_line: s.max_chars_per_line.max(1) as usize,
+        max_lines: s.max_lines.max(1) as usize,
+        uppercase: s.uppercase,
+        karaoke: match mode {
+            K::None => KaraokeMode::None,
+            K::Karaoke => KaraokeMode::Karaoke,
+            K::WordHighlight => KaraokeMode::WordHighlight,
+            K::WordPop => KaraokeMode::WordPop,
+        },
+        background_box: s.background_box,
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
