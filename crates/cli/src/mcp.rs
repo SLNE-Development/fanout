@@ -196,7 +196,7 @@ fn local_tools() -> Vec<LocalTool> {
         LocalTool {
             name: "make_video",
             title: "Video aus Clips erstellen",
-            description: "„Mach mir ein Video“: macht aus mehreren Clips ein fertiges, im Takt geschnittenes Video mit selbst erzeugter,                           lizenzfreier Musik – wie „Aus Clips erstellen“ im Studio. Schritte: Clips analysieren (Energie, Szenen,                           Momente) → schärfste, beste Stellen ohne Dopplungen wählen → Musik im gewünschten Stil passend zur Länge                           erzeugen → Schnitte auf Takte legen (energiereiche Stellen in Drops) → Format (Hochformat: mittiger                           Ausschnitt; die Gesichtsverfolgung gibt es nur im Studio) → optional Untertitel aus der Sprache (lokales                           whisper, eingebrannt bei tiktok/reels/shorts) → optional Soundeffekte an den Schnitten → Projekt-JSON und                           optional fertiges Video. Liefert Projektpfad, Musikpfad, Schnitte, einen Bericht je Schritt und ggf. den                           Render. Dauert je nach Clips einige Minuten. Danach mit create_draft_from_file als Entwurf anlegen.",
+            description: "„Mach mir ein Video“: macht aus mehreren Clips ein fertiges, im Takt geschnittenes Video mit selbst erzeugter, lizenzfreier Musik – wie „Aus Clips erstellen“ im Studio. Schritte: Clips analysieren (Energie, Szenen, Momente) → schärfste, beste Stellen ohne Dopplungen wählen → Musik im gewünschten Stil passend zur Länge erzeugen → Schnitte auf Takte legen (energiereiche Stellen in Drops) → Format (Hochformat: mittiger Ausschnitt; die Gesichtsverfolgung gibt es nur im Studio) → optional Untertitel aus der Sprache (lokales whisper, eingebrannt bei tiktok/reels/shorts) → optional Soundeffekte an den Schnitten → Projekt-JSON und optional fertiges Video. Liefert Projektpfad, Musikpfad, Schnitte, einen Bericht je Schritt und ggf. den Render. Dauert je nach Clips einige Minuten. Danach mit create_draft_from_file als Entwurf anlegen.",
             schema: obj(
                 json!({
                     "clips": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Absolute Pfade der Clips (freigegebene Ordner), beliebige Reihenfolge; besser 3–10." },
@@ -805,4 +805,31 @@ pub async fn serve_stdio() -> Result<()> {
     }
     let (stdin, stdout) = rmcp::transport::io::stdio();
     serve(server, stdin, stdout).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Regression: the make_video description contained runs of ~27 spaces (string continued over lines
+    /// without `\`). Also: every required argument is a declared property.
+    #[test]
+    fn local_tool_definitions_are_clean() {
+        for t in local_tools() {
+            assert!(
+                !t.description.contains("  "),
+                "{}: double spaces in the description",
+                t.name
+            );
+            let props = t.schema["properties"].as_object().expect("properties");
+            for r in t.schema["required"].as_array().expect("required") {
+                let r = r.as_str().expect("string");
+                assert!(
+                    props.contains_key(r),
+                    "{}: required {r} is not a property",
+                    t.name
+                );
+            }
+        }
+    }
 }
