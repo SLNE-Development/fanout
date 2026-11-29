@@ -12,6 +12,9 @@ auf alle verbundenen Kanäle hoch.
   Nicht Teil des Server-Deployments.
 - **Admin** – Web-SPA (Vite/React, `apps/admin`) für Benutzer, Gruppen, Rollen, Kanalverbindungen und
   Systemstatus. Wird gebaut und vom Hub unter `/` ausgeliefert (`ADMIN_DIR`).
+- **Mobil** – installierbare Web-App (PWA, `apps/mobile`) für unterwegs: Freigabe-Queue (Posts und
+  Agenten-Vorschläge), Videos ansehen, freigeben/zurückweisen, Kommentare mit Zeitpunkt, Entwürfe und
+  Wochenplan. Wird gebaut und vom Hub unter `/m` ausgeliefert (`MOBILE_DIR`, im Image `/app/mobile`).
 
 ## Architektur in Kürze
 
@@ -67,7 +70,7 @@ Voraussetzungen: Rust (stable, Edition 2024), Node 24 + pnpm, Docker. Für das S
    ```
 
    Optional: `PUBLIC_BASE_URL` (Standard `http://localhost:8080`), `ADMIN_DIR=apps/admin/dist` um die
-   gebaute Admin-UI direkt vom Hub auszuliefern. Die Zugangsdaten der Plattform-Apps werden nicht per ENV
+   gebaute Admin-UI direkt vom Hub auszuliefern, `MOBILE_DIR=apps/mobile/dist` für die Mobil-App unter `/m`. Die Zugangsdaten der Plattform-Apps werden nicht per ENV
    gesetzt, sondern in der Admin-UI unter „Kanäle“ hinterlegt. Alle Variablen sind in [`deploy/.env.example`](deploy/.env.example) dokumentiert.
    Der Bootstrap-Admin wird nur angelegt, solange es noch keine Benutzer gibt (Passwort ≥ 12 Zeichen).
 
@@ -79,13 +82,23 @@ Voraussetzungen: Rust (stable, Edition 2024), Node 24 + pnpm, Docker. Für das S
    pnpm dev:admin
    ```
 
+   **Mobil-App** (Vite-Dev-Server auf `http://localhost:5174/m/`, proxyt `/api` an den Hub; für Anmelden und
+   Freigeben `EXTRA_ALLOWED_ORIGINS=http://localhost:5174` am Hub setzen – oder `pnpm build:mobile` und
+   `MOBILE_DIR=apps/mobile/dist`, dann liefert der Hub sie unter `/m` aus):
+
+   ```sh
+   pnpm dev:mobile
+   ```
+
+   Der Service Worker (nur App-Hülle, nie API-Antworten oder Videos) ist nur im Build aktiv.
+
 4. **Studio** (Tauri-Dev-Modus):
 
    ```sh
    pnpm dev:studio
    ```
 
-Weitere Skripte: `pnpm build:admin`, `pnpm build:studio`, `pnpm typecheck`.
+Weitere Skripte: `pnpm build:admin`, `pnpm build:mobile`, `pnpm build:studio`, `pnpm typecheck`.
 
 ## Tests
 

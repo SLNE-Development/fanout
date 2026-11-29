@@ -120,6 +120,7 @@ services:
       DATABASE_URL: postgres://fanout:${POSTGRES_PASSWORD:-}@postgres:5432/fanout
       BIND_ADDR: 0.0.0.0:8080
       ADMIN_DIR: /app/admin
+      MOBILE_DIR: /app/mobile
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
       EXTRA_ALLOWED_ORIGINS: ${EXTRA_ALLOWED_ORIGINS:-}
       MEDIA_QUOTA_BYTES: ${MEDIA_QUOTA_BYTES:-}
