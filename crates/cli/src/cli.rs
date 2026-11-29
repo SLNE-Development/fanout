@@ -19,8 +19,8 @@ pub struct Cli {
     /// Vorhandene Ausgabedateien überschreiben (lokale Werkzeuge).
     #[arg(long, global = true)]
     pub force: bool,
-    /// Keine Fortschrittsanzeige.
-    #[arg(long, short, global = true)]
+    /// Keine Fortschrittsanzeige. (Ohne Kurzform: `-q` ist bei `fanout commands` die Suche.)
+    #[arg(long, global = true)]
     pub quiet: bool,
     #[command(subcommand)]
     pub command: Command,
