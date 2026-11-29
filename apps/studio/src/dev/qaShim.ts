@@ -93,7 +93,10 @@ function pickFiles(files: TestFile[], multiple: boolean, title: string): Promise
     foot.append(cancel, ok);
     box.append(head, list, foot);
     overlay.append(box);
-    overlay.onclick = (e) => e.target === overlay && done(null);
+    // Braces matter: a DOM0 handler returning false cancels the click (and the checkbox toggle).
+    overlay.onclick = (e) => {
+      if (e.target === overlay) done(null);
+    };
     document.body.append(overlay);
   });
 }
