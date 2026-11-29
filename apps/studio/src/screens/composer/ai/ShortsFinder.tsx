@@ -20,7 +20,6 @@ import { invalidatePosts } from '../../../lib/query';
 import { useRouter } from '../../../lib/router';
 import { rememberSaved } from '../editor/persistence';
 import { playableSrc, resolveSource } from '../editor/resolve';
-import { integrations } from './integrations';
 import { isAiUnavailable, LocalAiHint, useLocalAiStatus } from './localAiStatus';
 import { buildShortProject, findHighlights, highlightSegments, shortTitle } from './shorts';
 import { segmentsFromTranscript, useTranscript } from './transcript';
@@ -92,7 +91,6 @@ export function ShortsFinder({ post, media, channelIds, onClose }: { post: Post;
   const [creating, setCreating] = useState<number | null>(null);
   const [created, setCreated] = useState<Record<number, string>>({});
   const cancelRef = useRef<() => void>(() => {});
-  const hooks = integrations();
 
   useEffect(() => {
     void playableSrc({ kind: 'media', id: media.id }, 'trusted')
@@ -184,7 +182,7 @@ export function ShortsFinder({ post, media, channelIds, onClose }: { post: Post;
       setCreated((c) => ({ ...c, [i]: draft.id }));
       const notes = [
         build.reframed === 'auto' ? 'automatisch auf das Motiv zugeschnitten' : build.reframed === 'center' ? 'mittig auf 9:16 zugeschnitten' : null,
-        build.subtitles === 'burned' ? 'Untertitel eingebrannt' : build.subtitles === 'added' ? 'Untertitel angelegt (noch nicht eingebrannt)' : null,
+        build.subtitles === 'burned' ? 'Untertitel eingebrannt' : null,
       ].filter(Boolean);
       toast({
         tone: 'success',
@@ -251,9 +249,8 @@ export function ShortsFinder({ post, media, channelIds, onClose }: { post: Post;
         )}
         {!!error && !aiError && <Notice tone="danger">{errorMessage(error)}</Notice>}
         <p className="text-micro text-muted">
-          {hooks.autoReframe ? 'Neue Shorts werden automatisch auf das Motiv zugeschnitten' : 'Neue Shorts werden mittig auf 9:16 zugeschnitten (im Editor anpassbar)'}
-          {' · '}
-          {hooks.defaultSubtitleStyle ? 'Untertitel werden im Standard-Stil eingebrannt.' : 'Untertitel werden angelegt; einbrennen lässt sich im Editor.'}
+          Neue Shorts werden automatisch auf das Motiv zugeschnitten und bekommen eingebrannte Untertitel im Stil des Kanals – beides lässt sich im Editor
+          anpassen.
         </p>
 
         {highlights && highlights.length === 0 && <p className="text-xs text-muted">Keine passenden Stellen gefunden. Eine andere Länge probieren?</p>}

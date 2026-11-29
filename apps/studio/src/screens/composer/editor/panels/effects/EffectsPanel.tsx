@@ -10,15 +10,13 @@ import { Switch } from '@fanout/ui/components/switch';
 import { useToast } from '@fanout/ui/components/toast';
 import { Crop, Focus, Plus, RotateCcw, ScanFace, Trash2, X, ZoomIn } from 'lucide-react';
 import { useRef, useState } from 'react';
-import type { CropKeyframe, Project } from '../../../../../lib/project';
+import type { Project } from '../../../../../lib/project';
 import { useEditor } from '../../EditorContext';
-import { clipSpans, sourceKey, sourceTime, spanAt, type ClipSpan } from '../../ops';
-import { playableSrc } from '../../resolve';
+import { clipSpans, sourceTime, spanAt, type ClipSpan } from '../../ops';
 import { Hint, PanelSection, SliderRow, formatPercent } from '../common';
-import { cropPathFromSamples, sampleTimes } from './cropPath';
 import { effectsUi, useEffectsUi } from './effectsUi';
-import type { TrackResult } from './faceTracker';
-import { cropSize, fitKeyframesToClip, round4, upsertKey, zoomAt } from './keyframes';
+import { round4, upsertKey, zoomAt } from './keyframes';
+import { applyReframe, reframeProject } from './reframe';
 import { applyJumpCutZoom, emphasisFromCues, emphasisFromMarkers, energyPeaks, spaced, zoomKeyframes, ZOOM_STYLE_LABEL, type Emphasis, type ZoomStyle } from './zoomGen';
 
 type Target = 'vertical' | 'square' | 'portrait' | 'canvas';
@@ -27,9 +25,6 @@ const TARGETS: Record<Exclude<Target, 'canvas'>, { w: number; h: number; label: 
   portrait: { w: 1080, h: 1350, label: 'Hochkant 4:5 (Instagram-Feed)' },
   square: { w: 1080, h: 1080, label: 'Quadrat 1:1' },
 };
-
-/** Tracking results per clip range, kept for the session so re-running with another format is instant. */
-const trackCache = new Map<string, TrackResult>();
 
 export function EffectsPanel() {
   return (
@@ -70,35 +65,15 @@ function ReframeSection() {
     setProgress(0);
     effectsUi.set({ editCrop: false });
     const size = target === 'canvas' ? null : TARGETS[target];
-    const targetAspect = size ? size.w / size.h : project.canvas.width / project.canvas.height;
-    const results: { id: string | undefined; index: number; in_ms: number; out_ms: number; crop: CropKeyframe[] }[] = [];
-    let faces = 0;
-    let frames = 0;
-    let sameAspect = 0;
     try {
-      for (const [n, s] of scope.entries()) {
-        const clip = s.clip;
-        const times = sampleTimes(clip.in_ms, clip.out_ms, 6);
-        const key = `${sourceKey(clip.source)}|${clip.in_ms}|${clip.out_ms}`;
-        let tracked = trackCache.get(key);
-        if (!tracked) {
-          const url = await playableSrc(clip.source, trust);
-          // Loaded on first use: the face detector (WebAssembly, ~15 MB) stays out of the start-up bundle.
-          const { trackSubject } = await import('./faceTracker');
-          tracked = await trackSubject(url, times, { signal: controller.signal, onProgress: (f) => setProgress((n + f) / scope.length) });
-          trackCache.set(key, tracked);
-        }
-        setProgress((n + 1) / scope.length);
-        const crop = cropSize(tracked.aspect, targetAspect);
-        if (crop.w > 0.995 && crop.h > 0.995) {
-          sameAspect++;
-          continue;
-        }
-        faces += tracked.faces;
-        frames += tracked.samples.length;
-        const cuts = (analysisFor(clip.source)?.scenes ?? []).map((c) => c.at_ms);
-        results.push({ id: clip.id, index: s.index, in_ms: clip.in_ms, out_ms: clip.out_ms, crop: cropPathFromSamples(tracked.samples, { ...crop, inMs: clip.in_ms, outMs: clip.out_ms, cuts }) });
-      }
+      const { results, faces, frames, sameAspect } = await reframeProject(project, {
+        trust,
+        size,
+        indices: scope.map((s) => s.index),
+        scenesFor: (source) => (analysisFor(source)?.scenes ?? []).map((c) => c.at_ms),
+        signal: controller.signal,
+        onProgress: setProgress,
+      });
       if (!results.length) {
         toast({ tone: 'info', title: 'Nichts zu tun', description: 'Das Video hat schon das gewünschte Format.' });
         return;
@@ -189,22 +164,6 @@ function withoutKey<C extends object>(c: C, key: keyof C): C {
   const next = { ...c };
   delete next[key];
   return next;
-}
-
-/** Sets the canvas (when a format was chosen) and the crop paths, matched to clips by id. */
-export function applyReframe(
-  p: Project,
-  results: { id: string | undefined; index: number; in_ms: number; out_ms: number; crop: CropKeyframe[] }[],
-  size: { w: number; h: number } | null,
-): Project {
-  const video = (p.video ?? []).map((clip, i) => {
-    const r = results.find((x) => (x.id ? x.id === clip.id : x.index === i));
-    if (!r || !r.crop.length) return clip;
-    // The clip may have been trimmed while the tracker ran.
-    return fitKeyframesToClip({ ...clip, crop: r.crop });
-  });
-  const canvas = size ? { ...p.canvas, width: size.w, height: size.h } : p.canvas;
-  return { ...p, canvas, video };
 }
 
 // ---------------------------------------------------------------------------------------------------------

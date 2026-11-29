@@ -7,6 +7,7 @@ import { localAi, type Trust } from '../../../lib/engine';
 import type { Cue, MediaSource, Project, SubtitleStyle } from '../../../lib/project';
 import { newProject } from '../../../lib/project';
 import { newId } from '../editor/ops';
+import { fallbackStyle } from '../editor/panels/subtitles/auto';
 import { integrations } from './integrations';
 
 export const SHORT_W = 1080;
@@ -108,11 +109,11 @@ export function cuesForRange(t: Transcript | null, start: number, end: number): 
   return cues.filter((c) => c.end_ms > c.start_ms);
 }
 
-export type ShortBuild = { project: Project; reframed: 'auto' | 'center' | 'none'; subtitles: 'burned' | 'added' | 'none' };
+export type ShortBuild = { project: Project; reframed: 'auto' | 'center' | 'none'; subtitles: 'burned' | 'none' };
 
 /**
- * Project for one highlight: 9:16 canvas, the clip range, reframing (E3's auto reframe when available, else a
- * centre crop) and the transcript as subtitles (burned in with E2's default style when available).
+ * Project for one highlight: 9:16 canvas, the clip range, reframing (auto-reframe following the subject, a
+ * centre crop when tracking fails) and the transcript as subtitles, burned in with the channel's style.
  */
 export async function buildShortProject(opts: {
   source: MediaSource;
@@ -135,11 +136,12 @@ export async function buildShortProject(opts: {
   }
   const hooks = integrations();
   let project: Project = p;
-  if (hooks.autoReframe && reframed !== 'none') {
+  if (reframed !== 'none') {
     try {
       project = await hooks.autoReframe(p, { width: SHORT_W, height: SHORT_H, trust: opts.trust });
       reframed = 'auto';
     } catch {
+      // Tracking failed (e.g. the video cannot be decoded in the WebView): keep the centre crop.
       project = p;
     }
   }
@@ -148,12 +150,13 @@ export async function buildShortProject(opts: {
   if (cues.length) {
     let style: SubtitleStyle | null | undefined = null;
     try {
-      style = hooks.defaultSubtitleStyle ? await hooks.defaultSubtitleStyle(opts.channelIds) : null;
+      style = await hooks.defaultSubtitleStyle(opts.channelIds);
     } catch {
       style = null;
     }
-    project = { ...project, subtitles: { cues, style: style ?? undefined, burn_in: !!style } };
-    subtitles = style ? 'burned' : 'added';
+    // Shorts are watched muted: burned in, in the channel's style or the shipped vertical look.
+    project = { ...project, subtitles: { cues, style: style ?? fallbackStyle(project.canvas), burn_in: true } };
+    subtitles = 'burned';
   }
   project.markers = [{ id: newId('marker'), at_ms: 0, kind: 'highlight', duration_ms: end - start, label: 'Short aus langem Video', origin: 'ai', status: 'accepted' }];
   return { project, reframed, subtitles };
