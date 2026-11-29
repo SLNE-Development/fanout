@@ -396,6 +396,7 @@ fn full_project(f: &Fixtures) -> Project {
         cues: vec![],
         style: SubtitleStyle::default(),
         burn_in: true,
+        ..Default::default()
     });
     p.audio_fx = AudioFx {
         loudness_lufs: Some(-14.0),

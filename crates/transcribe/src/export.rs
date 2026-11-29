@@ -343,6 +343,9 @@ pub struct SubtitleStyle {
     pub max_lines: usize,
     pub uppercase: bool,
     pub karaoke: KaraokeMode,
+    /// Draws an opaque box in `back_color` behind each line instead of an outline (ASS `BorderStyle` 3);
+    /// `outline_width` is then the box padding.
+    pub background_box: bool,
 }
 
 impl Default for SubtitleStyle {
@@ -365,6 +368,7 @@ impl Default for SubtitleStyle {
             max_lines: 2,
             uppercase: false,
             karaoke: KaraokeMode::None,
+            background_box: false,
         }
     }
 }
@@ -458,7 +462,7 @@ pub fn to_ass(t: &Transcript, style: &SubtitleStyle, width: u32, height: u32) ->
          Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, \
          Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, \
          Alignment, MarginL, MarginR, MarginV, Encoding\n\
-         Style: Default,{font},{size},{pc},{sc},{oc},{bc},{bold},0,0,0,100,100,0,0,1,{ow},{sh},{al},{mh},{mh},{mv},1\n\
+         Style: Default,{font},{size},{pc},{sc},{oc},{bc},{bold},0,0,0,100,100,0,0,{bs},{ow},{sh},{al},{mh},{mh},{mv},1\n\
          \n\
          [Events]\n\
          Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n",
@@ -466,8 +470,14 @@ pub fn to_ass(t: &Transcript, style: &SubtitleStyle, width: u32, height: u32) ->
         size = style.font_size,
         pc = style.primary_color.ass_style(),
         sc = style.highlight_color.ass_style(),
-        oc = style.outline_color.ass_style(),
+        // With BorderStyle 3 libass fills the box with the outline colour.
+        oc = if style.background_box {
+            style.back_color.ass_style()
+        } else {
+            style.outline_color.ass_style()
+        },
         bc = style.back_color.ass_style(),
+        bs = if style.background_box { 3 } else { 1 },
         bold = if style.bold { -1 } else { 0 },
         ow = fmt_num(style.outline_width),
         sh = fmt_num(style.shadow),
@@ -733,6 +743,22 @@ mod tests {
             out.strip_prefix(HEADER).unwrap(),
             "Dialogue: 0,0:00:00.10,0:00:00.50,Default,,0,0,0,,{\\c&H00D4FF&}Hallo{\\r} (Welt)\n\
              Dialogue: 0,0:00:00.50,0:00:01.00,Default,,0,0,0,,Hallo {\\c&H00D4FF&}(Welt){\\r}\n"
+        );
+    }
+
+    #[test]
+    fn ass_background_box_uses_border_style_3() {
+        let style = SubtitleStyle {
+            background_box: true,
+            back_color: Color::rgba(0, 0, 0, 160),
+            outline_width: 12.0,
+            ..Default::default()
+        };
+        let out = to_ass(&one_cue(), &style, 1080, 1920);
+        // Box colour goes into OutlineColour (and BackColour), padding into Outline.
+        assert!(
+            out.contains(",&H5F000000,&H5F000000,-1,0,0,0,100,100,0,0,3,12,0,2,"),
+            "{out}"
         );
     }
 

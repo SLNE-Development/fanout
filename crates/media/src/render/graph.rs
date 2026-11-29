@@ -639,7 +639,15 @@ pub fn build(project: &Project, facts: &Facts, opts: &GraphOptions) -> Result<Pl
             match opts.subtitles_ass {
                 Some(ass) => {
                     let l = b.label("v");
-                    b.chain(format!("{base}subtitles=filename={}{l}", fpath(ass)));
+                    // Fonts shipped next to the ASS file (brand fonts from the asset library) are found
+                    // through `fontsdir`; system fonts keep working.
+                    let fonts = match ass.parent() {
+                        Some(dir) if !dir.as_os_str().is_empty() => {
+                            format!(":fontsdir={}", fpath(dir))
+                        }
+                        _ => String::new(),
+                    };
+                    b.chain(format!("{base}subtitles=filename={}{fonts}{l}", fpath(ass)));
                     base = l;
                 }
                 None => b
@@ -1090,6 +1098,7 @@ anullsrc=r=48000:cl=stereo,atrim=end=1[a4];
             cues: vec![],
             style: SubtitleStyle::default(),
             burn_in: true,
+            ..Default::default()
         });
         p.watermark = Some(Watermark {
             source: MediaSource::path("logo.png"),
@@ -1121,7 +1130,7 @@ anullsrc=r=48000:cl=stereo,atrim=end=1[a4];
             "{f}"
         );
         assert!(
-            f.contains(r"subtitles=filename=C\\:/subs/a\\\'b.ass"),
+            f.contains(r"subtitles=filename=C\\:/subs/a\\\'b.ass:fontsdir=C\\:/subs"),
             "{f}"
         );
         assert!(

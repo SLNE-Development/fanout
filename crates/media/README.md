@@ -120,7 +120,7 @@ so check those paths with `policy.check(path)` before analysing them.
 use fanout_media::{render, render_preview, Preset, RenderOptions};
 
 let mut opts = RenderOptions::new("out/shorts.mp4", Preset::Shorts);
-opts.subtitles_ass = Some(ass_path); // burned in when project.subtitles.burn_in
+opts.subtitles_ass = Some(ass_path); // burned in when project.subtitles.burn_in; fonts next to the ASS file are found (fontsdir)
 let report = render(&ff, &project, &opts, Some(progress), Some(&cancel)).await?;
 // report: output, preset, duration_ms, width, height, measured_loudness, warnings
 let preview = render_preview(&ff, &project, "preview.mp4", None, None, Some(&cancel)).await?;
