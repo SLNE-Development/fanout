@@ -240,3 +240,135 @@ async fn publishing_uses_the_targets_video(pool: PgPool) {
     assert!(tt["error"].as_str().unwrap().contains("gelöscht"), "{tt}");
     assert_eq!(target(&post, "instagram")["status"], "scheduled");
 }
+
+/// Runs the media cleanup job once (ahead of every other due job).
+async fn run_cleanup(state: &AppState) {
+    sqlx::query("insert into jobs (kind, run_at) values ('media_cleanup', now() - interval '1 day')").execute(&state.db).await.unwrap();
+    assert!(fanout_hub::scheduler::tick(state).await.unwrap());
+    let (failed,): (i64,) = sqlx::query_as("select count(*) from jobs where kind = 'media_cleanup' and status = 'failed'")
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    assert_eq!(failed, 0, "cleanup failed");
+}
+
+async fn deleted(state: &AppState, id: &str) -> bool {
+    let (deleted,): (bool,) =
+        sqlx::query_as("select deleted_at is not null from media where id = $1::uuid").bind(id).fetch_one(&state.db).await.unwrap();
+    deleted
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn cleanup_keeps_everything_a_post_refers_to(pool: PgPool) {
+    let (app, state, admin) = setup(pool).await;
+    let youtube = insert_channel(&state, "youtube").await;
+    let tiktok = insert_channel(&state, "tiktok").await;
+    let instagram = insert_channel(&state, "instagram").await;
+
+    let video = upload(&app, &admin, "video.mp4", "video/mp4").await;
+    let own = upload(&app, &admin, "tiktok.mp4", "video/mp4").await;
+    let cover = upload(&app, &admin, "cover.png", "image/png").await;
+    let caption = upload(&app, &admin, "de.vtt", "text/vtt").await;
+    let clip = upload(&app, &admin, "clip.mp4", "video/mp4").await;
+    let music = upload(&app, &admin, "music.mp4", "video/mp4").await;
+    let item = upload(&app, &admin, "foto.jpg", "image/jpeg").await;
+    let thumb = upload(&app, &admin, "thumb.png", "image/png").await;
+    let unused = upload(&app, &admin, "vergessen.mp4", "video/mp4").await;
+    let finished = upload(&app, &admin, "alt.mp4", "video/mp4").await;
+    let finished_own = upload(&app, &admin, "alt-tiktok.mp4", "video/mp4").await;
+
+    // A draft that names files in every way a video post can …
+    let project = json!({
+        "version": 1,
+        "canvas": { "width": 1080, "height": 1920, "fps": 30 },
+        "video": [{ "source": { "kind": "media", "id": clip }, "in_ms": 0, "out_ms": 1000 }],
+        // ids from other clients may come upper-case
+        "audio": [{ "source": { "kind": "media", "id": music.to_uppercase() } }],
+        "overlays": [{ "source": { "kind": "asset", "id": unused } }, { "source": { "kind": "path", "path": "C:/x.png" } }]
+    });
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/posts",
+        Some(&admin),
+        Some(json!({
+            "title": "Entwurf", "description": "", "media_id": video,
+            "cover": { "kind": "image", "media_id": cover },
+            "project": project,
+            "targets": [
+                { "channel_id": youtube, "options": { "captions": [{ "media_id": caption, "language": "de", "name": "Deutsch" }] } },
+                { "channel_id": tiktok, "media_id": own }
+            ]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let yt_target = target(&body, "youtube")["id"].as_str().unwrap().to_owned();
+
+    // … a gallery draft …
+    let (status, body) = call(
+        &app,
+        Method::POST,
+        "/api/posts",
+        Some(&admin),
+        Some(json!({ "title": "Galerie", "description": "", "kind": "gallery", "media_items": [{ "media_id": item }], "targets": [{ "channel_id": instagram }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    // … a running A/B test with a thumbnail …
+    let (test,): (Uuid,) = sqlx::query_as(
+        "insert into ab_tests (target_id, channel_id, video_id, status, rotation_minutes, duration_hours, start_at, ends_at)
+         values ($1::uuid, $2, 'yt-1', 'running', 180, 24, now(), now() + interval '1 day') returning id",
+    )
+    .bind(&yt_target)
+    .bind(youtube)
+    .fetch_one(&state.db)
+    .await
+    .unwrap();
+    sqlx::query("insert into ab_test_variants (test_id, position, thumbnail_media_id) values ($1, 0, $2::uuid)")
+        .bind(test)
+        .bind(&thumb)
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+    // … and a post that finished publishing long ago (its files, own target video included, may go).
+    let (_, old) = call(
+        &app,
+        Method::POST,
+        "/api/posts",
+        Some(&admin),
+        Some(json!({ "title": "Alt", "description": "", "media_id": finished, "targets": [{ "channel_id": tiktok, "media_id": finished_own }] })),
+    )
+    .await;
+    sqlx::query("update posts set status = 'published', updated_at = now() - interval '400 days' where id = $1::uuid")
+        .bind(old["id"].as_str().unwrap())
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+    sqlx::query("update media set created_at = now() - interval '3 days'").execute(&state.db).await.unwrap();
+    run_cleanup(&state).await;
+
+    for (name, id) in [
+        ("post video", &video),
+        ("target video", &own),
+        ("cover", &cover),
+        ("caption", &caption),
+        ("project clip", &clip),
+        ("project audio (upper-case id)", &music),
+        ("gallery item", &item),
+        ("A/B thumbnail", &thumb),
+    ] {
+        assert!(!deleted(&state, id).await, "{name} must be kept");
+    }
+    for (name, id) in [("unused upload (only an asset id matches)", &unused), ("finished post video", &finished), ("finished target video", &finished_own)] {
+        assert!(deleted(&state, id).await, "{name} must be deleted");
+    }
+
+    // Young uploads are never touched, referenced or not.
+    let fresh = upload(&app, &admin, "frisch.mp4", "video/mp4").await;
+    run_cleanup(&state).await;
+    assert!(!deleted(&state, &fresh).await);
+}

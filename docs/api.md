@@ -227,6 +227,13 @@ type AuditEntry = {
 | `POST /api/media?filename=&duration_ms=&width=&height=` | **raw file bytes** as body, `Content-Type` = file type → `Media`. Allowed: video (`video/mp4`, `quicktime`, `webm`, `x-m4v`), image (`image/jpeg`, `png`, `webp`, `gif`) or subtitle by extension (`.vtt` → `text/vtt`, `.srt` → `application/x-subrip`, type forced); else `400`. Optional total cap `MEDIA_QUOTA_BYTES` (`409` when full). Max size `MAX_UPLOAD_BYTES` (default 4 GiB). For images the Hub reads `width`/`height` from the file header itself (the query values are only a fallback); they drive the aspect-ratio checks. |
 | `GET /api/media/:id/content` | → file bytes (`post.view`; only own uploads or media of a post the caller can view, else `404`). Served with `Content-Security-Policy: sandbox; default-src 'none'`; everything except video/image as `attachment`. |
 
+Cleanup (daily job `media_cleanup`): a media file is deleted from storage once it is older than 2 days and nothing
+needs it. A post needs its files while it is not finished and for `MEDIA_RETENTION_DAYS` (default 30) after its
+last change once it is `published`/`partially_failed`/`failed`. Counted as a reference: the post's video, every
+target's own video, gallery items, any `media_id` inside the cover or the target options (captions, thumbnails …),
+`{ "kind": "media", "id": … }` sources anywhere in the post's `project`, thumbnails of planned/running A/B tests
+(and for 2 days after they finish) and the images of open manual tasks.
+
 ### Posts
 
 ```ts
