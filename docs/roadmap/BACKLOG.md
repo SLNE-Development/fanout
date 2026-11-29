@@ -5,17 +5,17 @@ Status: `[ ]` open · `[x]` done. Owner tags refer to the work packages below. D
 ## Wave 1 – foundations (parallel)
 
 **U1 – shared UI + admin** (`packages/ui` existing files, `apps/admin`)
-- [ ] Shared building blocks instead of copies: toast, menu, confirm (promise API + pending/error), chips,
+- [x] Shared building blocks instead of copies: toast, menu, confirm (promise API + pending/error), chips,
       loading/error/empty states, copy button (clipboard fallback), navigation guard hook, notice
-- [ ] Consistent dates: relative with exact date in tooltip (`packages/ui/src/format.ts`)
-- [ ] Type-scale and colour tokens instead of pixel values, real `danger` button variant, theme-safe tints
-- [ ] Admin: unsaved role changes lost · form errors · copy buttons · risky one-click actions ·
+- [x] Consistent dates: relative with exact date in tooltip (`packages/ui/src/format.ts`)
+- [x] Type-scale and colour tokens instead of pixel values, real `danger` button variant, theme-safe tints
+- [x] Admin: unsaved role changes lost · form errors · copy buttons · risky one-click actions ·
       consistent page frame · German instead of tech codes · errors look like empty data · role matrix
 
 **U2 – Studio polish** (`apps/studio/src` except toast/menu/confirm, new form controls in `packages/ui`)
-- [ ] No spinner flicker · upload status stuck / draft retry · "Neuer Post" navigation · sync indicator ·
+- [x] No spinner flicker · upload status stuck / draft retry · "Neuer Post" navigation · sync indicator ·
       optimistic inputs · read-only fields · small logic bugs
-- [ ] API terms out of the UI · replace native controls (select, date/time, slider, radio, template menu) ·
+- [x] API terms out of the UI · replace native controls (select, date/time, slider, radio, template menu) ·
       spacing & widths · distinguishable channels · same navigation everywhere · calendar · analytics ·
       asset library · command palette · wording
 
@@ -23,7 +23,7 @@ Status: `[ ]` open · `[x]` done. Owner tags refer to the work packages below. D
 - [x] Command registry as single source · approval gate for agent actions · Hub MCP server (OAuth) · PATs
 
 **H2 – Hub collaboration** (migration 0005)
-- [ ] Timecode comments · series & recurring formats · calendar occasions (+ German holidays, reminders) ·
+- [x] Timecode comments · series & recurring formats · calendar occasions (+ German holidays, reminders) ·
       Discord & Slack notifications · best posting time · hashtag recommendations · `posts.project`
 
 **H3 – Hub platforms** (migration 0006)
@@ -61,4 +61,4 @@ design FX (riser, impact, whoosh) aligned to markers, beat grid export
 
 ## Wave 3 – integration
 
-- [ ] Full review, CI green on all jobs, docs, one Studio release
+- [x] Full review, CI green on all jobs, docs, one Studio release

@@ -16,6 +16,41 @@ auf alle verbundenen Kanäle hoch.
   Agenten-Vorschläge), Videos ansehen, freigeben/zurückweisen, Kommentare mit Zeitpunkt, Entwürfe und
   Wochenplan. Wird gebaut und vom Hub unter `/m` ausgeliefert (`MOBILE_DIR`, im Image `/app/mobile`).
 
+- **CLI** – `fanout` (`crates/cli`, liegt dem Studio-Installer bei): Hub-Befehle im Terminal, lokale
+  Medienwerkzeuge und `fanout mcp`, ein lokaler MCP-Server für Claude Desktop und Claude Code.
+
+## Was Fanout kann
+
+- **Planen & freigeben:** Kalender mit Feiertagen, Anlässen und Serien-Slots, beste Posting-Zeit aus
+  eigenen Zahlen, Timecode-Kommentare, Freigabe am Handy, erster Kommentar automatisch,
+  Discord-/Slack-Benachrichtigungen.
+- **Formate:** Videos, Instagram-Bildposts und Karussells, TikTok-Fotokarussells, YouTube-Community-Posts
+  (werden zum Termin als Aufgabe „von Hand posten“ angelegt, weil YouTube dafür keine offene API hat).
+- **Schnitt im Studio:** Timeline (trimmen, teilen, zusammenfügen), Intro/Outro/Wasserzeichen,
+  Musik mit Auto-Ducking, Lautheit auf −14 LUFS, Safe-Zones, eigenes Rendering je Plattform,
+  Auto-Reframe 16:9 → 9:16, Zoom- und Jump-Cut-Effekte, B-Roll-Vorschläge.
+- **Untertitel:** automatisch per Whisper, Stil-Vorlagen mit Karaoke-Effekt, eingebrannt für Shorts/Reels/
+  TikTok oder als YouTube-Untertitelspur; Pausen und Füllwörter als Schnittvorschläge.
+- **Musik:** eingebaute Synth-Engine mit Stil-Presets (Techno, House, Lo-Fi, …), Schnitt im Takt,
+  Soundeffekte an Schnitten und „Aus Clips erstellen“ (Clips → Musik → fertiger Entwurf).
+- **Texte & Bilder:** Caption-Vorschläge je Plattform, Hashtag-Empfehlungen aus eigenen Daten,
+  Thumbnail-Generator, Titel-/Thumbnail-A/B-Tests (Rotation), Long → Shorts.
+- **Community & Analytics:** Kommentar-Inbox (YouTube, Instagram) mit Stimmung, Trend-Radar und Ideen,
+  Plattformvergleich je Video, Abbruchstellen mit Bild.
+- **Claude & Agenten:** Command-Registry als gemeinsame Grundlage für Oberfläche, CLI und MCP, MCP-Server im
+  Hub (`https://<hub>/mcp`, OAuth), lokaler MCP-Server, Claude-Skill (`skills/fanout`). Alles, was ein Agent
+  veröffentlichen, löschen oder ändern will, landet als Vorschlag in der Freigabe.
+
+**Nur lokale KI:** Fanout schickt nichts an KI-Anbieter. Transkription läuft mit whisper.cpp auf dem eigenen
+Rechner, Texte über einen lokalen Server wie [Ollama](https://ollama.com) (Studio → Einstellungen →
+„Medien & lokale KI“), Gesichtserkennung im Studio selbst. ffmpeg und die Whisper-Modelle lädt das Studio
+beim ersten Gebrauch herunter (feste Versionen, Prüfsumme wird kontrolliert).
+
+**Plattform-Einstellungen für die neuen Funktionen** (Details in [`docs/api.md`](docs/api.md), „Plattform-Setup“):
+Meta-App: Berechtigung `instagram_manage_comments` freischalten und Instagram-Kanal neu verbinden (für Inbox
+und ersten Kommentar). TikTok: Domain von `PUBLIC_BASE_URL` bzw. den Pfad `/public/media/` verifizieren (für
+Fotoposts). YouTube: nichts Neues; eigene Thumbnails brauchen einen verifizierten Kanal.
+
 ## Architektur in Kürze
 
 ```
