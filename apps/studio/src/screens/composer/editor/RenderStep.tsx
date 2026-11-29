@@ -14,9 +14,9 @@ import { HubError, toHubError, type Media, type Platform, type Post } from '../.
 import { rememberLocalMedia } from '../../../lib/media';
 import { timelineMs, type Project } from '../../../lib/project';
 import { useUploads } from '../../../lib/uploads';
-import { hubHasPerTargetMedia, planRenders, rememberUploadedRender, uploadedRender } from './publish';
+import { hubHasPerTargetMedia, planRenders, presetFor, rememberUploadedRender, uploadedRender } from './publish';
 import { resolveProject } from './resolve';
-import { subtitlesAssFor } from './subtitles';
+import { projectForPreset, subtitlesAssFor } from './subtitles';
 
 export type PreparedMedia = {
   /** File for the post (all targets when the Hub has one file per post). */
@@ -79,13 +79,17 @@ export function usePublishRender(): {
 
       const run = async (): Promise<PreparedMedia> => {
         const resolved = await resolveProject(project, trust);
-        const ass = await subtitlesAssFor(resolved);
         patchStep('prepare', { state: 'done', progress: 1 });
         const byPreset = new Map<Preset, Media>();
         for (const g of groups) {
           if (canceled.current) throw new HubError(0, 'canceled', 'Abgebrochen.');
           patchStep(`render-${g.preset}`, { state: 'running' });
-          const job = render.run(resolved, g.preset, trust, { subtitlesAss: ass }, (p) => patchStep(`render-${g.preset}`, { progress: p.fraction }));
+          // Subtitles are burned in per platform (e.g. not for YouTube long-form, which gets a caption track);
+          // one file shared by several platforms gets them when any of those platforms wants them.
+          const presets = targets.filter((t) => g.channelIds.includes(t.channelId)).map((t) => presetFor(t.platform, project.canvas, timelineMs(project)));
+          const forPreset = projectForPreset(resolved, presets.length ? presets : [g.preset]);
+          const ass = await subtitlesAssFor(forPreset, undefined, trust);
+          const job = render.run(forPreset, g.preset, trust, { subtitlesAss: ass }, (p) => patchStep(`render-${g.preset}`, { progress: p.fraction }));
           cancelCurrent.current = job.cancel;
           const out = await job.promise;
           patchStep(`render-${g.preset}`, {

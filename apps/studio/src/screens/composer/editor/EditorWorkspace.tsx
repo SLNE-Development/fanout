@@ -173,7 +173,7 @@ function Workspace({ editor, project, post, media, readOnly }: { editor: EditorP
     setPreviewRender({ src: null, running: true, progress: 0, error: null });
     try {
       const resolved = await resolveProject(project, trust);
-      const ass = await subtitlesAssFor(resolved);
+      const ass = await subtitlesAssFor(resolved, undefined, trust);
       previewJob.current = render.preview(resolved, trust, ass, (p) => setPreviewRender((s) => ({ ...s, progress: p.fraction })));
       const out = await previewJob.current.promise;
       setPreviewRender({ src: `${convertFileSrc(out.output)}?v=${out.hash}`, running: false, progress: 1, error: null });
