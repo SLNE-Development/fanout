@@ -50,6 +50,9 @@
       "icons/icon.ico"
     ],
     "createUpdaterArtifacts": true,
+    "macOS": {
+      "minimumSystemVersion": "11.0"
+    },
     "externalBin": [
       "binaries/fanout-cli"
     ],

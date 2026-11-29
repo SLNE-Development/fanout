@@ -99,6 +99,10 @@ jobs:
             os: ubuntu-22.04
             args: ''
     runs-on: ${{ matrix.os }}
+    env:
+      # whisper.cpp uses std::filesystem, which needs macOS 10.15+; keep in sync with
+      # bundle.macOS.minimumSystemVersion in tauri.conf.json. Ignored on Windows/Linux.
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
