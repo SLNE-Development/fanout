@@ -4,6 +4,7 @@
 mod engine;
 mod claude;
 mod error;
+mod generated;
 mod hub;
 mod localai;
 mod media;
@@ -64,6 +65,8 @@ fn main() {
             claude::claude_setup_status,
             claude::claude_desktop_install,
             synth::synth_presets, synth::synth_instantiate, synth::synth_check, synth::synth_convert, synth::synth_render, synth::synth_beat_grid, synth::synth_sfx, synth::synth_docs, synth::clip_sharpness,
+            generated::save_generated_image,
+            generated::export_generated_image,
         ])
         .run(tauri::generate_context!())
         .expect("Fanout Studio konnte nicht gestartet werden");

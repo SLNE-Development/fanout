@@ -15,6 +15,9 @@ import { INSTAGRAM_MAX_HASHTAGS, TEXT_LIMIT, TITLE_LIMIT } from '../../lib/const
 import { hub, PLATFORMS, type Platform } from '../../lib/hub';
 import { keys, queryClient } from '../../lib/query';
 import { useToast } from '@fanout/ui/components/toast';
+import type { Project } from '../../lib/project';
+import { CaptionAssistantButton } from './ai/CaptionAssistant';
+import { HashtagPicker } from './ai/HashtagPicker';
 import { countHashtags, enabledTargets, type Draft } from './draft';
 
 const HASHTAG_RE = /(^|\s)(#[\p{L}\p{N}_]+)/gu;
@@ -79,12 +82,15 @@ export function TextSection({
   readOnly,
   campaigns,
   canWriteTemplates,
+  project = null,
 }: {
   draft: Draft;
   update: (fn: (d: Draft) => Draft) => void;
   readOnly: boolean;
   campaigns: string[];
   canWriteTemplates: boolean;
+  /** Editor project (its subtitles feed the AI suggestions). */
+  project?: Project | null;
 }) {
   const ids = { title: useId(), desc: useId(), campaign: useId(), setName: useId(), setBody: useId() };
   // Last caret position in the description, so "Vorlage einfügen" (which takes focus) inserts there.
@@ -129,20 +135,24 @@ export function TextSection({
       <CardHeader
         title={<span id="sec-text-title">Texte</span>}
         actions={
-          !readOnly &&
-          textTemplates.length > 0 && (
-            <ActionMenu
-              label="Text-Vorlage einfügen"
-              triggerClassName="inline-flex h-7 w-auto gap-1.5 border-line bg-surface-raised px-2.5 text-ui font-medium hover:border-line-strong [&_svg]:size-3.5"
-              trigger={
-                <>
-                  <FileText aria-hidden="true" />
-                  Vorlage einfügen
-                  <ChevronDown aria-hidden="true" />
-                </>
-              }
-              items={textTemplates.map((t) => ({ label: t.name, onSelect: () => insertTemplate(t.id) }))}
-            />
+          !readOnly && (
+            <div className="flex items-center gap-1.5">
+              <CaptionAssistantButton draft={draft} update={update} project={project} />
+              {textTemplates.length > 0 && (
+                <ActionMenu
+                  label="Text-Vorlage einfügen"
+                  triggerClassName="inline-flex h-7 w-auto gap-1.5 border-line bg-surface-raised px-2.5 text-ui font-medium hover:border-line-strong [&_svg]:size-3.5"
+                  trigger={
+                    <>
+                      <FileText aria-hidden="true" />
+                      Vorlage einfügen
+                      <ChevronDown aria-hidden="true" />
+                    </>
+                  }
+                  items={textTemplates.map((t) => ({ label: t.name, onSelect: () => insertTemplate(t.id) }))}
+                />
+              )}
+            </div>
           )
         }
       />
@@ -220,6 +230,7 @@ export function TextSection({
             </div>
           </div>
         )}
+        <HashtagPicker draft={draft} update={update} readOnly={readOnly} project={project} />
         <SwitchField
           label="Text pro Plattform anpassen"
           checked={draft.perPlatformText}

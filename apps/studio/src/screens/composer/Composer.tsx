@@ -24,6 +24,7 @@ import { invalidatePosts, keys, queryClient } from '../../lib/query';
 import { LEAVE_MESSAGE, useRouter } from '../../lib/router';
 import { useSession } from '../../lib/session';
 import { useToast } from '@fanout/ui/components/toast';
+import { AiToolsSection } from './ai/AiToolsSection';
 import { ChannelsSection } from './ChannelsSection';
 import { computeChecks, enabledTargets, fromPost, postScheduledAt, sameInput, toInput, type Draft } from './draft';
 import { PlatformSection } from './PlatformSection';
@@ -388,6 +389,7 @@ function Editor({ post }: { post: Post }) {
     ...(showPublish ? [{ id: 'sec-publish', label: 'Veröffentlichung' }] : []),
     { id: 'sec-video', label: 'Video' },
     { id: 'sec-text', label: 'Texte' },
+    ...(draft.media ? [{ id: 'sec-ai', label: 'KI-Werkzeuge' }] : []),
     { id: 'sec-channels', label: 'Kanäle', count: targets.length },
     { id: 'sec-platforms', label: 'Plattformen' },
     ...targets.map((t) => ({ id: `sec-platform-${t.channel.id}`, label: <ChannelLabel channel={t.channel} />, sub: true })),
@@ -551,7 +553,15 @@ function Editor({ post }: { post: Post }) {
               onMediaChange={(m) => update((d) => ({ ...d, media: m, cover: null }))}
               onCoverChange={(cover) => update((d) => ({ ...d, cover }))}
             />
-            <TextSection draft={draft} update={update} readOnly={readOnly} campaigns={campaigns.data?.map((c) => c.name) ?? []} canWriteTemplates={canAnywhere(me, 'post.create')} />
+            <TextSection
+              draft={draft}
+              update={update}
+              readOnly={readOnly}
+              campaigns={campaigns.data?.map((c) => c.name) ?? []}
+              canWriteTemplates={canAnywhere(me, 'post.create')}
+              project={editor.store.project}
+            />
+            <AiToolsSection post={post} draft={draft} update={update} readOnly={readOnly} me={me} />
             <ChannelsSection
               channels={channels.data}
               loading={channels.isPending}

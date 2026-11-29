@@ -99,7 +99,10 @@ Project {
 - Whisper models (`ggml-base`, `ggml-small`, `ggml-medium` …) download on demand into `<data>/models` from
   Hugging Face `ggerganov/whisper.cpp`, pinned SHA-256, with progress events.
 - Face detection / segmentation for reframe and thumbnails: MediaPipe Tasks (WASM) in the Studio WebView,
-  model files bundled in `apps/studio/public/models/` (small) – no network at runtime.
+  runtime and model files bundled in `apps/studio/public/mediapipe/` (`vision_bundle.mjs`, `wasm/`, `models/`;
+  versions and hashes in its `NOTICE.txt`), loaded at runtime (CSP allows `'wasm-unsafe-eval'`) – no network at
+  runtime. `selfie_segmenter.tflite` ships with the AI tools; a face model (`blaze_face_short_range.tflite`) is
+  picked up when present. Loader: `apps/studio/src/screens/composer/ai/thumbnail/vision.ts`.
 
 ## Database migrations (numbers are reserved – do not reuse)
 
