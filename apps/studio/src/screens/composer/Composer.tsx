@@ -264,15 +264,27 @@ function Editor({ post }: { post: Post }) {
     const project = editor.store.project;
     if (project && !isPlainOriginal(project, draft.media?.id ?? null, draft.media?.duration_ms ?? null)) {
       const targetList = enabledTargets(draft);
+      // The Hub's answer for a post with targets shows whether it keeps a file per target: save new targets first.
+      let base = post;
+      if (post.targets.length === 0 && targetList.length > 0) {
+        try {
+          base = await saveIfDirty();
+        } catch (err) {
+          fail('Speichern fehlgeschlagen', err);
+          return;
+        }
+      }
       const prepared = await publishRender.prepare({
-        post,
+        post: base,
         project,
         trust: editor.trust,
-        targets: targetList.map((t) => ({ channelId: t.channel.id, platform: t.channel.platform })),
+        targets: targetList.map((t) => ({ channelId: t.channel.id, platform: t.channel.platform, label: t.channel.display_name })),
       });
       if (!prepared) return;
-      const changes = prepared.media.id !== post.media?.id || !!prepared.perTarget;
-      if (changes && post.status === 'approved' && !canOnAll(me, 'post.approve', targetIds)) {
+      const ownFileChanged = (channelId: string) =>
+        (prepared.perTarget?.[channelId] ?? null) !== (base.targets.find((t) => t.channel.id === channelId)?.media_id ?? null);
+      const changes = prepared.media.id !== base.media?.id || (!!prepared.perTarget && targetList.some((t) => ownFileChanged(t.channel.id)));
+      if (changes && base.status === 'approved' && !canOnAll(me, 'post.approve', targetIds)) {
         toast({
           tone: 'error',
           title: 'Neue Freigabe nötig',

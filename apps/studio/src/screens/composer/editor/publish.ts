@@ -40,9 +40,13 @@ export function planRenders(targets: { channelId: string; platform: Platform }[]
   return [{ preset, channelIds: targets.map((t) => t.channelId) }];
 }
 
-/** Whether this Hub keeps a file per target (it returns `media` on targets). */
-export function hubHasPerTargetMedia(post: Post): boolean {
-  return post.targets.some((t) => Object.prototype.hasOwnProperty.call(t, 'media'));
+/**
+ * Whether this Hub keeps a file per target: it returns `media_id` on every target. `null` = cannot tell yet,
+ * because the saved post has no targets (save the draft first).
+ */
+export function hubHasPerTargetMedia(post: Post): boolean | null {
+  if (post.targets.length === 0) return null;
+  return post.targets.every((t) => Object.prototype.hasOwnProperty.call(t, 'media_id'));
 }
 
 const UPLOADS_KEY = 'fanout.renderUploads';

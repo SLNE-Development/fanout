@@ -9,6 +9,9 @@ Target { id, channel { id, platform, display_name }, options, scheduled_at, stat
 
 - One post = one video, published to several channels. Per-platform texts go into the target `options`
   (`description` overrides the post description for that platform; YouTube also `title`, `tags`).
+  A target may also get its own file, `targets[].media_id` (e.g. 16:9 for YouTube, 9:16 for TikTok); without it
+  the target publishes the post's `media_id`. A new post video clears these own files; editing an approved post
+  (also its videos) sends it back to `draft` for a new approval.
 - `cover`: `{"kind":"frame","time_ms":1200}` (a frame of the video) or `{"kind":"image","media_id":"…"}`
   (JPEG/PNG/WebP ≤ 2 MB, uploaded with `upload_file`).
 - `scheduled_at` on a draft is only the *wish*; `post_schedule` makes it binding.

@@ -228,6 +228,13 @@ type AuditEntry = {
 | `GET /api/media/:id/content` | → file bytes (`post.view`; only own uploads or media of a post the caller can view, else `404`). Served with `Content-Security-Policy: sandbox; default-src 'none'`; everything except video/image as `attachment`. |
 | `GET /api/media/:id/stream` | Same file, permission check and headers as `/content`, for players (`<video>`, `<img>`; works with the session cookie). Supports a single HTTP range (`Range: bytes=0-1`, `bytes=500-`, `bytes=-500`) → `206` with `Content-Range`; always `Accept-Ranges: bytes`; several ranges or an unknown unit → the whole file (`200`); a start beyond the end → `416` with `Content-Range: bytes */<size>`. `Cache-Control: private, max-age=300`. Safari/iOS only plays video from servers that answer range requests. |
 
+Cleanup (daily job `media_cleanup`): a media file is deleted from storage once it is older than 2 days and nothing
+needs it. A post needs its files while it is not finished and for `MEDIA_RETENTION_DAYS` (default 30) after its
+last change once it is `published`/`partially_failed`/`failed`. Counted as a reference: the post's video, every
+target's own video, gallery items, any `media_id` inside the cover or the target options (captions, thumbnails …),
+`{ "kind": "media", "id": … }` sources anywhere in the post's `project`, thumbnails of planned/running A/B tests
+(and for 2 days after they finish) and the images of open manual tasks.
+
 ### Posts
 
 ```ts
@@ -291,6 +298,11 @@ type Target = {
   error: string | null; published_at: string | null;
   // Result of the automatic first comment; null when none was asked for.
   first_comment: { status: 'pending' | 'done' | 'failed'; comment_id?: string; error?: string; at?: string } | null;
+  // Own video of this target (e.g. the Studio's render in this platform's format); null = the post's video.
+  media_id: string | null;
+  // The file this target publishes: its own video, else post.media (always present on targets of this Hub,
+  // clients detect per-target media by this field).
+  media: Media | null;
 };
 type MediaItem = Media & { alt_text: string };   // alt_text ≤ 1,000 chars (Instagram images)
 type Post = {
@@ -323,9 +335,27 @@ type PostInput = {                 // POST body; PATCH takes any subset
   project?: Project | null;        // null clears
   series_id?: string | null;       // must exist (400)
   episode?: number | null;         // 1 … 100000
-  targets: { channel_id: string; options: Target['options']; scheduled_at?: string | null }[];
+  targets: {
+    channel_id: string; options: Target['options']; scheduled_at?: string | null;
+    // Own video for this target (video posts). Absent = the target keeps its current own video, unless the same
+    // request changes the post's media_id; null = use the post's video.
+    media_id?: string | null;
+  }[];
 };
 ```
+
+Per-target media: a `video` post has one post-level video (`media_id`) as the default, and each target may name
+its own video (`targets[].media_id`), for example a 16:9 file for YouTube and a 9:16 file for TikTok. The scheduler
+publishes `target.media_id ?? post.media_id`. A target's own video is checked like the post's video (must be a video,
+the caller's own upload or already used by a post they can view, else `403`) when it is set and again on schedule.
+It is downloadable (`GET /api/media/:id/content`) for whoever may view that target's channel. Changing the post's
+`media_id` to a different file clears every target's own video (they are renders of the old one) unless the same
+request sets `targets[].media_id` again. Own videos are ignored for `gallery` and `youtube_community` posts.
+
+Re-approval: an approved post that is edited in any way – including a new post video or new per-target videos –
+goes back to `draft` and loses `approved_by`, so a changed video always needs a new approval (or a caller with
+`post.approve`, who may schedule drafts directly). `scheduled`/`publishing` posts cannot be edited (`409`): to swap
+their video, unschedule first (back to `approved`), then edit (→ `draft`).
 
 | Method & path | Permission | Body → Response |
 |---|---|---|
@@ -338,7 +368,7 @@ type PostInput = {                 // POST body; PATCH takes any subset
 | `POST /api/posts/:id/submit` | `post.submit` | → `Post` (`draft` → `in_review`) |
 | `POST /api/posts/:id/approve` | `post.approve` | → `Post` (`draft`/`in_review` → `approved`) |
 | `POST /api/posts/:id/reject` | `post.approve` | `{ reason? }` → `Post` (`in_review` → `draft`) |
-| `POST /api/posts/:id/schedule` | `post.publish` on every target channel | `{ scheduled_at?: string \| null }` (null/absent = now) → `Post` (`scheduled`). Needs status `approved`, or the caller also holds `post.approve`. Requires media. Referenced media (video, cover, captions) must be the caller's own upload or already used by a post they can view (`403`). |
+| `POST /api/posts/:id/schedule` | `post.publish` on every target channel | `{ scheduled_at?: string \| null }` (null/absent = now) → `Post` (`scheduled`). Needs status `approved`, or the caller also holds `post.approve`. Requires media (a `video` post: a video for every target, its own or the post's). Referenced media (video, targets' own videos, cover, captions) must be the caller's own upload or already used by a post they can view (`403`). |
 | `POST /api/posts/:id/unschedule` | `post.publish` | → `Post` (post must be `scheduled`/`publishing`, else `409`; only targets with status `scheduled` go back to `pending` – YouTube videos already uploaded for a later release are deleted on YouTube; back to `approved` once all targets are pending) |
 | `POST /api/posts/:id/targets/:target_id/visibility` | `post.visibility` | `{ privacy: 'private' \| 'unlisted' \| 'public' }` → `Target` (YouTube only, published targets) |
 | `POST /api/posts/:id/targets/:target_id/retry` | `post.publish` | → `Target` (failed targets only) |

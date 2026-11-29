@@ -114,7 +114,12 @@ export type Target = {
   remote_url: string | null;
   error: string | null;
   published_at: string | null;
-  /** Own file for this target (platform encoding); only on Hubs with per-target media. */
+  /**
+   * Id of the target's own file (platform encoding); null = it publishes the post's video. Only on Hubs with
+   * per-target media (absent on older Hubs).
+   */
+  media_id?: string | null;
+  /** The file this target publishes: its own file, else the post's video. Only on Hubs with per-target media. */
   media?: Media | null;
   /** Result of the automatic first comment; null when none was asked for. */
   first_comment?: FirstCommentState | null;

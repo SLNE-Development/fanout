@@ -211,7 +211,7 @@ async fn publish_job(state: &AppState, job: &Job) -> Result<Option<DateTime<Utc>
         "select t.post_id, t.channel_id, p.kind, t.options, t.scheduled_at as target_scheduled_at, t.status, t.progress,
                 p.title, p.description, p.cover, p.scheduled_at as post_scheduled_at,
                 m.id as media_id, m.storage_key, m.size, m.content_type, (m.deleted_at is not null) as media_deleted
-         from post_targets t join posts p on p.id = t.post_id left join media m on m.id = p.media_id
+         from post_targets t join posts p on p.id = t.post_id left join media m on m.id = coalesce(t.media_id, p.media_id)
          where t.id = $1",
     )
     .bind(target_id)
@@ -456,26 +456,49 @@ pub async fn sync_channel(state: &AppState, channel_id: Uuid) -> Result<(), plat
     Ok(())
 }
 
-/// Deletes video files nobody needs any more: unused uploads older than two days and files of posts that
-/// finished publishing longer than MEDIA_RETENTION_DAYS ago. Then plans the next run.
-async fn cleanup_job(state: &AppState) -> Result<(), JobError> {
-    let stale: Vec<(Uuid, String)> = sqlx::query_as(
-        "select m.id, m.storage_key from media m
-         where m.deleted_at is null and m.created_at < now() - interval '2 days'
-           and not exists (
-             select 1 from posts p
-             where (p.media_id = m.id
-                    or exists (select 1 from post_media_items i where i.post_id = p.id and i.media_id = m.id)
-                    or p.cover ->> 'media_id' = m.id::text
-                    or exists (select 1 from post_targets t
-                               where t.post_id = p.id
-                                 and t.options -> 'captions' @> jsonb_build_array(jsonb_build_object('media_id', m.id::text))))
-               and (p.status not in ('published', 'partially_failed', 'failed')
-                    or p.updated_at > now() - make_interval(days => $1)))
-           and not exists (
-             select 1 from ab_test_variants v join ab_tests a on a.id = v.test_id
-             where v.thumbnail_media_id = m.id and (a.status in ('planned', 'running') or a.finished_at > now() - interval '2 days'))",
+/// Media ids (as lowercase text) that something still needs. A post keeps its files while it is not finished,
+/// and for MEDIA_RETENTION_DAYS ($1) after its last change once it is. Every place a post can name a file counts:
+/// the post's video, the targets' own videos, gallery items, any `media_id` inside the cover or the target
+/// options (captions, thumbnails …), and `{"kind":"media","id":…}` sources anywhere in the editor project
+/// (`MediaSource` in crates/media). Besides posts: thumbnails of running or just finished A/B tests and the images
+/// of open manual tasks.
+const MEDIA_IN_USE: &str = r#"
+    with live as (
+        select p.id, p.media_id, p.cover, p.project from posts p
+        where p.status not in ('published', 'partially_failed', 'failed') or p.updated_at > now() - make_interval(days => $1)
     )
+    select media_id::text as id from live where media_id is not null
+    union all
+    select t.media_id::text from live p join post_targets t on t.post_id = p.id where t.media_id is not null
+    union all
+    select i.media_id::text from live p join post_media_items i on i.post_id = p.id
+    union all
+    select lower(v #>> '{}') from live p cross join lateral jsonb_path_query(p.cover, 'lax $.**.media_id') v
+    where p.cover is not null
+    union all
+    select lower(v #>> '{}') from live p join post_targets t on t.post_id = p.id
+         cross join lateral jsonb_path_query(t.options, 'lax $.**.media_id') v
+    union all
+    select lower(v #>> '{}') from live p cross join lateral jsonb_path_query(p.project, 'lax $.** ? (@.kind == "media").id') v
+    where p.project is not null
+    union all
+    select v.thumbnail_media_id::text from ab_test_variants v join ab_tests a on a.id = v.test_id
+    where v.thumbnail_media_id is not null and (a.status in ('planned', 'running') or a.finished_at > now() - interval '2 days')
+    union all
+    select lower(v #>> '{}') from manual_tasks k cross join lateral jsonb_path_query(k.payload, 'lax $.image_media_ids[*]') v
+    where k.status = 'open'
+"#;
+
+/// Deletes media files nobody needs any more: uploads older than two days that nothing in [`MEDIA_IN_USE`]
+/// refers to (unused uploads, and files of posts that finished publishing longer than MEDIA_RETENTION_DAYS
+/// ago). Then plans the next run.
+async fn cleanup_job(state: &AppState) -> Result<(), JobError> {
+    let stale: Vec<(Uuid, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "with used as ({MEDIA_IN_USE})
+         select m.id, m.storage_key from media m
+         where m.deleted_at is null and m.created_at < now() - interval '2 days'
+           and not exists (select 1 from used u where u.id = m.id::text)"
+    )))
     .bind(state.cfg.media_retention_days as i32)
     .fetch_all(&state.db)
     .await
