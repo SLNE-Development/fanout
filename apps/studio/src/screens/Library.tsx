@@ -8,7 +8,7 @@ import { Select } from '@fanout/ui/components/select';
 import { TabPanel, Tabs } from '@fanout/ui/components/tabs';
 import { cn } from '@fanout/ui/cn';
 import { useQuery } from '@tanstack/react-query';
-import { Folder, Inbox, LayoutGrid, Upload } from 'lucide-react';
+import { Folder, Inbox, LayoutGrid, MessageSquare, Upload } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { PostThumb } from '../components/PostThumb';
 import { Dock, Main, Sidebar } from '../components/Shell';
@@ -292,7 +292,19 @@ function PostCard({ post, channels, onOpen }: { post: Post; channels: Channel[];
       <div className="flex flex-col gap-2 px-3 pt-2.5 pb-3">
         <div className="flex items-center justify-between gap-2">
           <span className="truncate font-semibold">{post.title || 'Ohne Titel'}</span>
-          <StatusBadge status={post.status} />
+          <span className="flex shrink-0 items-center gap-1.5">
+            {!!post.comment_count && (
+              <span
+                className={cn('flex items-center gap-0.5 font-mono text-micro', post.open_comment_count ? 'font-semibold text-primary' : 'text-muted')}
+                title={post.open_comment_count ? `${post.open_comment_count} offene von ${post.comment_count} Kommentaren` : `${post.comment_count} Kommentare, alle erledigt`}
+                aria-label={post.open_comment_count ? `${post.open_comment_count} offene Kommentare` : `${post.comment_count} Kommentare`}
+              >
+                <MessageSquare aria-hidden="true" className="size-3" />
+                {post.open_comment_count || post.comment_count}
+              </span>
+            )}
+            <StatusBadge status={post.status} />
+          </span>
         </div>
         {post.targets.map((t) => {
           const time = targetTime(post, t);
@@ -305,6 +317,9 @@ function PostCard({ post, channels, onOpen }: { post: Post; channels: Channel[];
           } else if (t.status === 'failed') {
             text = t.error ?? TARGET_STATUS.failed.label;
             tone = 'text-danger';
+          } else if (t.status === 'manual') {
+            text = TARGET_STATUS.manual.label;
+            tone = 'text-warning';
           } else if (t.status === 'uploading' || t.status === 'processing') {
             text = TARGET_STATUS[t.status].label;
             tone = 'text-primary';
