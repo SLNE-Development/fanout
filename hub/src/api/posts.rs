@@ -200,9 +200,19 @@ fn channels_of(post: &Post) -> Vec<Uuid> {
     post.targets.iter().map(|t| t.channel.id).collect()
 }
 
-/// The permission holds for every channel of the post (globally when it has none).
-fn on_all(user: &CurrentUser, permission: &str, channels: &[Uuid]) -> bool {
-    if channels.is_empty() { user.grants.has(permission) } else { channels.iter().all(|c| user.grants.has_on(permission, *c)) }
+/// The permission holds for every channel of the post.
+/// A post without channels (a fresh draft) belongs to no channel yet: like creating one, it needs the permission on
+/// some channel. Who sees such a post at all is decided by [`can_view`].
+pub(crate) fn on_all(user: &CurrentUser, permission: &str, channels: &[Uuid]) -> bool {
+    if channels.is_empty() { user.grants.has_anywhere(permission) } else { channels.iter().all(|c| user.grants.has_on(permission, *c)) }
+}
+
+/// The visibility rule of a post from its author and channels (shared with comments and commands).
+pub(crate) fn visible_to(user: &CurrentUser, created_by: Uuid, channels: &[Uuid]) -> bool {
+    user.grants.has("post.view")
+        || channels.iter().any(|c| user.grants.has_on("post.view", *c))
+        // Channel-scoped users create channel-less drafts too (the Studio's "Neuer Post"); they keep seeing their own.
+        || (channels.is_empty() && created_by == user.id && user.grants.has_anywhere("post.view"))
 }
 
 fn require_all(user: &CurrentUser, permission: &str, channels: &[Uuid]) -> AppResult<()> {
@@ -210,7 +220,7 @@ fn require_all(user: &CurrentUser, permission: &str, channels: &[Uuid]) -> AppRe
 }
 
 fn can_view(user: &CurrentUser, post: &Post) -> bool {
-    user.grants.has("post.view") || post.targets.iter().any(|t| user.grants.has_on("post.view", t.channel.id))
+    visible_to(user, post.created_by.id, &channels_of(post))
 }
 
 async fn load_visible(state: &AppState, user: &CurrentUser, id: Uuid) -> AppResult<Post> {

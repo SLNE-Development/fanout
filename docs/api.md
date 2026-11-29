@@ -38,6 +38,9 @@ Global permission keys (also usable per channel, see role assignments):
 
 The built-in role `admin` always has every permission. Built-in roles: `admin`, `publisher`, `editor`, `analyst`, `viewer`.
 
+Post permissions are checked on every channel of the post. A post without channels (a fresh draft) needs the
+permission on any channel, and besides users with global `post.view` only its author sees it.
+
 ## Shared shapes
 
 ```ts

@@ -574,14 +574,11 @@ async fn visible_post(state: &AppState, user: &CurrentUser, id: Uuid) -> AppResu
         .into_iter()
         .map(|(c,)| c)
         .collect();
-    let visible = user.grants.has("post.view") || channels.iter().any(|c| user.grants.has_on("post.view", *c));
-    if visible { Ok((created_by, channels)) } else { Err(AppError::NotFound) }
+    if crate::api::posts::visible_to(user, created_by, &channels) { Ok((created_by, channels)) } else { Err(AppError::NotFound) }
 }
 
-/// The permission holds on every channel of the post (globally when it has none) – as in the post handlers.
-fn on_all(user: &CurrentUser, permission: &str, channels: &[Uuid]) -> bool {
-    if channels.is_empty() { user.grants.has(permission) } else { channels.iter().all(|c| user.grants.has_on(permission, *c)) }
-}
+// The permission holds on every channel of the post (somewhere when it has none) – as in the post handlers.
+use crate::api::posts::on_all;
 
 fn forbid_unless(ok: bool) -> AppResult<()> {
     if ok { Ok(()) } else { Err(AppError::Forbidden) }

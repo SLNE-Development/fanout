@@ -198,6 +198,59 @@ async fn channel_scoped_roles_via_groups(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn channel_scoped_editor_keeps_own_channelless_draft(pool: PgPool) {
+    let (app, state) = setup(pool).await;
+    let admin = login(&app, ADMIN_EMAIL, ADMIN_PASSWORD).await;
+    let tiktok = insert_channel(&state, "tiktok").await;
+    let youtube = insert_channel(&state, "youtube").await;
+    let (status, user) = call(
+        &app,
+        Method::POST,
+        "/api/admin/users",
+        Some(&admin),
+        Some(json!({ "name": "Nur TikTok", "email": "tiktok@fanout.test", "password": "sicheres-passwort-1", "role_ids": [] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{user}");
+    let editor_role = role_id(&app, &admin, "editor").await;
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        "/api/admin/assignments",
+        Some(&admin),
+        Some(json!({ "role_id": editor_role, "user_id": user["id"], "channel_id": tiktok })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let editor = login(&app, "tiktok@fanout.test", "sicheres-passwort-1").await;
+    let other = create_user(&app, &admin, "other@fanout.test", "editor").await;
+
+    // "Neuer Post" in the Studio creates the draft before any channel is chosen.
+    let (status, post) = call(&app, Method::POST, "/api/posts", Some(&editor), Some(json!({ "title": "Entwurf", "description": "", "targets": [] }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{post}");
+    let id = post["id"].as_str().unwrap();
+    let (status, _) = call(&app, Method::GET, &format!("/api/posts/{id}"), Some(&editor), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, list) = call(&app, Method::GET, "/api/posts", Some(&editor), None).await;
+    assert!(list.as_array().unwrap().iter().any(|p| p["id"] == id));
+    let (status, _) = call(&app, Method::POST, &format!("/api/posts/{id}/comments"), Some(&editor), Some(json!({ "body": "Notiz" }))).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = call(&app, Method::PATCH, &format!("/api/posts/{id}"), Some(&editor), Some(json!({ "title": "Umbenannt" }))).await;
+    assert_eq!(status, StatusCode::OK);
+    // A channel she may not post to is still refused; her own channel works.
+    let (status, _) = call(&app, Method::PATCH, &format!("/api/posts/{id}"), Some(&editor), Some(json!({ "targets": [{ "channel_id": youtube, "options": {} }] }))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, body) = call(&app, Method::PATCH, &format!("/api/posts/{id}"), Some(&editor), Some(json!({ "targets": [{ "channel_id": tiktok, "options": {} }] }))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // Someone else's channel-less draft stays invisible to a channel-scoped user.
+    let (status, foreign) = call(&app, Method::POST, "/api/posts", Some(&other), Some(json!({ "title": "Fremd", "description": "", "targets": [] }))).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = call(&app, Method::GET, &format!("/api/posts/{}", foreign["id"].as_str().unwrap()), Some(&editor), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn last_admin_assignment_cannot_be_removed(pool: PgPool) {
     let (app, _) = setup(pool).await;
     let admin = login(&app, ADMIN_EMAIL, ADMIN_PASSWORD).await;
