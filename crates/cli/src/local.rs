@@ -753,15 +753,22 @@ pub async fn ai_caption(
 pub async fn ai_chapters(ctx: &Ctx, t: &Transcript) -> Result<Value> {
     let ai = ctx.localai()?;
     let chapters = ai.chapters(&timed(t)).await?;
-    let issues = fanout_localai::validate_chapters(
+    Ok(chapters_json(
         &chapters,
         t.segments.last().map(|s| s.end_ms).unwrap_or(0),
-    );
-    Ok(json!({
+    ))
+}
+
+/// Chapters plus YouTube's rules check: `valid` and, when not, the `issue` (instead of a serialised `Result`,
+/// which came out as `{"Ok": null}`).
+pub fn chapters_json(chapters: &[fanout_localai::Chapter], duration_ms: u64) -> Value {
+    let check = fanout_localai::validate_chapters(chapters, duration_ms);
+    json!({
         "chapters": chapters,
-        "youtube_text": fanout_localai::format_chapters(&chapters),
-        "issues": issues,
-    }))
+        "youtube_text": fanout_localai::format_chapters(chapters),
+        "valid": check.is_ok(),
+        "issue": check.err(),
+    })
 }
 
 pub async fn ai_highlights(
@@ -1086,6 +1093,22 @@ mod tests {
         assert!(
             default_ass_style((1920, 1080)).font_size < default_ass_style((1080, 1920)).font_size
         );
+    }
+
+    /// Regression: `ai chapters --json` printed `"issues": {"Ok": null}`.
+    #[test]
+    fn chapters_json_reports_validity() {
+        let ch = |s: u64, t: &str| fanout_localai::Chapter {
+            start_ms: s,
+            title: t.into(),
+        };
+        let ok = chapters_json(&[ch(0, "A"), ch(11_000, "B"), ch(21_000, "C")], 47_000);
+        assert_eq!(ok["valid"], true);
+        assert!(ok["issue"].is_null());
+        assert!(ok.get("issues").is_none());
+        let bad = chapters_json(&[ch(0, "A"), ch(11_000, "B")], 47_000);
+        assert_eq!(bad["valid"], false);
+        assert_eq!(bad["issue"], "TooFew");
     }
 
     #[test]
