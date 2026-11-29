@@ -1,0 +1,924 @@
+//! Local tools shared by the CLI and the MCP server: probing, analysis, frames, rendering,
+//! transcription, cut suggestions, local-LLM helpers and music. Nothing here talks to the Hub.
+//!
+//! [`Ctx`] carries the access mode. The CLI runs **trusted** (the user typed the paths). The MCP server
+//! runs **restricted**: every input and output path must be inside a folder allowed with
+//! `fanout config allow-folder <path>` or the Fanout cache dir (`fanout_media::SourcePolicy`).
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use fanout_connect::Settings;
+use fanout_media::analysis::{self, AnalyzeOptions, ImageFormat};
+use fanout_media::paths::check_local_path;
+use fanout_media::{Ffmpeg, Preset, Project, RenderOptions, SourcePolicy};
+use fanout_transcribe::{
+    CueOptions, CutOptions, Language, SubtitleStyle, TranscribeOptions, Transcriber, Transcript,
+    WhisperModel,
+};
+use serde::Serialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use crate::config;
+use crate::error::{Error, Result};
+
+/// Default whisper model when none is configured.
+pub const DEFAULT_MODEL: &str = "small";
+
+pub struct Ctx {
+    pub settings: Settings,
+    /// `None` = trusted (CLI); `Some` = restricted (MCP / agents).
+    pub policy: Option<SourcePolicy>,
+    /// Trusted mode only: overwrite existing output files (`--force`).
+    pub force: bool,
+}
+
+fn allow_hint() -> String {
+    "Ordner freigeben mit `fanout config allow-folder <ordner>` (im Terminal, nicht durch Claude) und den MCP-Server neu starten.".into()
+}
+
+impl Ctx {
+    pub fn trusted(settings: Settings) -> Ctx {
+        Ctx {
+            settings,
+            policy: None,
+            force: false,
+        }
+    }
+
+    pub fn restricted(settings: Settings) -> Result<Ctx> {
+        let policy = config::agent_policy(&settings)?;
+        Ok(Ctx {
+            settings,
+            policy: Some(policy),
+            force: false,
+        })
+    }
+
+    pub fn is_restricted(&self) -> bool {
+        self.policy.is_some()
+    }
+
+    /// An existing input file, checked against the policy. Returns the path to use.
+    pub fn input(&self, path: &str) -> Result<PathBuf> {
+        check_local_path(path).map_err(|p| {
+            Error::new(
+                "unsafe_path",
+                format!("Unzulässiger Pfad „{path}“ ({}).", p.code()),
+            )
+        })?;
+        match &self.policy {
+            None => {
+                let p = PathBuf::from(path);
+                if !p.exists() {
+                    return Err(Error::new("not_found", format!("Datei nicht gefunden: {path}")));
+                }
+                Ok(p)
+            }
+            Some(policy) => match policy.check(path) {
+                Ok(Some(real)) => Ok(fanout_connect::settings::strip_verbatim(real)),
+                Ok(None) => Ok(PathBuf::from(path)),
+                Err(problem) if problem.code() == "not_found" => Err(Error::new("not_found", format!("Datei nicht gefunden: {path}"))),
+                Err(_) => Err(Error::new(
+                    "path_not_allowed",
+                    format!("Kein Zugriff auf „{path}“: Der Ordner ist nicht freigegeben (freigegeben: {}).", config::describe_folders(&self.settings)),
+                )
+                .with_hint(allow_hint())),
+            },
+        }
+    }
+
+    /// Where to write a result. `requested` = user/agent choice, else `<cache>/cli/<sub>/<name>`.
+    /// Restricted: the folder must be inside an allowed root, and existing files outside the cache are
+    /// never overwritten.
+    pub fn output(&self, requested: Option<&str>, sub: &str, name: &str) -> Result<PathBuf> {
+        let cache = config::cache_dir()?;
+        let path = match requested.filter(|r| !r.trim().is_empty()) {
+            Some(r) => {
+                check_local_path(r).map_err(|p| {
+                    Error::new(
+                        "unsafe_path",
+                        format!("Unzulässiger Pfad „{r}“ ({}).", p.code()),
+                    )
+                })?;
+                PathBuf::from(r)
+            }
+            None => {
+                let dir = cache.join(sub);
+                std::fs::create_dir_all(&dir)?;
+                return Ok(dir.join(name));
+            }
+        };
+        let Some(policy) = &self.policy else {
+            if path.exists() && !self.force {
+                return Err(
+                    Error::new("exists", format!("{} existiert schon.", path.display())).with_hint(
+                        "Mit --force überschreiben oder einen anderen Dateinamen wählen.",
+                    ),
+                );
+            }
+            if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+                std::fs::create_dir_all(dir)?;
+            }
+            return Ok(path);
+        };
+        let parent = path
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let file = path
+            .file_name()
+            .ok_or_else(|| Error::invalid("Ausgabepfad ohne Dateinamen."))?;
+        let real_parent = std::fs::canonicalize(parent).map_err(|_| {
+            Error::new(
+                "not_found",
+                format!("Ausgabeordner existiert nicht: {}", parent.display()),
+            )
+        })?;
+        let inside =
+            |root: &PathBuf| std::fs::canonicalize(root).is_ok_and(|r| real_parent.starts_with(&r));
+        if !policy.allowed_roots.iter().any(inside) {
+            return Err(Error::new(
+                "path_not_allowed",
+                format!(
+                    "Kein Schreibzugriff auf „{}“: Der Ordner ist nicht freigegeben.",
+                    parent.display()
+                ),
+            )
+            .with_hint(allow_hint()));
+        }
+        let out = fanout_connect::settings::strip_verbatim(real_parent.join(file));
+        let in_cache = std::fs::canonicalize(&cache).is_ok_and(|c| real_parent.starts_with(c));
+        if out.exists() && !in_cache {
+            return Err(Error::new(
+                "exists",
+                format!(
+                    "{} existiert schon – bitte einen neuen Dateinamen wählen.",
+                    out.display()
+                ),
+            ));
+        }
+        Ok(out)
+    }
+
+    pub async fn ffmpeg(&self) -> Result<Ffmpeg> {
+        config::ffmpeg(&self.settings).await
+    }
+
+    pub fn localai(&self) -> Result<fanout_localai::LocalAi> {
+        Ok(fanout_localai::LocalAi::new(config::localai(
+            &self.settings,
+        ))?)
+    }
+
+    pub fn model_id(&self, requested: Option<&str>) -> String {
+        requested
+            .map(str::to_owned)
+            .or_else(|| self.settings.whisper_model.clone())
+            .unwrap_or_else(|| DEFAULT_MODEL.to_owned())
+    }
+}
+
+fn to_value<T: Serialize>(v: &T) -> Result<Value> {
+    Ok(serde_json::to_value(v)?)
+}
+
+fn file_stem(p: &Path) -> String {
+    p.file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "ergebnis".into())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Media
+// ---------------------------------------------------------------------------------------------
+
+pub async fn probe(ctx: &Ctx, path: &str) -> Result<Value> {
+    let p = ctx.input(path)?;
+    let ff = ctx.ffmpeg().await?;
+    to_value(&fanout_media::probe(&ff, &p, None).await?)
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AnalyzeArgs {
+    /// Keep the full energy envelope (large); otherwise only its summary is returned.
+    pub full: bool,
+    pub no_scenes: bool,
+    pub no_beats: bool,
+}
+
+pub async fn analyze(
+    ctx: &Ctx,
+    path: &str,
+    args: AnalyzeArgs,
+    progress: Option<fanout_media::ProgressFn>,
+) -> Result<Value> {
+    let p = ctx.input(path)?;
+    let ff = ctx.ffmpeg().await?;
+    let mut opts = AnalyzeOptions::default();
+    if args.no_scenes {
+        opts.scene_threshold = None;
+    }
+    if args.no_beats {
+        opts.beats = false;
+    }
+    let a = analysis::analyze(&ff, &p, opts, progress, None).await?;
+    let mut v = to_value(&a)?;
+    if !args.full {
+        if let Some(e) = &a.energy {
+            v["energy"] = json!({
+                "hop_ms": e.hop_ms,
+                "values": e.normalized.len(),
+                "note": "Hüllkurve gekürzt; mit full=true vollständig.",
+            });
+        }
+        if let Some(b) = v.get_mut("beats").and_then(Value::as_object_mut)
+            && let Some(Value::Array(on)) = b.get("onsets_ms")
+            && on.len() > 400
+        {
+            let n = on.len();
+            b.insert("onsets_ms".into(), json!(format!("{n} Onsets (gekürzt)")));
+        }
+    }
+    Ok(v)
+}
+
+pub async fn beats(ctx: &Ctx, path: &str) -> Result<Value> {
+    let p = ctx.input(path)?;
+    let ff = ctx.ffmpeg().await?;
+    let pcm = analysis::decode_mono(&ff, &p, analysis::ANALYSIS_SAMPLE_RATE, None, None).await?;
+    let b = tokio::task::spawn_blocking(move || analysis::analyze_beats(&pcm))
+        .await
+        .map_err(|e| Error::new("internal", e.to_string()))?;
+    to_value(&b)
+}
+
+/// Extracts frames as JPEG. `times_ms` empty → `count` frames spread evenly. Returns `(path, bytes)`.
+pub async fn frames(
+    ctx: &Ctx,
+    path: &str,
+    times_ms: &[u64],
+    count: usize,
+    max_width: u32,
+    out_dir: Option<&str>,
+) -> Result<Vec<(PathBuf, u64, Vec<u8>)>> {
+    let p = ctx.input(path)?;
+    let ff = ctx.ffmpeg().await?;
+    let times: Vec<u64> = if times_ms.is_empty() {
+        let info = fanout_media::probe(&ff, &p, None).await?;
+        let n = count.clamp(1, 24) as u64;
+        let d = info.duration_ms.max(1);
+        (0..n).map(|i| d * (2 * i + 1) / (2 * n)).collect()
+    } else {
+        times_ms.iter().copied().take(24).collect()
+    };
+    let stem = file_stem(&p);
+    let mut out = Vec::new();
+    for t in times {
+        let bytes = analysis::extract_frame(
+            &ff,
+            &p,
+            t,
+            ImageFormat::Jpeg,
+            Some(max_width.clamp(64, 1920)),
+            None,
+        )
+        .await?;
+        let name = format!("{stem}-{t}ms.jpg");
+        let target = match out_dir {
+            Some(d) => ctx.output(
+                Some(&Path::new(d).join(&name).to_string_lossy()),
+                "frames",
+                &name,
+            )?,
+            None => ctx.output(None, "frames", &name)?,
+        };
+        std::fs::write(&target, &bytes)?;
+        out.push((target, t, bytes));
+    }
+    Ok(out)
+}
+
+/// Loads a project from a JSON string or a file.
+pub fn load_project(ctx: &Ctx, project: &str) -> Result<Project> {
+    let raw = if project.trim_start().starts_with('{') {
+        project.to_owned()
+    } else {
+        std::fs::read_to_string(ctx.input(project)?)?
+    };
+    let mut p = Project::from_json(&raw)
+        .map_err(|e| Error::invalid(format!("Projektdatei ungültig: {e}")))?;
+    p.derive();
+    Ok(p)
+}
+
+pub fn parse_preset(s: &str) -> Result<Preset> {
+    serde_json::from_value(json!(s.to_ascii_lowercase())).map_err(|_| {
+        Error::invalid(format!(
+            "Unbekanntes Format „{s}“ – youtube, shorts, reels, tiktok, master oder preview."
+        ))
+    })
+}
+
+pub async fn render(
+    ctx: &Ctx,
+    project: &str,
+    preset: &str,
+    output: Option<&str>,
+    progress: Option<fanout_media::ProgressFn>,
+) -> Result<Value> {
+    let p = load_project(ctx, project)?;
+    let preset = parse_preset(preset)?;
+    let name = format!(
+        "render-{}-{}.mp4",
+        serde_json::to_value(preset)?.as_str().unwrap_or("video"),
+        chrono::Utc::now().format("%Y%m%d-%H%M%S")
+    );
+    let out = ctx.output(output, "renders", &name)?;
+    let ff = ctx.ffmpeg().await?;
+    let mut opts = RenderOptions::new(&out, preset);
+    if let Some(policy) = &ctx.policy {
+        opts.policy = policy.clone();
+    }
+    if let Err(errors) = p.validate() {
+        return Err(Error::invalid(format!(
+            "Projekt ungültig: {}",
+            serde_json::to_string(&errors)?
+        )));
+    }
+    let report = fanout_media::render(&ff, &p, &opts, progress, None).await?;
+    to_value(&report)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Transcription
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Default)]
+pub struct TranscribeArgs {
+    pub model: Option<String>,
+    /// `auto` or an ISO code; default German.
+    pub language: Option<String>,
+    /// Download the model if missing (hundreds of MB).
+    pub download: bool,
+    pub initial_prompt: Option<String>,
+}
+
+fn cache_key(p: &Path, extra: &str) -> String {
+    let meta = std::fs::metadata(p).ok();
+    let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+    let mtime = meta
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let h = Sha256::digest(format!("{}|{size}|{mtime}|{extra}", p.display()).as_bytes());
+    h.iter().take(10).map(|b| format!("{b:02x}")).collect()
+}
+
+/// Ensures the model is present (downloading if allowed) and returns its path.
+pub async fn ensure_model(
+    id: &str,
+    download: bool,
+    progress: impl FnMut(fanout_transcribe::DownloadProgress) + Send,
+) -> Result<PathBuf> {
+    let model = WhisperModel::from_id(id).map_err(|_| {
+        Error::invalid(format!(
+            "Unbekanntes Modell „{id}“ – base, small, medium oder large-v3-turbo."
+        ))
+    })?;
+    let dir = config::models_dir()?;
+    if model.is_downloaded(&dir) {
+        return Ok(model.path_in(&dir));
+    }
+    if !download {
+        return Err(Error::new(
+            "model_missing",
+            format!(
+                "Das Sprachmodell „{id}“ ist noch nicht geladen ({} MB).",
+                model.size_bytes() / 1_000_000
+            ),
+        )
+        .with_hint(format!(
+            "Mit `fanout models download {id}` laden (oder download_model=true)."
+        )));
+    }
+    Ok(fanout_transcribe::download_model(model, &dir, progress, None).await?)
+}
+
+/// Transcribes a media file (or loads a transcript JSON). Results are cached per file + model + language.
+/// Returns the transcript and the path of its JSON.
+pub async fn transcribe(
+    ctx: &Ctx,
+    path: &str,
+    args: &TranscribeArgs,
+    progress: Option<Box<dyn FnMut(u8) + Send>>,
+) -> Result<(Transcript, PathBuf)> {
+    let p = ctx.input(path)?;
+    if p.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+    {
+        let t: Transcript = serde_json::from_str(&std::fs::read_to_string(&p)?)
+            .map_err(|e| Error::invalid(format!("Keine Transkript-Datei: {e}")))?;
+        return Ok((t, p));
+    }
+    let model_id = ctx.model_id(args.model.as_deref());
+    let lang = args.language.clone().unwrap_or_else(|| "de".into());
+    let cached = config::cache_dir()?.join("transcripts").join(format!(
+        "{}-{}.json",
+        file_stem(&p),
+        cache_key(&p, &format!("{model_id}|{lang}"))
+    ));
+    if let Ok(raw) = std::fs::read_to_string(&cached)
+        && let Ok(t) = serde_json::from_str::<Transcript>(&raw)
+    {
+        return Ok((t, cached));
+    }
+    let model_path = ensure_model(&model_id, args.download, |_| {}).await?;
+    let ff = ctx.ffmpeg().await?;
+    let pcm = fanout_transcribe::decode_with_ffmpeg(&ff.ffmpeg, &p, None).await?;
+    let transcriber = Arc::new(
+        tokio::task::spawn_blocking(move || Transcriber::load(&model_path))
+            .await
+            .map_err(|e| Error::new("internal", e.to_string()))??,
+    );
+    let opts = TranscribeOptions {
+        language: if lang == "auto" {
+            Language::Auto
+        } else {
+            Language::Code(lang)
+        },
+        initial_prompt: args.initial_prompt.clone(),
+        ..Default::default()
+    };
+    let t = fanout_transcribe::transcribe_blocking(transcriber, pcm, opts, progress, None).await?;
+    if let Some(dir) = cached.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&cached, serde_json::to_string(&t)?)?;
+    Ok((t, cached))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SubtitleFormat {
+    Srt,
+    Vtt,
+    Ass,
+}
+
+impl SubtitleFormat {
+    pub fn parse(s: &str) -> Result<SubtitleFormat> {
+        match s.to_ascii_lowercase().as_str() {
+            "srt" => Ok(SubtitleFormat::Srt),
+            "vtt" => Ok(SubtitleFormat::Vtt),
+            "ass" => Ok(SubtitleFormat::Ass),
+            _ => Err(Error::invalid(format!(
+                "Unbekanntes Untertitelformat „{s}“ – srt, vtt oder ass."
+            ))),
+        }
+    }
+
+    pub fn ext(self) -> &'static str {
+        match self {
+            SubtitleFormat::Srt => "srt",
+            SubtitleFormat::Vtt => "vtt",
+            SubtitleFormat::Ass => "ass",
+        }
+    }
+}
+
+/// Renders subtitles in a format. ASS uses the given style and script size (default 1080×1920).
+pub fn subtitles(
+    t: &Transcript,
+    format: SubtitleFormat,
+    style: Option<&SubtitleStyle>,
+    size: (u32, u32),
+) -> String {
+    let style = style.cloned().unwrap_or_default();
+    match format {
+        SubtitleFormat::Srt => fanout_transcribe::to_srt(t, &CueOptions::default()),
+        SubtitleFormat::Vtt => fanout_transcribe::to_vtt(t, &CueOptions::default()),
+        SubtitleFormat::Ass => fanout_transcribe::to_ass(t, &style, size.0, size.1),
+    }
+}
+
+/// Writes subtitle files next to `out_base` (or into the cache) and returns their paths.
+pub fn write_subtitles(
+    ctx: &Ctx,
+    t: &Transcript,
+    stem: &str,
+    formats: &[SubtitleFormat],
+    out_dir: Option<&str>,
+    style: Option<&SubtitleStyle>,
+) -> Result<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    for f in formats {
+        let name = format!("{stem}.{}", f.ext());
+        let target = match out_dir {
+            Some(d) => ctx.output(
+                Some(&Path::new(d).join(&name).to_string_lossy()),
+                "subtitles",
+                &name,
+            )?,
+            None => ctx.output(None, "subtitles", &name)?,
+        };
+        std::fs::write(&target, subtitles(t, *f, style, (1080, 1920)))?;
+        paths.push(target);
+    }
+    Ok(paths)
+}
+
+pub fn plain_text(t: &Transcript) -> String {
+    t.segments
+        .iter()
+        .map(|s| s.text.trim())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn cut_suggestions(t: &Transcript, soft: bool) -> Result<Value> {
+    let opts = CutOptions {
+        soft_fillers: soft,
+        ..Default::default()
+    };
+    let cuts = fanout_transcribe::suggest_cuts(t, &opts);
+    let removable: u64 = cuts
+        .iter()
+        .map(|c| c.end_ms.saturating_sub(c.start_ms))
+        .sum();
+    Ok(json!({ "count": cuts.len(), "removable_ms": removable, "cuts": cuts }))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Local LLM
+// ---------------------------------------------------------------------------------------------
+
+pub fn parse_platform(s: &str) -> Result<fanout_localai::Platform> {
+    serde_json::from_value(json!(s.to_ascii_lowercase())).map_err(|_| {
+        Error::invalid(format!(
+            "Unbekannte Plattform „{s}“ – youtube, tiktok oder instagram."
+        ))
+    })
+}
+
+fn timed(t: &Transcript) -> Vec<fanout_localai::TimedText> {
+    t.segments
+        .iter()
+        .map(|s| fanout_localai::TimedText {
+            start_ms: s.start_ms,
+            end_ms: s.end_ms,
+            text: s.text.trim().to_owned(),
+        })
+        .collect()
+}
+
+pub async fn ai_caption(
+    ctx: &Ctx,
+    platform: &str,
+    content: String,
+    topic: Option<String>,
+    brand_voice: Option<String>,
+    hashtags: Option<usize>,
+) -> Result<Value> {
+    let ai = ctx.localai()?;
+    let req = fanout_localai::CaptionRequest {
+        content,
+        topic,
+        brand_voice,
+        hashtags,
+    };
+    let c = ai.caption(parse_platform(platform)?, &req).await?;
+    let full = c.full_text();
+    let mut v = to_value(&c)?;
+    v["full_text"] = json!(full);
+    Ok(v)
+}
+
+pub async fn ai_chapters(ctx: &Ctx, t: &Transcript) -> Result<Value> {
+    let ai = ctx.localai()?;
+    let chapters = ai.chapters(&timed(t)).await?;
+    let issues = fanout_localai::validate_chapters(
+        &chapters,
+        t.segments.last().map(|s| s.end_ms).unwrap_or(0),
+    );
+    Ok(json!({
+        "chapters": chapters,
+        "youtube_text": fanout_localai::format_chapters(&chapters),
+        "issues": issues,
+    }))
+}
+
+pub async fn ai_highlights(
+    ctx: &Ctx,
+    t: &Transcript,
+    media: Option<&Path>,
+    count: usize,
+) -> Result<Value> {
+    let energy = match media {
+        Some(p) => {
+            let ff = ctx.ffmpeg().await?;
+            let pcm =
+                analysis::decode_mono(&ff, p, analysis::ANALYSIS_SAMPLE_RATE, None, None).await?;
+            Some(analysis::energy_envelope(&pcm, 100))
+        }
+        None => None,
+    };
+    let segments: Vec<fanout_localai::HighlightSegment> = t
+        .segments
+        .iter()
+        .map(|s| fanout_localai::HighlightSegment {
+            start_ms: s.start_ms,
+            end_ms: s.end_ms,
+            text: s.text.trim().to_owned(),
+            energy: energy
+                .as_ref()
+                .map(|e| e.mean(s.start_ms, s.end_ms))
+                .unwrap_or(0.5),
+        })
+        .collect();
+    let opts = fanout_localai::HighlightOptions {
+        count: count.clamp(1, 20),
+        ..Default::default()
+    };
+    let ai = ctx.localai()?;
+    to_value(&ai.highlights(&segments, &opts).await?)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Music (fanout-synth)
+// ---------------------------------------------------------------------------------------------
+
+/// A song from JSON/text source, a JSON value, or a file path.
+pub fn load_song(ctx: &Ctx, song: &Value) -> Result<fanout_synth::Song> {
+    let src = match song {
+        Value::String(s) => {
+            let t = s.trim_start();
+            let looks_inline = t.starts_with('{') || t.starts_with("song") || t.contains('\n');
+            if looks_inline {
+                s.clone()
+            } else {
+                std::fs::read_to_string(ctx.input(s)?)?
+            }
+        }
+        Value::Object(_) => serde_json::to_string(song)?,
+        _ => {
+            return Err(Error::invalid(
+                "song muss ein Song-Objekt, Song-Text oder ein Dateipfad sein.",
+            ));
+        }
+    };
+    Ok(fanout_synth::Song::parse(&src)?)
+}
+
+pub fn synth_presets() -> Result<Value> {
+    to_value(&fanout_synth::presets::list())
+}
+
+pub fn synth_instantiate(
+    preset: &str,
+    params: &fanout_synth::PresetParams,
+) -> Result<fanout_synth::Song> {
+    Ok(fanout_synth::presets::instantiate(preset, params)?)
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SynthRenderArgs {
+    pub seconds: Option<f64>,
+    pub stems: bool,
+    pub bit_depth: fanout_synth::BitDepth,
+}
+
+pub fn synth_render(
+    ctx: &Ctx,
+    song: &fanout_synth::Song,
+    output: Option<&str>,
+    args: &SynthRenderArgs,
+    mut progress: impl FnMut(f32),
+) -> Result<Value> {
+    let song = match args.seconds {
+        Some(s) => fanout_synth::fit_length(song, s)?,
+        None => song.clone(),
+    };
+    let stem = if song.title.trim().is_empty() {
+        "musik".to_owned()
+    } else {
+        sanitize(&song.title)
+    };
+    let name = format!("{stem}-{}.wav", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
+    let out = ctx.output(output, "music", &name)?;
+    // Every stem path goes through the same policy/exists check, before anything is rendered.
+    let mut stem_paths: Vec<(String, PathBuf)> = Vec::new();
+    if args.stems {
+        let names = song
+            .tracks
+            .iter()
+            .map(|t| t.name.clone())
+            .chain(["fx_returns".to_owned()]);
+        for n in names {
+            let candidate = out.with_file_name(format!("{}-{}.wav", file_stem(&out), sanitize(&n)));
+            let checked = ctx.output(Some(&candidate.to_string_lossy()), "music", "")?;
+            if stem_paths.iter().any(|(_, p)| p == &checked) {
+                return Err(Error::invalid(format!(
+                    "Zwei Spuren ergeben denselben Dateinamen ({}).",
+                    checked.display()
+                )));
+            }
+            stem_paths.push((n, checked));
+        }
+    }
+    let opts = fanout_synth::RenderOptions {
+        stems: args.stems,
+        ..Default::default()
+    };
+    let r = fanout_synth::render_with(&song, &opts, &mut |p| {
+        progress(p);
+        true
+    })?;
+    r.mix.write_wav(&out, args.bit_depth)?;
+    let mut stems = Vec::new();
+    for s in &r.stems {
+        // Only paths validated above are written.
+        let Some((_, p)) = stem_paths.iter().find(|(n, _)| n == &s.name) else {
+            continue;
+        };
+        s.pcm.write_wav(p, args.bit_depth)?;
+        stems.push(json!({ "name": s.name, "path": config::display(p) }));
+    }
+    Ok(json!({
+        "path": config::display(&out),
+        "duration_ms": r.mix.duration_ms(),
+        "lufs": r.lufs,
+        "peak_db": r.peak_db,
+        "stems": stems,
+        "grid": r.grid,
+    }))
+}
+
+pub fn synth_sfx(
+    ctx: &Ctx,
+    markers: &[fanout_synth::SfxMarker],
+    duration_ms: Option<f64>,
+    seed: u64,
+    output: Option<&str>,
+) -> Result<Value> {
+    if markers.is_empty() {
+        return Err(Error::invalid("Mindestens ein Marker nötig."));
+    }
+    let pcm = fanout_synth::render_sfx(markers, duration_ms, seed);
+    let name = format!("sfx-{}.wav", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
+    let out = ctx.output(output, "music", &name)?;
+    pcm.write_wav(&out, fanout_synth::BitDepth::Pcm24)?;
+    Ok(
+        json!({ "path": config::display(&out), "duration_ms": pcm.duration_ms(), "markers": markers.len() }),
+    )
+}
+
+fn sanitize(s: &str) -> String {
+    let out: String = s
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let out = out.trim_matches('-').to_owned();
+    if out.is_empty() {
+        "datei".into()
+    } else {
+        out.chars().take(40).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restricted_ctx_rejects_paths_outside_allowed_folders() {
+        let allowed = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        // SAFETY: tests in this module run sequentially on their own env var; the cache override only
+        // affects where results are written.
+        unsafe { std::env::set_var("FANOUT_CACHE_DIR", cache.path()) };
+        let inside = allowed.path().join("clip.mp4");
+        let outside = other.path().join("secret.mp4");
+        std::fs::write(&inside, b"x").unwrap();
+        std::fs::write(&outside, b"x").unwrap();
+        let mut settings = Settings::default();
+        settings.allow_folder(allowed.path()).unwrap();
+        let ctx = Ctx::restricted(settings).unwrap();
+        assert!(ctx.input(&inside.to_string_lossy()).is_ok());
+        let err = ctx.input(&outside.to_string_lossy()).unwrap_err();
+        assert_eq!(err.code, "path_not_allowed");
+        assert!(err.hint.unwrap().contains("allow-folder"));
+        assert_eq!(ctx.input("http://x/y.mp4").unwrap_err().code, "unsafe_path");
+        // Outputs: allowed folder ok, existing file refused, other folder refused, default in cache.
+        assert!(
+            ctx.output(
+                Some(&allowed.path().join("new.mp4").to_string_lossy()),
+                "x",
+                "y"
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            ctx.output(Some(&inside.to_string_lossy()), "x", "y")
+                .unwrap_err()
+                .code,
+            "exists"
+        );
+        assert_eq!(
+            ctx.output(
+                Some(&other.path().join("o.mp4").to_string_lossy()),
+                "x",
+                "y"
+            )
+            .unwrap_err()
+            .code,
+            "path_not_allowed"
+        );
+        let def = ctx.output(None, "renders", "a.mp4").unwrap();
+        assert!(def.starts_with(cache.path()));
+        // No folder allowed at all: still restricted (only the cache).
+        let none = Ctx::restricted(Settings::default()).unwrap();
+        assert_eq!(
+            none.input(&inside.to_string_lossy()).unwrap_err().code,
+            "path_not_allowed"
+        );
+    }
+
+    #[test]
+    fn stems_never_overwrite_or_escape() {
+        let allowed = tempfile::tempdir().unwrap();
+        let mut settings = Settings::default();
+        settings.allow_folder(allowed.path()).unwrap();
+        let song = synth_instantiate(
+            "techno_minimal",
+            &fanout_synth::PresetParams {
+                seconds: Some(2.0),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let out = allowed.path().join("m.wav");
+        // A file where a stem would go: nothing may be rendered or written.
+        let victim = allowed
+            .path()
+            .join(format!("m-{}.wav", sanitize(&song.tracks[0].name)));
+        std::fs::write(&victim, b"keep").unwrap();
+        let args = SynthRenderArgs {
+            stems: true,
+            ..Default::default()
+        };
+        let ctx = Ctx::restricted(settings.clone()).unwrap();
+        let err =
+            synth_render(&ctx, &song, Some(&out.to_string_lossy()), &args, |_| {}).unwrap_err();
+        assert_eq!(err.code, "exists");
+        assert!(!out.exists());
+        assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
+        // Trusted CLI: same refusal without --force, overwrite with it.
+        let mut cli = Ctx::trusted(settings);
+        assert_eq!(
+            synth_render(&cli, &song, Some(&out.to_string_lossy()), &args, |_| {})
+                .unwrap_err()
+                .code,
+            "exists"
+        );
+        cli.force = true;
+        let v = synth_render(&cli, &song, Some(&out.to_string_lossy()), &args, |_| {}).unwrap();
+        assert!(out.is_file());
+        assert!(!v["stems"].as_array().unwrap().is_empty());
+        assert_ne!(std::fs::read(&victim).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn parses_presets_platforms_formats() {
+        assert!(parse_preset("Shorts").is_ok());
+        assert!(parse_preset("vhs").is_err());
+        assert!(parse_platform("tiktok").is_ok());
+        assert!(SubtitleFormat::parse("ASS").is_ok());
+        assert_eq!(sanitize("Night drive!"), "night-drive");
+    }
+
+    #[test]
+    fn synth_presets_and_song_parsing() {
+        let list = synth_presets().unwrap();
+        assert!(list.as_array().unwrap().len() >= 5);
+        let ctx = Ctx::trusted(Settings::default());
+        let song = synth_instantiate(
+            "lofi_chill",
+            &fanout_synth::PresetParams {
+                seconds: Some(8.0),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let again = load_song(&ctx, &Value::String(song.to_json())).unwrap();
+        assert_eq!(again.bpm, song.bpm);
+    }
+}

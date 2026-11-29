@@ -368,7 +368,7 @@ async fn webhooks_are_admin_only_and_never_leak_the_url(pool: PgPool) {
     let (status, _) = call(&app, Method::POST, "/api/admin/webhooks", Some(&admin), Some(json!({ "name": "X", "kind": "discord", "url": hook.url, "events": ["weekly"] }))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let (_, events) = call(&app, Method::GET, "/api/admin/webhooks/events", Some(&admin), None).await;
-    assert_eq!(events.as_array().unwrap().len(), 5);
+    assert_eq!(events.as_array().unwrap().len(), fanout_hub::notify::EVENTS.len());
 
     let (status, created) = call(&app, Method::POST, "/api/admin/webhooks", Some(&admin), Some(json!({ "name": "Discord", "kind": "discord", "url": hook.url, "events": ["review_requested", "post_failed"] }))).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");

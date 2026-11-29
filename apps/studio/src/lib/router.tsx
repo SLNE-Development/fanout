@@ -1,7 +1,7 @@
 import { confirmLeave, type LeaveMessage } from '@fanout/ui/navigation-guard';
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 
-export type SettingsSection = 'account' | 'appearance' | 'media' | 'templates' | 'hashtags';
+export type SettingsSection = 'account' | 'appearance' | 'media' | 'templates' | 'hashtags' | 'claude' | 'tokens';
 
 export type Route =
   /** `channelId` shows only posts of that channel. */
@@ -12,6 +12,10 @@ export type Route =
   | { name: 'analytics' }
   | { name: 'video-analytics'; postId: string }
   | { name: 'assets' }
+  /** Inbox of agent proposals (approval gate). */
+  | { name: 'proposals' }
+  /** "Aus Clips erstellen": video from several clips with generated music (screens/makeVideo). */
+  | { name: 'make-video' }
   /** `create` opens the "new template" form of the templates/hashtags section. */
   | { name: 'settings'; section?: SettingsSection; create?: boolean };
 

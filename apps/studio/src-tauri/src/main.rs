@@ -2,12 +2,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod engine;
+mod claude;
 mod error;
 mod generated;
 mod hub;
 mod localai;
 mod media;
 mod session;
+mod synth;
 mod transcribe;
 
 fn main() {
@@ -60,6 +62,9 @@ fn main() {
             localai::localai_classify_comments,
             localai::localai_highlights,
             localai::localai_broll_keywords,
+            claude::claude_setup_status,
+            claude::claude_desktop_install,
+            synth::synth_presets, synth::synth_instantiate, synth::synth_check, synth::synth_convert, synth::synth_render, synth::synth_beat_grid, synth::synth_sfx, synth::synth_docs, synth::clip_sharpness,
             generated::save_generated_image,
             generated::export_generated_image,
         ])

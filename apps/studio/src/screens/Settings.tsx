@@ -25,6 +25,8 @@ import { useToast } from '@fanout/ui/components/toast';
 import { useUpdater } from '../lib/updater';
 import { BrandVoiceSettings } from './composer/ai/BrandVoiceSettings';
 import { MediaSettingsSection } from './MediaSettings';
+import { ClaudeSection } from './settings/Claude';
+import { TokensSection } from './settings/Tokens';
 
 const SECTIONS: { id: SettingsSection; label: string }[] = [
   { id: 'account', label: 'Konto & Hub' },
@@ -32,6 +34,8 @@ const SECTIONS: { id: SettingsSection; label: string }[] = [
   { id: 'media', label: 'Medien & lokale KI' },
   { id: 'templates', label: 'Text-Vorlagen' },
   { id: 'hashtags', label: 'Hashtag-Sets' },
+  { id: 'claude', label: 'Claude verbinden' },
+  { id: 'tokens', label: 'Zugänge' },
 ];
 
 function credentialStore(): string {
@@ -76,6 +80,8 @@ export function Settings({ section, create = false }: { section: SettingsSection
           )}
           {section === 'templates' && <TemplateManager key={`text-${create}`} kind="text" create={create} />}
           {section === 'hashtags' && <TemplateManager key={`hashtags-${create}`} kind="hashtags" create={create} />}
+          {section === 'claude' && <ClaudeSection />}
+          {section === 'tokens' && <TokensSection />}
         </div>
       </Main>
     </>

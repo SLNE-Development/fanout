@@ -25,6 +25,7 @@ services:
             - DATABASE_URL=postgres://fanout:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/fanout
             - BIND_ADDR=0.0.0.0:8080
             - ADMIN_DIR=/app/admin
+            - MOBILE_DIR=/app/mobile
             - TOKEN_ENC_KEY=${SERVICE_PASSWORD_64_TOKENKEY}
             - S3_ENDPOINT=http://seaweedfs:8333
             - S3_BUCKET=fanout

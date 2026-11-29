@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1
 #
-# Fanout Hub image: Rust server + prebuilt admin SPA.
+# Fanout Hub image: Rust server + prebuilt admin SPA (served at /) and mobile PWA (served at /m).
 # Build context is the repository root:
 #   docker build -f hub/Dockerfile -t fanout-hub .
 
 # ---------------------------------------------------------------------------
-# Stage 1: admin UI (Vite) -> /src/apps/admin/dist
+# Stage 1: admin UI and mobile PWA (Vite) -> /src/apps/admin/dist, /src/apps/mobile/dist
 # ---------------------------------------------------------------------------
-FROM node:24-bookworm-slim AS admin
+FROM node:24-bookworm-slim AS web
 ARG PNPM_VERSION=12.3.4
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
@@ -19,14 +19,16 @@ WORKDIR /src
 # All workspace package.json files are copied so pnpm sees the same importers as the lockfile.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/admin/package.json apps/admin/
+COPY apps/mobile/package.json apps/mobile/
 COPY apps/studio/package.json apps/studio/
 COPY packages/ui/package.json packages/ui/
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-    pnpm install --frozen-lockfile --filter "@fanout/admin..."
+    pnpm install --frozen-lockfile --filter "@fanout/admin..." --filter "@fanout/mobile..."
 
 COPY packages/ui packages/ui
 COPY apps/admin apps/admin
-RUN pnpm --filter @fanout/admin build
+COPY apps/mobile apps/mobile
+RUN pnpm --filter @fanout/admin build && pnpm --filter @fanout/mobile build
 
 # ---------------------------------------------------------------------------
 # Stage 2: fanout-hub (release)
@@ -57,9 +59,11 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY --from=hub /out/fanout-hub /usr/local/bin/fanout-hub
-COPY --from=admin /src/apps/admin/dist /app/admin
+COPY --from=web /src/apps/admin/dist /app/admin
+COPY --from=web /src/apps/mobile/dist /app/mobile
 
 ENV ADMIN_DIR=/app/admin \
+    MOBILE_DIR=/app/mobile \
     BIND_ADDR=0.0.0.0:8080 \
     RUST_LOG=info,sqlx=warn,tower_http=info
 

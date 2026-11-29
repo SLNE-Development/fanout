@@ -7,6 +7,7 @@ pub mod berlin;
 pub mod commands;
 pub mod config;
 pub mod crypto;
+pub mod engage;
 pub mod error;
 pub mod holidays;
 pub mod legal;
@@ -21,13 +22,15 @@ pub mod tokens;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
+use axum::extract::Request;
 use axum::http::{HeaderValue, header};
-use axum::response::Response;
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{delete, get, patch, post, put};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
-use crate::api::{admin as a, analytics, assets, channels, media, posts, system, templates};
+use crate::api::{abtests, admin as a, analytics, assets, channels, community, compare, media, posts, system, templates, trends};
 use crate::commands::proposals;
 use crate::error::AppError;
 use crate::mcp::oauth;
@@ -46,6 +49,22 @@ async fn security_headers(mut response: Response) -> Response {
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     h.insert(header::REFERRER_POLICY, HeaderValue::from_static("same-origin"));
     h.entry(header::X_CONTENT_TYPE_OPTIONS).or_insert(HeaderValue::from_static("nosniff"));
+    response
+}
+
+/// Caching for the mobile PWA: hashed build assets forever, everything else (index.html, the service worker,
+/// the manifest) revalidated on every load so updates arrive.
+/// `/m` itself redirects to `/m/`, the scope of the PWA (service worker, manifest).
+async fn mobile_cache(request: Request, next: Next) -> Response {
+    let original = request.extensions().get::<axum::extract::OriginalUri>().map(|u| u.path().to_owned());
+    if original.as_deref() == Some("/m") {
+        let query = request.uri().query().map(|q| format!("?{q}")).unwrap_or_default();
+        return Redirect::permanent(&format!("/m/{query}")).into_response();
+    }
+    let immutable = request.uri().path().starts_with("/assets/");
+    let mut response = next.run(request).await;
+    let value = if immutable && response.status().is_success() { "public, max-age=31536000, immutable" } else { "no-cache" };
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(value));
     response
 }
 
@@ -94,6 +113,7 @@ pub fn router(state: AppState) -> Router {
         .route("/channels/{id}/tiktok/creator-info", get(channels::tiktok_creator_info))
         .route("/channels/{id}/youtube/playlists", get(channels::youtube_playlists))
         .route("/media/{id}/content", get(media::content))
+        .route("/media/{id}/stream", get(media::stream))
         .route("/posts", get(posts::list).post(posts::create))
         .route("/posts/campaigns", get(posts::campaigns))
         .route("/posts/{id}", get(posts::get).patch(posts::update).delete(posts::delete))
@@ -115,6 +135,29 @@ pub fn router(state: AppState) -> Router {
         .route("/analytics/export", get(analytics::export))
         .route("/analytics/posts/{id}", get(analytics::post))
         .route("/analytics/posts/{id}/youtube", get(analytics::youtube))
+        // platforms & community (H3)
+        .route("/analytics/posts/{id}/compare", get(compare::compare))
+        .route("/analytics/targets/{id}/retention", get(compare::retention))
+        .route("/posts/{id}/targets/{target_id}/thumbnail", post(abtests::set_thumbnail))
+        .route("/manual-tasks", get(community::list_tasks))
+        .route("/manual-tasks/{id}/done", post(community::task_done))
+        .route("/manual-tasks/{id}/dismiss", post(community::task_dismiss))
+        .route("/comments", get(community::list_comments))
+        .route("/comments/sync", post(community::sync))
+        .route("/comments/sentiment", post(community::sentiment))
+        .route("/comments/{id}", delete(community::delete))
+        .route("/comments/{id}/reply", post(community::reply))
+        .route("/comments/{id}/hide", post(community::hide))
+        .route("/comments/{id}/done", post(community::done))
+        .route("/ab-tests", get(abtests::list).post(abtests::create))
+        .route("/ab-tests/{id}", get(abtests::get))
+        .route("/ab-tests/{id}/cancel", post(abtests::cancel))
+        .route("/trends", get(trends::list))
+        .route("/trends/sync", post(trends::sync))
+        .route("/trends/watchlists", get(trends::list_watchlists).post(trends::create_watchlist))
+        .route("/trends/watchlists/{id}", patch(trends::update_watchlist).delete(trends::delete_watchlist))
+        .route("/ideas", get(trends::list_ideas).post(trends::create_idea))
+        .route("/ideas/{id}", patch(trends::update_idea).delete(trends::delete_idea))
         .merge(uploads)
         .merge(api::collab::routes())
         .fallback(api_not_found);
@@ -138,6 +181,14 @@ pub fn router(state: AppState) -> Router {
                 .route_layer(axum::middleware::from_fn_with_state(state.clone(), mcp::auth)),
         )
         .nest("/api", api);
+
+    if let Some(dir) = state.cfg.mobile_dir.clone() {
+        let index = ServeFile::new(dir.join("index.html"));
+        let mobile = Router::new()
+            .fallback_service(ServeDir::new(dir).fallback(index))
+            .layer(axum::middleware::from_fn(mobile_cache));
+        app = app.nest_service("/m", mobile);
+    }
 
     if let Some(dir) = state.cfg.admin_dir.clone() {
         let index = ServeFile::new(dir.join("index.html"));

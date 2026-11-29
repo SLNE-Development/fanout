@@ -1,0 +1,44 @@
+@import 'tailwindcss';
+@import '@fanout/ui/styles.css';
+@import '@fanout/ui/fonts.css';
+
+@source '../../../packages/ui/src';
+
+/* Safe-area insets (notch, home indicator) as utilities: pt-safe, pb-safe, … */
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+@utility px-safe {
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+  /* Touch: larger body text than the dense desktop workbench, no grey tap flash, no double-tap zoom delay. */
+  body {
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    overscroll-behavior-y: none;
+  }
+  button,
+  a,
+  [role='button'] {
+    touch-action: manipulation;
+  }
+  /* iOS zooms into inputs below 16px. */
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}

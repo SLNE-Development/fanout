@@ -4,7 +4,7 @@ import { Button } from '@fanout/ui/components/button';
 import { BrandMark, Kbd } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
 import { useIsFetching, useIsMutating } from '@tanstack/react-query';
-import { CalendarDays, ChartLine, Check, CloudOff, LayoutGrid, Library, LogOut, Plus, RefreshCw, Search, Server, Settings, Upload } from 'lucide-react';
+import { CalendarDays, ChartLine, Check, Clapperboard, CloudOff, Inbox, LayoutGrid, Library, LogOut, Plus, RefreshCw, Search, Server, Settings, Upload } from 'lucide-react';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { initials } from '../lib/format';
 import { useNewPost } from '../lib/newPost';
@@ -14,6 +14,7 @@ import { hubHost, useSession } from '../lib/session';
 import { useSignOut } from '../lib/signOut';
 import { useUploads } from '../lib/uploads';
 import { CommandPalette } from './CommandPalette';
+import { usePendingProposals } from '../screens/Proposals';
 
 /** One sidebar width, one dock width and one main padding for every screen. */
 const SIDEBAR_WIDTH = 250;
@@ -129,6 +130,12 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
         )}
       </span>
       {canCreate && (
+        <Button onClick={() => void navigate({ name: 'make-video' })} title="Mehrere Clips zu einem Video mit Musik schneiden">
+          <Clapperboard />
+          Aus Clips erstellen
+        </Button>
+      )}
+      {canCreate && (
         <Button variant="primary" onClick={() => void newPost()}>
           <Plus />
           Neuer Post
@@ -149,7 +156,7 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
   );
 }
 
-function ActivityButton({ label, active, children, ...props }: ComponentProps<'button'> & { label: string; active: boolean }) {
+function ActivityButton({ label, active, badge, children, ...props }: ComponentProps<'button'> & { label: string; active: boolean; badge?: number }) {
   return (
     <button
       type="button"
@@ -157,12 +164,17 @@ function ActivityButton({ label, active, children, ...props }: ComponentProps<'b
       title={label}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'grid size-8.5 cursor-pointer place-items-center rounded-sm text-muted hover:bg-surface-raised hover:text-text [&_svg]:size-5',
+        'relative grid size-8.5 cursor-pointer place-items-center rounded-sm text-muted hover:bg-surface-raised hover:text-text [&_svg]:size-5',
         active && 'bg-accent-soft text-primary hover:bg-accent-soft hover:text-primary',
       )}
       {...props}
     >
       {children}
+      {!!badge && (
+        <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-micro font-semibold text-primary-foreground">
+          {badge > 99 ? '99+' : badge}
+        </span>
+      )}
     </button>
   );
 }
@@ -191,11 +203,23 @@ function ActivityBar() {
           <Library />
         </ActivityButton>
       )}
+      <ProposalsButton active={is('proposals')} onClick={() => go({ name: 'proposals' })} />
       <span className="flex-1" />
       <ActivityButton label="Einstellungen" active={is('settings')} onClick={() => go({ name: 'settings' })}>
         <Settings />
       </ActivityButton>
     </nav>
+  );
+}
+
+/** Inbox of agent proposals with the number of open ones. */
+function ProposalsButton({ active, onClick }: { active: boolean; onClick: () => void }) {
+  const pending = usePendingProposals();
+  const count = pending.data?.length ?? 0;
+  return (
+    <ActivityButton label={count > 0 ? `Vorschläge (${count} offen)` : 'Vorschläge'} active={active} badge={count} onClick={onClick}>
+      <Inbox />
+    </ActivityButton>
   );
 }
 

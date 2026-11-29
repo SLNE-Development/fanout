@@ -12,6 +12,9 @@ auf alle verbundenen Kanäle hoch.
   Nicht Teil des Server-Deployments.
 - **Admin** – Web-SPA (Vite/React, `apps/admin`) für Benutzer, Gruppen, Rollen, Kanalverbindungen und
   Systemstatus. Wird gebaut und vom Hub unter `/` ausgeliefert (`ADMIN_DIR`).
+- **Mobil** – installierbare Web-App (PWA, `apps/mobile`) für unterwegs: Freigabe-Queue (Posts und
+  Agenten-Vorschläge), Videos ansehen, freigeben/zurückweisen, Kommentare mit Zeitpunkt, Entwürfe und
+  Wochenplan. Wird gebaut und vom Hub unter `/m` ausgeliefert (`MOBILE_DIR`, im Image `/app/mobile`).
 
 ## Architektur in Kürze
 
@@ -67,7 +70,7 @@ Voraussetzungen: Rust (stable, Edition 2024), Node 24 + pnpm, Docker. Für das S
    ```
 
    Optional: `PUBLIC_BASE_URL` (Standard `http://localhost:8080`), `ADMIN_DIR=apps/admin/dist` um die
-   gebaute Admin-UI direkt vom Hub auszuliefern. Die Zugangsdaten der Plattform-Apps werden nicht per ENV
+   gebaute Admin-UI direkt vom Hub auszuliefern, `MOBILE_DIR=apps/mobile/dist` für die Mobil-App unter `/m`. Die Zugangsdaten der Plattform-Apps werden nicht per ENV
    gesetzt, sondern in der Admin-UI unter „Kanäle“ hinterlegt. Alle Variablen sind in [`deploy/.env.example`](deploy/.env.example) dokumentiert.
    Der Bootstrap-Admin wird nur angelegt, solange es noch keine Benutzer gibt (Passwort ≥ 12 Zeichen).
 
@@ -79,13 +82,23 @@ Voraussetzungen: Rust (stable, Edition 2024), Node 24 + pnpm, Docker. Für das S
    pnpm dev:admin
    ```
 
+   **Mobil-App** (Vite-Dev-Server auf `http://localhost:5174/m/`, proxyt `/api` an den Hub; für Anmelden und
+   Freigeben `EXTRA_ALLOWED_ORIGINS=http://localhost:5174` am Hub setzen – oder `pnpm build:mobile` und
+   `MOBILE_DIR=apps/mobile/dist`, dann liefert der Hub sie unter `/m` aus):
+
+   ```sh
+   pnpm dev:mobile
+   ```
+
+   Der Service Worker (nur App-Hülle, nie API-Antworten oder Videos) ist nur im Build aktiv.
+
 4. **Studio** (Tauri-Dev-Modus):
 
    ```sh
    pnpm dev:studio
    ```
 
-Weitere Skripte: `pnpm build:admin`, `pnpm build:studio`, `pnpm typecheck`.
+Weitere Skripte: `pnpm build:admin`, `pnpm build:mobile`, `pnpm build:studio`, `pnpm typecheck`.
 
 ## Tests
 
@@ -192,6 +205,23 @@ für neue Apps nicht mehr an.
    Unternehmensverifizierung. Im Entwicklungsmodus funktionieren nur Konten mit Rolle in der App.
 8. Instagram holt die Videodatei selbst vom Hub ab – `PUBLIC_BASE_URL` muss also öffentlich per HTTPS
    mit gültigem Zertifikat erreichbar sein.
+
+### Zusätzliche Einstellungen für Karussells, Foto-Posts, Kommentare & Co.
+
+- **Instagram – Kommentare** (erster Kommentar, Kommentar-Postfach): die Berechtigung
+  **`instagram_manage_comments`** muss in der Meta-App aktiv (für fremde Konten per App Review freigegeben) und in
+  der Login-Konfiguration ausgewählt sein. Danach den Kanal **neu verbinden**, damit das Token sie enthält.
+  Fehlt sie, meldet der Hub „Dem Kanal fehlt die Berechtigung „instagram_manage_comments““. Bild- und
+  Karussell-Posts brauchen nichts Neues (`instagram_content_publish`); Instagram nimmt nur **JPEG**-Bilder.
+- **TikTok – Foto-Posts** holt TikTok per `PULL_FROM_URL` selbst vom Hub ab. Dafür im TikTok-Developer-Portal
+  unter *URL properties* die **Domain** von `PUBLIC_BASE_URL` (per DNS-Eintrag, gilt dann für alle Pfade und
+  Subdomains) oder den **URL-Präfix** `https://<hub-domain>/public/media/` verifizieren. Ohne Verifizierung
+  scheitert der Post mit „Die Medien-URL gehört zu keiner bei TikTok verifizierten Domain“. Die URL muss HTTPS
+  sein und darf nicht umleiten. Kommentare bietet die TikTok-API nicht an (kein erster Kommentar, kein Postfach).
+- **YouTube** braucht nichts Neues: `youtube.force-ssl` deckt Kommentare, Titel- und Thumbnail-Wechsel ab.
+  Eigene Thumbnails setzen voraus, dass der Kanal verifiziert ist. Community-Posts lassen sich per API nicht
+  planen – der Hub erinnert zur geplanten Zeit („Jetzt in YouTube Studio posten“). Trend-Suchen kosten 101
+  Einheiten je Suchbegriff und Tag, A/B-Tests ~101 Einheiten je Wechsel – bei vielen Uploads ggf. mehr Quota beantragen.
 
 ## Repo-Struktur
 

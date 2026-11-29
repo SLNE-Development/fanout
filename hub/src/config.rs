@@ -22,6 +22,8 @@ pub struct Config {
     pub public_base_url: Url,
     /// Built admin UI (index.html + assets), served at `/`.
     pub admin_dir: Option<PathBuf>,
+    /// Built mobile PWA (index.html + assets), served at `/m`.
+    pub mobile_dir: Option<PathBuf>,
     pub token_key: [u8; 32],
     pub s3: S3Config,
     pub max_upload_bytes: u64,
@@ -33,6 +35,8 @@ pub struct Config {
     pub extra_allowed_origins: Vec<String>,
     /// Operator shown on /terms and /privacy (LEGAL_OPERATOR, LEGAL_ADDRESS, LEGAL_CONTACT_EMAIL).
     pub legal: Legal,
+    /// Platform API base URLs (always the defaults outside of tests).
+    pub endpoints: crate::platforms::Endpoints,
 }
 
 /// Who runs this Hub – required content of the privacy policy. Empty fields are shown as "nicht angegeben".
@@ -95,6 +99,7 @@ impl Config {
                 .map_err(|_| "BIND_ADDR must look like 0.0.0.0:8080".to_owned())?,
             public_base_url,
             admin_dir: var("ADMIN_DIR").map(PathBuf::from),
+            mobile_dir: var("MOBILE_DIR").map(PathBuf::from),
             token_key,
             s3: S3Config {
                 endpoint: required("S3_ENDPOINT")?,
@@ -115,6 +120,7 @@ impl Config {
                 address: var("LEGAL_ADDRESS"),
                 contact_email: var("LEGAL_CONTACT_EMAIL"),
             },
+            endpoints: Default::default(),
         })
     }
 
@@ -143,6 +149,7 @@ impl Config {
             bind_addr: "127.0.0.1:0".parse().unwrap(),
             public_base_url: "http://localhost:8080".parse().unwrap(),
             admin_dir: None,
+            mobile_dir: None,
             token_key: [7; 32],
             s3: S3Config {
                 endpoint: String::new(),
@@ -157,6 +164,7 @@ impl Config {
             bootstrap_admin: None,
             extra_allowed_origins: Vec::new(),
             legal: Legal::default(),
+            endpoints: Default::default(),
         }
     }
 }

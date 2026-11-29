@@ -23,6 +23,8 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("review_requested", "Post zur Freigabe eingereicht"),
     ("proposal_created", "Vorschlag eines Agenten wartet auf Freigabe"),
     ("reminder", "Erinnerung an einen Termin"),
+    ("manual_task", "Jetzt von Hand posten (YouTube-Community-Post)"),
+    ("abtest_finished", "Titel-/Thumbnail-Test beendet"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +34,8 @@ pub enum Event {
     ReviewRequested,
     ProposalCreated,
     Reminder,
+    ManualTask,
+    AbTestFinished,
 }
 
 impl Event {
@@ -42,6 +46,8 @@ impl Event {
             Event::ReviewRequested => "review_requested",
             Event::ProposalCreated => "proposal_created",
             Event::Reminder => "reminder",
+            Event::ManualTask => "manual_task",
+            Event::AbTestFinished => "abtest_finished",
         }
     }
 
@@ -50,7 +56,8 @@ impl Event {
             Event::PostPublished => 0x2e_a0_43,
             Event::PostFailed => 0xd1_24_2f,
             Event::ReviewRequested | Event::ProposalCreated => 0xbf_87_00,
-            Event::Reminder => 0x09_69_da,
+            Event::Reminder | Event::ManualTask => 0x09_69_da,
+            Event::AbTestFinished => 0x2e_a0_43,
         }
     }
 }
@@ -390,6 +397,35 @@ pub async fn proposal_created(state: &AppState, proposal_id: Uuid, command: &str
         ..Message::default()
     };
     emit(state, Event::ProposalCreated, msg).await;
+}
+
+/// `manual_task`: a YouTube community post is due and has to be posted by hand (no public API).
+pub async fn manual_task(state: &AppState, task_id: Uuid, post_title: &str, channel: &str, deep_link: &str) {
+    let msg = Message {
+        title: format!("Jetzt in YouTube Studio posten: {post_title}"),
+        text: "Der Community-Post ist fällig. Inhalt in Fanout kopieren, auf YouTube posten und danach als erledigt markieren.".into(),
+        url: Some(deep_link.to_owned()),
+        fields: vec![("Kanal".into(), channel.to_owned()), ("Aufgabe".into(), task_id.to_string())],
+        ..Message::default()
+    };
+    emit(state, Event::ManualTask, msg).await;
+}
+
+/// `abtest_finished`: a title/thumbnail test ended; `winner` is the 1-based variant now live.
+pub async fn abtest_finished(state: &AppState, test_id: Uuid, post_title: &str, winner: i32, clear: bool, video_url: &str) {
+    let text = if clear {
+        format!("Variante {winner} hat klar gewonnen und bleibt online.")
+    } else {
+        "Kein klarer Sieger – Variante 1 bleibt online.".to_owned()
+    };
+    let msg = Message {
+        title: format!("Test beendet: {post_title}"),
+        text,
+        url: Some(video_url.to_owned()),
+        fields: vec![("Test".into(), test_id.to_string())],
+        ..Message::default()
+    };
+    emit(state, Event::AbTestFinished, msg).await;
 }
 
 #[cfg(test)]
