@@ -133,7 +133,11 @@ fn ease(e: Easing, p: &str) -> String {
 fn ken_burns(w: u32, h: u32, dur_ms: u64, fps: f64, index: usize) -> String {
     let frames = ((dur_ms as f64 / 1000.0) * fps).round().max(1.0);
     let p = format!("min(1,on/{})", num(frames));
-    let (x0, x1) = if index % 2 == 0 { (0.44, 0.56) } else { (0.56, 0.44) };
+    let (x0, x1) = if index.is_multiple_of(2) {
+        (0.44, 0.56)
+    } else {
+        (0.56, 0.44)
+    };
     let z = format!("1+0.12*{p}");
     let cx = format!("{}+{}*{p}", num(x0), num(x1 - x0));
     let x = format!("clip(iw*({cx})-iw/zoom/2,0,iw-iw/zoom)");
