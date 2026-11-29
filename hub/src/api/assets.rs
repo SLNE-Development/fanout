@@ -298,12 +298,14 @@ pub struct UploadQuery {
 }
 
 /// Takes the asset quota lock for the rest of the transaction and returns how many bytes are still free
-/// (`None` = no quota). `409` when nothing is left.
-pub(crate) async fn quota_left(state: &AppState, tx: &mut sqlx::PgConnection) -> AppResult<Option<u64>> {
+/// (`None` = no quota): the quota minus stored assets minus what open upload sessions have reserved (except the
+/// session `exclude`, which is being completed). `409` when nothing is left.
+pub(crate) async fn quota_left(state: &AppState, tx: &mut sqlx::PgConnection, exclude: Option<Uuid>) -> AppResult<Option<u64>> {
     let Some(quota) = state.cfg.asset_quota_bytes else { return Ok(None) };
     sqlx::query("select pg_advisory_xact_lock(hashtext('fanout.asset_quota'))").execute(&mut *tx).await?;
     let (used,): (Option<i64>,) = sqlx::query_as("select sum(size)::bigint from assets").fetch_one(&mut *tx).await?;
-    let left = quota.saturating_sub(used.unwrap_or(0).max(0) as u64);
+    let reserved = super::uploads::reserved_bytes(tx, "asset", exclude).await?;
+    let left = quota.saturating_sub(used.unwrap_or(0).max(0) as u64).saturating_sub(reserved);
     if left == 0 {
         return Err(AppError::Conflict("Der Speicher für Assets ist voll".into()));
     }
@@ -395,7 +397,7 @@ pub async fn upload(
     // gets its real size after the upload and is removed again if the upload fails.
     let max = state.cfg.max_upload_bytes;
     let mut tx = state.db.begin().await?;
-    let limit = quota_left(&state, &mut tx).await?.map_or(max, |left| left.min(max));
+    let limit = quota_left(&state, &mut tx, None).await?.map_or(max, |left| left.min(max));
     let meta = AssetMeta { folder_id: q.folder_id, duration_ms: q.duration_ms, width: q.width, height: q.height, ..Default::default() };
     let new = NewAsset { id, filename: &filename, content_type: &content_type, size: limit, meta: &meta, key: &key, owner: user.id };
     insert_asset(&mut tx, &new).await?;

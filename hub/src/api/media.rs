@@ -77,12 +77,14 @@ pub(crate) fn validated_type(filename: &str, sent: Option<&str>) -> AppResult<St
 }
 
 /// Takes the media quota lock for the rest of the transaction and returns how many bytes are still free
-/// (`None` = no quota). `409` when nothing is left.
-pub(crate) async fn quota_left(tx: &mut sqlx::PgConnection) -> AppResult<Option<u64>> {
+/// (`None` = no quota): the quota minus stored media minus what open upload sessions have reserved (except the
+/// session `exclude`, which is being completed). `409` when nothing is left.
+pub(crate) async fn quota_left(tx: &mut sqlx::PgConnection, exclude: Option<Uuid>) -> AppResult<Option<u64>> {
     let Some(quota) = *MEDIA_QUOTA_BYTES else { return Ok(None) };
     sqlx::query("select pg_advisory_xact_lock(hashtext('fanout.media_quota'))").execute(&mut *tx).await?;
     let (used,): (Option<i64>,) = sqlx::query_as("select sum(size)::bigint from media where deleted_at is null").fetch_one(&mut *tx).await?;
-    let left = quota.saturating_sub(used.unwrap_or(0).max(0) as u64);
+    let reserved = super::uploads::reserved_bytes(tx, "media", exclude).await?;
+    let left = quota.saturating_sub(used.unwrap_or(0).max(0) as u64).saturating_sub(reserved);
     if left == 0 {
         return Err(AppError::Conflict("Der Speicher für Medien ist voll".into()));
     }
@@ -168,7 +170,7 @@ pub async fn upload(
     // overshoot the quota (check and reservation happen under one advisory lock); the real size follows.
     let max = state.cfg.max_upload_bytes;
     let mut tx = state.db.begin().await?;
-    let limit = quota_left(&mut tx).await?.map_or(max, |left| left.min(max));
+    let limit = quota_left(&mut tx, None).await?.map_or(max, |left| left.min(max));
     let meta = MediaMeta { duration_ms: query.duration_ms, width: query.width, height: query.height };
     let new = NewMedia { id, filename: &filename, content_type: &content_type, size: limit, meta, key: &key, owner: user.id };
     insert_media(&mut tx, &new).await?;

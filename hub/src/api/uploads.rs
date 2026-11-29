@@ -9,7 +9,8 @@
 //! or asset, exactly like the single-request endpoints · `DELETE /api/uploads/{id}` aborts.
 //!
 //! At most one part is held in memory per request. Sessions belong to their creator (others get `404`) and
-//! expire 24 hours after the last part; the media_cleanup job aborts expired ones.
+//! expire 24 hours after creation (never extended); the media_cleanup job aborts expired ones. Open sessions reserve
+//! their full size against the quota, and each user may hold at most 4 open sessions and 2 × MAX_UPLOAD_BYTES.
 
 use std::collections::BTreeMap;
 
@@ -42,8 +43,10 @@ pub const MAX_PART_SIZE: u64 = 16 * MIB;
 pub const DEFAULT_PART_SIZE: u64 = 8 * MIB;
 /// S3's limit for the number of parts of one multipart upload.
 const MAX_PARTS: u64 = 10_000;
-/// A session expires this long after it was created or a part last arrived.
+/// A session expires this long after it was created (a hard limit, parts do not extend it).
 const LIFETIME: &str = "24 hours";
+/// Open sessions per user at the same time.
+const MAX_OPEN_SESSIONS: i64 = 4;
 
 #[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
@@ -251,13 +254,32 @@ pub async fn create(State(state): State<AppState>, user: CurrentUser, Json(input
         }
     };
 
-    // Early check so nobody uploads gigabytes for nothing; the binding check runs again on completion.
+    // Reserve: under the user's lock the per-user caps are checked, under the quota lock the quota minus what
+    // other open sessions already reserved, and the session row (= the reservation) is inserted in the same
+    // transaction. Parallel sessions therefore cannot together exceed the quota or fill the disk.
     let mut tx = state.db.begin().await?;
+    sqlx::query("select pg_advisory_xact_lock(hashtext('fanout.upload_sessions'), hashtext($1::text))")
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
+    let (open, open_bytes): (i64, Option<i64>) = sqlx::query_as(
+        "select count(*), sum(total_size)::bigint from upload_sessions where owner_id = $1 and status = 'open' and expires_at > now()",
+    )
+    .bind(user.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if open >= MAX_OPEN_SESSIONS {
+        return Err(AppError::Conflict(format!(
+            "Zu viele offene Uploads (höchstens {MAX_OPEN_SESSIONS}) – laufende abschließen oder abbrechen"
+        )));
+    }
+    if open_bytes.unwrap_or(0).max(0) as u64 + input.size > max.saturating_mul(2) {
+        return Err(AppError::Conflict("Zu viele offene Uploads auf einmal – laufende abschließen oder abbrechen".into()));
+    }
     let left = match input.kind {
-        Kind::Media => media::quota_left(&mut tx).await?,
-        Kind::Asset => assets::quota_left(&state, &mut tx).await?,
+        Kind::Media => media::quota_left(&mut tx, None).await?,
+        Kind::Asset => assets::quota_left(&state, &mut tx, None).await?,
     };
-    tx.rollback().await?;
     if left.is_some_and(|left| input.size > left) {
         return Err(not_enough_space(input.kind));
     }
@@ -265,7 +287,7 @@ pub async fn create(State(state): State<AppState>, user: CurrentUser, Json(input
     let target_id = Uuid::now_v7();
     let key = format!("{key_prefix}/{target_id}");
     let multipart_id = state.multipart.create_multipart(&StorePath::from(key.as_str())).await?;
-    let row: Row = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    let inserted: Result<Row, sqlx::Error> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "insert into upload_sessions (owner_id, kind, target_id, storage_key, multipart_id, filename, content_type, total_size,
                                       part_size, meta, expires_at)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now() + interval '{LIFETIME}')
@@ -281,9 +303,33 @@ pub async fn create(State(state): State<AppState>, user: CurrentUser, Json(input
     .bind(input.size as i64)
     .bind(part_size as i32)
     .bind(DbJson(meta))
-    .fetch_one(&state.db)
-    .await?;
+    .fetch_one(&mut *tx)
+    .await;
+    let row = match inserted {
+        Ok(row) => row,
+        Err(e) => {
+            let _ = state.multipart.abort_multipart(&StorePath::from(key.as_str()), &multipart_id).await;
+            return Err(e.into());
+        }
+    };
+    if let Err(e) = tx.commit().await {
+        abort_multipart(&state, &row).await;
+        return Err(e.into());
+    }
     Ok((StatusCode::CREATED, Json(row.session()?)))
+}
+
+/// Bytes reserved by open, unexpired upload sessions of `kind` (except `exclude`). Counted against the quota.
+pub(crate) async fn reserved_bytes(conn: &mut sqlx::PgConnection, kind: &str, exclude: Option<Uuid>) -> AppResult<u64> {
+    let (bytes,): (Option<i64>,) = sqlx::query_as(
+        "select sum(total_size)::bigint from upload_sessions
+         where kind = $1 and status = 'open' and expires_at > now() and ($2::uuid is null or id <> $2)",
+    )
+    .bind(kind)
+    .bind(exclude)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(bytes.unwrap_or(0).max(0) as u64)
 }
 
 fn not_enough_space(kind: Kind) -> AppError {
@@ -327,9 +373,10 @@ pub async fn put_part(
         "update upload_sessions s
          set parts = s.parts || jsonb_build_object($2::text, jsonb_build_object('etag', $3::text, 'size', $4::bigint)),
              received_bytes = (select coalesce(sum((p.value ->> 'size')::bigint), 0)
-                               from jsonb_each(s.parts || jsonb_build_object($2::text, jsonb_build_object('size', $4::bigint))) p),
-             expires_at = now() + interval '{LIFETIME}'
-         where id = $1 and status = 'open'
+                               from jsonb_each(s.parts || jsonb_build_object($2::text, jsonb_build_object('size', $4::bigint))) p)
+         where id = $1 and status = 'open' and expires_at > now()
+           and (select coalesce(sum((p.value ->> 'size')::bigint), 0)
+                from jsonb_each(s.parts || jsonb_build_object($2::text, jsonb_build_object('size', $4::bigint))) p) <= s.total_size
          returning {ROW_COLUMNS}"
     )))
     .bind(id)
@@ -338,7 +385,7 @@ pub async fn put_part(
     .bind(expected as i64)
     .fetch_optional(&state.db)
     .await?;
-    let updated = updated.ok_or_else(|| AppError::Conflict("Der Upload ist bereits abgeschlossen".into()))?;
+    let updated = updated.ok_or_else(|| AppError::Conflict("Der Upload ist abgeschlossen oder abgelaufen".into()))?;
     Ok(Json(updated.session()?))
 }
 
@@ -388,8 +435,8 @@ pub async fn complete(State(state): State<AppState>, user: CurrentUser, Path(id)
     // Quota check and the new row under the quota lock, then the multipart completion: if it fails, the
     // transaction rolls back and the session stays open.
     let left = match kind {
-        Kind::Media => media::quota_left(&mut tx).await?,
-        Kind::Asset => assets::quota_left(&state, &mut tx).await?,
+        Kind::Media => media::quota_left(&mut tx, Some(id)).await?,
+        Kind::Asset => assets::quota_left(&state, &mut tx, Some(id)).await?,
     };
     if left.is_some_and(|left| size > left) {
         return Err(not_enough_space(kind));
