@@ -35,7 +35,8 @@ pub struct Config {
     pub extra_allowed_origins: Vec<String>,
     /// Operator shown on /terms and /privacy (LEGAL_OPERATOR, LEGAL_ADDRESS, LEGAL_CONTACT_EMAIL).
     pub legal: Legal,
-    /// Platform API base URLs (always the defaults outside of tests).
+    /// Platform API base URLs: the real ones, except in tests and in debug builds with `DEV_PLATFORM_API_BASE`
+    /// (one local mock server for every platform API, see [`crate::platforms::Endpoints::mock`]).
     pub endpoints: crate::platforms::Endpoints,
 }
 
@@ -75,6 +76,22 @@ pub fn parse_token_key(value: &str) -> Result<[u8; 32], String> {
         return Ok(Sha256::digest(value.as_bytes()).into());
     }
     Err("TOKEN_ENC_KEY must be base64 of 32 bytes or a string of at least 32 characters".to_owned())
+}
+
+/// Debug builds only: `DEV_PLATFORM_API_BASE=http://127.0.0.1:9100` points every platform API at a local mock for
+/// manual QA; webhooks may then also point at a local receiver (`http://127.0.0.1:<port>/…`). Release builds ignore
+/// the variable, so production can never be redirected.
+fn dev_endpoints() -> Result<crate::platforms::Endpoints, String> {
+    match var("DEV_PLATFORM_API_BASE") {
+        Some(base) if cfg!(debug_assertions) => {
+            let base = base.trim_end_matches('/');
+            Url::parse(base).map_err(|_| "DEV_PLATFORM_API_BASE is not a valid URL".to_owned())?;
+            tracing::warn!(%base, "platform APIs point to a local mock (DEV_PLATFORM_API_BASE)");
+            crate::notify::allow_loopback_webhooks_for_tests();
+            Ok(crate::platforms::Endpoints::mock(base))
+        }
+        _ => Ok(Default::default()),
+    }
 }
 
 impl Config {
@@ -120,7 +137,7 @@ impl Config {
                 address: var("LEGAL_ADDRESS"),
                 contact_email: var("LEGAL_CONTACT_EMAIL"),
             },
-            endpoints: Default::default(),
+            endpoints: dev_endpoints()?,
         })
     }
 
