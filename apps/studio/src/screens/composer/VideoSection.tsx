@@ -16,6 +16,7 @@ import { cachedBlobUrl, captureFrames, fileName, localSrc, mediaPlaybackSrc, pro
 import { pickVideo, useMediaUpload } from '../../lib/newPost';
 import { useToast } from '@fanout/ui/components/toast';
 import { useUploads } from '../../lib/uploads';
+import { registerPreviewVideo } from '../../lib/playerBus';
 
 export const AUTO_LOAD_BYTES = 200 * 1024 * 1024;
 const FRAME_COUNT = 6;
@@ -196,7 +197,7 @@ export function VideoSection({
           <>
             <div className="relative grid h-[234px] w-[132px] shrink-0 place-items-center overflow-hidden rounded-sm bg-surface-sunken text-muted">
               {playback.src ? (
-                <video src={playback.src} controls preload="metadata" crossOrigin="anonymous" className="size-full bg-black object-contain" aria-label="Videovorschau" />
+                <video ref={registerPreviewVideo} src={playback.src} controls preload="metadata" crossOrigin="anonymous" className="size-full bg-black object-contain" aria-label="Videovorschau" />
               ) : playback.loading ? (
                 <Spinner label="Video wird geladen" className="text-muted" />
               ) : (

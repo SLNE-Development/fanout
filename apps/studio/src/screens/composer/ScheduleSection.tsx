@@ -19,6 +19,8 @@ import { canOnChannel } from '../../lib/permissions';
 import { invalidatePosts, keys, queryClient } from '../../lib/query';
 import { useToast } from '@fanout/ui/components/toast';
 import { enabledTargets, type Draft, type ScheduleMode, type TargetDraft } from './draft';
+import { FirstCommentStatus } from './platforms/FirstCommentField';
+import { BestTimeSuggestions } from './planning/BestTimeSuggestions';
 
 /** Next full hour (local), used as default when switching to a scheduled mode. */
 function nextHour(): string {
@@ -165,6 +167,7 @@ export function ScheduleSection({ draft, update, readOnly }: { draft: Draft; upd
           </div>
         )}
         {draft.mode === 'now' && <p className="text-xs text-muted">„Jetzt veröffentlichen“ übergibt den Post sofort an den Hub.</p>}
+        {!readOnly && <BestTimeSuggestions draft={draft} update={update} />}
         {targets.length > 0 && (
           <div className="overflow-hidden rounded-[5px] border border-line">
             {targets.map((t, i) => {
@@ -283,6 +286,7 @@ function TargetRow({ post, target, me }: { post: Post; target: Target; me: Me })
           {target.error}
         </p>
       )}
+      <FirstCommentStatus target={target} />
       {youtube && target.status === 'scheduled' && time && (
         <p className="text-xs text-muted">YouTube schaltet das private Video um {formatTime(time)} frei.</p>
       )}

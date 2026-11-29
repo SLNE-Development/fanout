@@ -27,6 +27,8 @@ import type {
   TikTokOptions,
   YouTubeOptions,
 } from '../../lib/hub';
+import type { MediaItem, PostKind } from '../../lib/hub';
+import { cleanFormatOptions, formatChecks } from './formats/rules';
 
 export type ScheduleMode = 'now' | 'shared' | 'per_channel';
 
@@ -48,6 +50,12 @@ export type Draft = {
   targets: Record<string, TargetDraft>;
   mode: ScheduleMode;
   sharedAt: string | null;
+  /** Post format and its picture/clip list (carousels, photo posts, community posts). */
+  kind: PostKind;
+  mediaItems: MediaItem[];
+  /** Series membership (lib/hub/planning.ts). */
+  seriesId: string | null;
+  episode: number | null;
 };
 
 export function fromPost(post: Post): Draft {
@@ -71,6 +79,10 @@ export function fromPost(post: Post): Draft {
     targets,
     mode: perChannel ? 'per_channel' : post.scheduled_at ? 'shared' : 'now',
     sharedAt: post.scheduled_at,
+    kind: post.kind ?? 'video',
+    mediaItems: post.media_items ?? [],
+    seriesId: post.series_id ?? null,
+    episode: post.episode ?? null,
   };
 }
 
@@ -78,8 +90,8 @@ export function enabledTargets(draft: Draft): TargetDraft[] {
   return Object.values(draft.targets).filter((t) => t.enabled);
 }
 
-function cleanOptions(platform: Platform, options: TargetOptions, perPlatformText: boolean): TargetOptions {
-  const o: Record<string, unknown> = { ...options };
+function cleanOptions(platform: Platform, options: TargetOptions, perPlatformText: boolean, kind: PostKind): TargetOptions {
+  const o: Record<string, unknown> = cleanFormatOptions(platform, { ...options }, kind);
   if (!perPlatformText) delete o.description;
   if (platform === 'youtube') {
     if (!perPlatformText || !String(o.title ?? '').trim()) delete o.title;
@@ -111,14 +123,18 @@ export function toInput(draft: Draft): PostInput {
     title: draft.title,
     description: draft.description,
     campaign: draft.campaign.trim() || null,
-    media_id: draft.media?.id ?? null,
+    media_id: draft.kind === 'video' ? (draft.media?.id ?? null) : null,
     cover: draft.cover,
     scheduled_at: postScheduledAt(draft),
     targets: enabledTargets(draft).map((t) => ({
       channel_id: t.channel.id,
-      options: cleanOptions(t.channel.platform, t.options, draft.perPlatformText),
+      options: cleanOptions(t.channel.platform, t.options, draft.perPlatformText, draft.kind),
       scheduled_at: draft.mode === 'per_channel' ? t.scheduledAt : null,
     })),
+    kind: draft.kind,
+    media_items: draft.kind === 'video' ? [] : draft.mediaItems.map((m) => ({ media_id: m.id, alt_text: m.alt_text })),
+    series_id: draft.seriesId,
+    episode: draft.seriesId ? draft.episode : null,
   };
 }
 
@@ -159,9 +175,11 @@ export function computeChecks(
 ): Check[] {
   const checks: Check[] = [];
   const targets = enabledTargets(draft);
-  const media = draft.media;
+  // Image posts, carousels and community posts have no single video; their checks live in formats/rules.ts.
+  const media = draft.kind === 'video' ? draft.media : null;
 
-  if (!media) checks.push({ level: 'error', text: 'Kein Video – zum Planen wird ein Video benötigt.' });
+  if (!media && draft.kind === 'video') checks.push({ level: 'error', text: 'Kein Video – zum Planen wird ein Video benötigt.' });
+  checks.push(...formatChecks(draft));
   if (targets.length === 0) checks.push({ level: 'error', text: 'Kein Kanal ausgewählt.' });
 
   for (const t of targets) {

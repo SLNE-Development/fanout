@@ -17,7 +17,7 @@ import { Main } from '../../components/Shell';
 import { ChannelLabel, PlatformIcon, StatusBadge } from '../../components/ui';
 import { useConfirm } from '@fanout/ui/components/confirm';
 import { aspectLabel, formatDuration, formatWhen } from '../../lib/format';
-import { hub, type Channel, type Post, type PostInput, type TikTokCreatorInfo } from '../../lib/hub';
+import { errorMessage, hub, type Channel, type Post, type PostInput, type TikTokCreatorInfo } from '../../lib/hub';
 import { canAnywhere, canEditPost, canOnAll } from '../../lib/permissions';
 import { effectiveTime, isActive, isEditableStatus } from '../../lib/posts';
 import { invalidatePosts, keys, queryClient } from '../../lib/query';
@@ -36,6 +36,9 @@ import { isPlainOriginal } from './editor/ops';
 import { hubStoresProjects } from './editor/persistence';
 import { usePublishRender } from './editor/RenderStep';
 import { useEditorProject } from './editor/useEditorProject';
+import { ReviewComments, useOpenReviewCount } from './comments/ReviewComments';
+import { FormatSection } from './formats/FormatSection';
+import { SeriesSection } from './planning/SeriesSection';
 
 export function Composer({ postId }: { postId: string }) {
   const post = useQuery({
@@ -77,6 +80,8 @@ function Editor({ post }: { post: Post }) {
   const [dockOpen, setDockOpen] = useState(true);
   const [activeSection, setActiveSection] = useState('sec-video');
   const [mode, setMode] = useState<'post' | 'edit'>('post');
+  const [hubIssue, setHubIssue] = useState<string | null>(null);
+  const openComments = useOpenReviewCount(post.id, post.open_comment_count);
   const stackRef = useRef<HTMLDivElement>(null);
   const editor = useEditorProject(post);
   const publishRender = usePublishRender();
@@ -283,7 +288,14 @@ function Editor({ post }: { post: Post }) {
       'schedule',
       async () => {
         await saveIfDirty(extra);
-        adopt(await hub.schedulePost(post.id, at));
+        try {
+          adopt(await hub.schedulePost(post.id, at));
+          setHubIssue(null);
+        } catch (err) {
+          // Platform rules for pictures and community posts are shown in the format card too.
+          setHubIssue(errorMessage(err));
+          throw err;
+        }
         toast({ tone: 'success', title: at ? `Geplant für ${formatWhen(at)}` : 'Wird veröffentlicht' });
       },
       'Planen fehlgeschlagen',
@@ -386,8 +398,10 @@ function Editor({ post }: { post: Post }) {
 
   const sections: { id: string; label: ReactNode; count?: number; sub?: boolean }[] = [
     ...(showPublish ? [{ id: 'sec-publish', label: 'Veröffentlichung' }] : []),
-    { id: 'sec-video', label: 'Video' },
+    { id: 'sec-format', label: 'Format' },
+    ...(draft.kind === 'video' ? [{ id: 'sec-video', label: 'Video' }] : []),
     { id: 'sec-text', label: 'Texte' },
+    ...(draft.seriesId ? [{ id: 'sec-series', label: 'Serie & Folge' }] : []),
     { id: 'sec-channels', label: 'Kanäle', count: targets.length },
     { id: 'sec-platforms', label: 'Plattformen' },
     ...targets.map((t) => ({ id: `sec-platform-${t.channel.id}`, label: <ChannelLabel channel={t.channel} />, sub: true })),
@@ -543,6 +557,8 @@ function Editor({ post }: { post: Post }) {
           </nav>
           <div ref={stackRef} className="flex min-w-0 flex-1 flex-col gap-4">
             {showPublish && <PublishSection post={post} me={me} />}
+            <FormatSection draft={view} update={update} readOnly={readOnly} hubMessage={hubIssue} />
+            {draft.kind === 'video' && (
             <VideoSection
               media={draft.media}
               cover={draft.cover}
@@ -551,7 +567,9 @@ function Editor({ post }: { post: Post }) {
               onMediaChange={(m) => update((d) => ({ ...d, media: m, cover: null }))}
               onCoverChange={(cover) => update((d) => ({ ...d, cover }))}
             />
+            )}
             <TextSection draft={draft} update={update} readOnly={readOnly} campaigns={campaigns.data?.map((c) => c.name) ?? []} canWriteTemplates={canAnywhere(me, 'post.create')} />
+            <SeriesSection postId={post.id} draft={draft} update={update} readOnly={readOnly} />
             <ChannelsSection
               channels={channels.data}
               loading={channels.isPending}
@@ -569,7 +587,15 @@ function Editor({ post }: { post: Post }) {
         </div>
         )}
       </Main>
-      {dockOpen && mode === 'post' && <PreviewDock draft={view} checks={checks} playbackSrc={playback.src} onClose={() => setDockOpen(false)} />}
+      {dockOpen && mode === 'post' && (
+        <PreviewDock
+          draft={view}
+          checks={checks}
+          playbackSrc={playback.src}
+          onClose={() => setDockOpen(false)}
+          comments={{ open: openComments, panel: <ReviewComments post={post} me={me} onNeedPlayer={playback.request} /> }}
+        />
+      )}
       {publishRender.dialog}
 
       <Dialog
