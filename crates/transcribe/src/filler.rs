@@ -30,7 +30,8 @@ pub enum CutKind {
 pub struct CutSuggestion {
     pub start_ms: u64,
     pub end_ms: u64,
-    #[serde(flatten)]
+    /// Nested object `{"kind": "filler", "word", "confidence"}` / `{"kind": "pause", "gap_ms"}` – the shape
+    /// the Studio (`CutSuggestion` in apps/studio/src/lib/engine.ts) and the CLI read.
     pub kind: CutKind,
 }
 
@@ -65,7 +66,17 @@ impl Default for CutOptions {
 // Hesitation sounds after collapsing repeated letters (`ääähmmm` → `ähm`).
 const HARD_DE: &[&str] = &["äh", "ähm", "öh", "öhm", "ehm", "hm", "ähem"];
 const HARD_EN: &[&str] = &["uh", "um", "uhm", "erm", "hm", "ah", "er"];
-const SOFT_DE: &[&str] = &["also", "halt", "quasi", "sozusagen", "irgendwie", "naja"];
+// "eh" is how whisper often writes a spoken "äh" ("Eh, heute …"), but it is also a word ("ist eh egal"),
+// so it only counts when set off.
+const SOFT_DE: &[&str] = &[
+    "also",
+    "halt",
+    "quasi",
+    "sozusagen",
+    "irgendwie",
+    "naja",
+    "eh",
+];
 const SOFT_EN: &[&str] = &["like", "basically", "actually", "so", "well", "literally"];
 // Hard fillers recognised in any language (unambiguous sounds).
 const HARD_ANY: &[&str] = &["äh", "ähm", "öhm", "ehm", "hm", "uhm", "erm"];
@@ -216,6 +227,7 @@ mod tests {
         assert_eq!(filler_confidence("äääähmmm", "de"), Some(Confidence::High));
         assert_eq!(filler_confidence("öhm", "de"), Some(Confidence::High));
         assert_eq!(filler_confidence("also", "de"), Some(Confidence::Low));
+        assert_eq!(filler_confidence("Eh,", "de"), Some(Confidence::Low));
         // German "um" is a preposition, never a filler.
         assert_eq!(filler_confidence("um", "de"), None);
         assert_eq!(filler_confidence("um", "en"), Some(Confidence::High));
@@ -293,7 +305,10 @@ mod tests {
     }
 
     #[test]
-    fn serializes_flat() {
+    /// Regression: the suggestion used to be flattened (`"kind":"filler","word":…` on the top level) while
+    /// the Studio reads `c.kind.kind` / `c.kind.word` – every filler showed up as a "Pause" marker there and
+    /// `fanout cuts` printed "?" for every row.
+    fn serializes_nested_kind() {
         let c = CutSuggestion {
             start_ms: 1,
             end_ms: 2,
@@ -304,7 +319,17 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&c).unwrap(),
-            r#"{"start_ms":1,"end_ms":2,"kind":"filler","word":"äh","confidence":"high"}"#
+            r#"{"start_ms":1,"end_ms":2,"kind":{"kind":"filler","word":"äh","confidence":"high"}}"#
         );
+        let pause = CutSuggestion {
+            start_ms: 1,
+            end_ms: 2,
+            kind: CutKind::Pause { gap_ms: 900 },
+        };
+        let v = serde_json::to_value(&pause).unwrap();
+        assert_eq!(v["kind"]["kind"], "pause");
+        assert_eq!(v["kind"]["gap_ms"], 900);
+        let back: CutSuggestion = serde_json::from_value(v).unwrap();
+        assert_eq!(back, pause);
     }
 }
