@@ -28,7 +28,7 @@ export type Media = {
 };
 
 export type PostStatus = 'draft' | 'in_review' | 'approved' | 'scheduled' | 'publishing' | 'published' | 'partially_failed' | 'failed';
-export type TargetStatus = 'pending' | 'scheduled' | 'uploading' | 'processing' | 'published' | 'failed';
+export type TargetStatus = 'pending' | 'scheduled' | 'uploading' | 'processing' | 'manual' | 'published' | 'failed';
 
 /** Platform options; only the fields the app shows are typed. */
 export type TargetOptions = {
@@ -38,6 +38,7 @@ export type TargetOptions = {
   privacy?: string;
   privacy_level?: string;
   media_type?: string;
+  poll_options?: string[];
   [key: string]: unknown;
 };
 
@@ -61,7 +62,10 @@ export type Post = {
   description: string;
   campaign: string | null;
   status: PostStatus;
+  /** video: one video; gallery: images/videos in `media_items`; youtube_community: text + images or a poll. */
+  kind?: 'video' | 'gallery' | 'youtube_community';
   media: Media | null;
+  media_items?: (Media & { alt_text: string })[];
   cover: Cover;
   scheduled_at: string | null;
   created_by: UserRef;

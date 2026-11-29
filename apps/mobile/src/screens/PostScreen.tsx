@@ -23,6 +23,7 @@ const TARGET_STATUS: Record<Target['status'], string> = {
   scheduled: 'Geplant',
   uploading: 'Wird hochgeladen',
   processing: 'Wird verarbeitet',
+  manual: 'Von Hand posten',
   published: 'Veröffentlicht',
   failed: 'Fehlgeschlagen',
 };
@@ -263,6 +264,7 @@ export function PostScreen({ id }: { id: string }) {
             playing={playing}
             canResolve={canEdit(me, p)}
             onSeek={(ms) => seekTo(videoRef.current, ms)}
+            hasVideo={hasVideo}
           />
         ) : (
           <div className="flex flex-col gap-2">
