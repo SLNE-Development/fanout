@@ -4,7 +4,7 @@
  * with the same shape.
  */
 import { formatDate } from '@fanout/ui/format';
-import { CalendarDays, CalendarRange, ChartLine, Cpu, FileText, Hash, LayoutGrid, Library, Moon, Plus, User } from 'lucide-react';
+import { CalendarDays, CalendarRange, ChartLine, Cpu, FileText, Hash, LayoutGrid, Library, Lightbulb, ListTodo, MessagesSquare, Moon, Plus, Repeat, TrendingUp, User } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { isoDate } from '../lib/format';
 import type { Channel, Me } from '../lib/hub';
@@ -109,6 +109,13 @@ export function localCommands({ me, channels, navigate, newPost, query }: Contex
   list.push({ id: 'p-cal', group: 'Seiten', title: 'Kalender', keywords: 'calendar planung', icon: <CalendarDays />, run: () => navigate({ name: 'calendar' }) });
   if (canAnywhere(me, 'analytics.view'))
     list.push({ id: 'p-ana', group: 'Seiten', title: 'Analytics', keywords: 'statistik zahlen aufrufe', icon: <ChartLine />, run: () => navigate({ name: 'analytics' }) });
+  list.push({ id: 'p-series', group: 'Seiten', title: 'Serien', keywords: 'wiederkehrend format folge rhythmus series', icon: <Repeat />, run: () => navigate({ name: 'series' }) });
+  if (canAnywhere(me, 'comment.view'))
+    list.push({ id: 'p-inbox', group: 'Seiten', title: 'Kommentare', keywords: 'inbox antworten community kommentar stimmung', icon: <MessagesSquare />, run: () => navigate({ name: 'inbox' }) });
+  if (canAnywhere(me, 'trend.view'))
+    list.push({ id: 'p-trends', group: 'Seiten', title: 'Trend-Radar', keywords: 'trends themen hashtags beliebt', icon: <TrendingUp />, run: () => navigate({ name: 'trends', tab: 'trends' }) });
+  list.push({ id: 'p-ideas', group: 'Seiten', title: 'Ideen', keywords: 'idee sammlung notizen', icon: <Lightbulb />, run: () => navigate({ name: 'trends', tab: 'ideas' }) });
+  list.push({ id: 'p-tasks', group: 'Seiten', title: 'Zu erledigen', keywords: 'aufgaben community youtube von hand manuell', icon: <ListTodo />, run: () => navigate({ name: 'tasks' }) });
   if (canAnywhere(me, 'asset.view'))
     list.push({ id: 'p-ass', group: 'Seiten', title: 'Assets', keywords: 'musik bilder dateien', icon: <Library />, run: () => navigate({ name: 'assets' }) });
   list.push(

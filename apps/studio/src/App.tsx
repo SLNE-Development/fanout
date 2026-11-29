@@ -27,6 +27,10 @@ import { Proposals } from './screens/Proposals';
 import { Login } from './screens/Login';
 import { Settings } from './screens/Settings';
 import { VideoAnalytics } from './screens/VideoAnalytics';
+import { Inbox } from './screens/Inbox';
+import { Series } from './screens/Series';
+import { Tasks } from './screens/Tasks';
+import { Trends } from './screens/Trends';
 
 type Phase =
   | { kind: 'loading' }
@@ -214,6 +218,14 @@ function Screen() {
       return <Assets />;
     case 'proposals':
       return <Proposals />;
+    case 'series':
+      return <Series />;
+    case 'inbox':
+      return <Inbox key={route.postId ?? ''} />;
+    case 'trends':
+      return <Trends />;
+    case 'tasks':
+      return <Tasks />;
     case 'settings':
       return <Settings section={route.section ?? 'account'} create={route.create} />;
   }
