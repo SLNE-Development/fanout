@@ -176,6 +176,9 @@ impl Transcriber {
                 .to_str_lossy()
                 .map(|t| t.trim().to_string())
                 .unwrap_or_default();
+            if crate::transcript::is_non_speech(&text) {
+                continue;
+            }
             let mut tokens = Vec::with_capacity(seg.n_tokens().max(0) as usize);
             for i in 0..seg.n_tokens() {
                 let Some(tok) = seg.get_token(i) else {

@@ -62,6 +62,37 @@ pub struct RawToken {
     pub dtw_ms: Option<u64>,
 }
 
+/// Whisper's non-speech output: annotations like `[Musik]`, `(Applaus)`, `*lacht*`, `♪ … ♪`, and the
+/// subtitle credits it hallucinates on music/silence (trained on TV subtitles). Such segments must not become
+/// subtitles – on clips with only music or noise every one of them was "[Musik]" or an invented sentence in
+/// brackets.
+pub fn is_non_speech(text: &str) -> bool {
+    let t = text.trim();
+    if t.is_empty() {
+        return false;
+    }
+    let wrapped = |open: char, close: char| t.starts_with(open) && t.ends_with(close);
+    if wrapped('[', ']') || wrapped('(', ')') || (t.len() > 1 && wrapped('*', '*')) {
+        return true;
+    }
+    if t.chars().all(|c| !c.is_alphanumeric()) {
+        return true; // "♪♪", "...", "-"
+    }
+    if t.starts_with(['♪', '♫', '🎵']) && t.ends_with(['♪', '♫', '🎵']) {
+        return true;
+    }
+    let lower = t.to_lowercase();
+    const CREDITS: &[&str] = &[
+        "untertitel im auftrag des zdf",
+        "untertitelung im auftrag des zdf",
+        "untertitelung des zdf",
+        "untertitel der amara.org-community",
+        "untertitel von stephanie geiges",
+        "subtitles by the amara.org community",
+    ];
+    CREDITS.iter().any(|c| lower.contains(c))
+}
+
 /// whisper.cpp's DTW times trail the spoken onset by roughly 100-250 ms; words start this much earlier.
 pub const DTW_LEAD_MS: u64 = 120;
 /// Longest a word may ring on after its last token's DTW time when a pause follows.
@@ -199,6 +230,34 @@ mod tests {
         assert_eq!(w[2].end_ms, 3060 + DTW_TAIL_MS);
         // Long gap to the next word: the first word is capped as well.
         assert_eq!(w[0].end_ms, 380 + DTW_TAIL_MS);
+    }
+
+    /// Regression: on clips with only a tone, noise or music whisper returned "[Musik]", "[Wunder]" and
+    /// "[Wir haben ein paar Wunder, das ist ein ganzes Wunder.]", which make-video burned in as subtitles.
+    #[test]
+    fn non_speech_annotations_are_recognised() {
+        for t in [
+            "[Musik]",
+            "[Wunder]",
+            "[Wir haben ein paar Wunder, das ist ein ganzes Wunder.]",
+            "(Applaus)",
+            "*lacht*",
+            "♪ La la la ♪",
+            "♪♪",
+            "...",
+            "Untertitel im Auftrag des ZDF für funk, 2017",
+            "Untertitel der Amara.org-Community",
+        ] {
+            assert!(is_non_speech(t), "{t}");
+        }
+        for t in [
+            "Hallo und herzlich willkommen.",
+            "Vielen Dank fürs Zuschauen und bis zum nächsten Mal.",
+            "Das ZDF zeigt heute (live) das Spiel.",
+            "",
+        ] {
+            assert!(!is_non_speech(t), "{t}");
+        }
     }
 
     #[test]

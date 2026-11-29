@@ -546,7 +546,8 @@ pub async fn transcribe(
     let cached = config::cache_dir()?.join("transcripts").join(format!(
         "{}-{}.json",
         file_stem(&p),
-        cache_key(&p, &format!("{model_id}|{lang}"))
+        // v2: DTW word times and non-speech filtering (older cached transcripts have drifting words and "[Musik]").
+        cache_key(&p, &format!("v2|{model_id}|{lang}"))
     ));
     if let Ok(raw) = std::fs::read_to_string(&cached)
         && let Ok(t) = serde_json::from_str::<Transcript>(&raw)
