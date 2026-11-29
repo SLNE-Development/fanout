@@ -225,6 +225,11 @@ pub async fn analyze(
     }
     let a = analysis::analyze(&ff, &p, opts, progress, None).await?;
     let mut v = to_value(&a)?;
+    if a.info.has_audio
+        && let Ok(pcm) = analysis::decode_mono(&ff, &p, 16_000, None, None).await
+    {
+        v["speech"] = to_value(&analysis::estimate_speech(&pcm))?;
+    }
     if !args.full {
         if let Some(e) = &a.energy {
             v["energy"] = json!({

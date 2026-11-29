@@ -185,6 +185,21 @@ pub fn style_from_prompt(prompt: &str, direction: Direction) -> &'static str {
     }
 }
 
+/// A segment counts as speech from this voice-activity ratio (see `fanout_media::analysis::speech`).
+pub const SPEECH_RATIO: f64 = 0.2;
+
+/// Whether the cut material has speech (music ducks, subtitles are made): at least 20 % of its length
+/// lies in segments whose voice-activity ratio reaches [`SPEECH_RATIO`].
+pub fn speech_in_material(segments: &[(u64, f64)]) -> bool {
+    let total: u64 = segments.iter().map(|s| s.0).sum();
+    let speaking: u64 = segments
+        .iter()
+        .filter(|s| s.1 >= SPEECH_RATIO)
+        .map(|s| s.0)
+        .sum();
+    total > 0 && speaking as f64 >= 0.2 * total as f64
+}
+
 /// 0.3 (blurry) … 1 (crisp) from the variance of the Laplacian; unknown = 0.8.
 pub fn sharpness_factor(v: Option<f64>) -> f64 {
     match v {
@@ -889,26 +904,29 @@ pub async fn make_video(
         })
         .collect();
     let total: u64 = project.video.iter().map(Clip::timeline_ms).sum();
-    // Someone speaks when more than 35 % of the used material is not silent.
-    let (mut len_all, mut loud) = (0u64, 0u64);
+    // Someone speaks: voice-activity estimate on every used segment (with 1 s of context). "Not silent"
+    // was not enough – a tone, hum or noise bed made every clip "speech", so all of them were transcribed
+    // (minutes of whisper) and the music ducked under a test tone.
+    let mut voiced_segments: Vec<(u64, f64)> = Vec::new();
+    let mut speaking: std::collections::HashSet<usize> = std::collections::HashSet::new();
     for s in &cut {
-        let Some(a) = analyses[s.clip].as_ref().filter(|a| a.info.has_audio) else {
-            continue;
-        };
+        let has_audio = analyses[s.clip].as_ref().is_some_and(|a| a.info.has_audio);
         let len = s.out_ms - s.in_ms;
-        let silent: u64 = a
-            .silences
-            .iter()
-            .map(|i| {
-                i.end_ms
-                    .min(s.out_ms)
-                    .saturating_sub(i.start_ms.max(s.in_ms))
-            })
-            .sum();
-        len_all += len;
-        loud += len.saturating_sub(silent);
+        let ratio = if has_audio {
+            let range = (s.in_ms.saturating_sub(1000), s.out_ms + 1000);
+            match analysis::decode_mono(&ff, &paths[s.clip], 16_000, Some(range), None).await {
+                Ok(pcm) => analysis::estimate_speech(&pcm).ratio,
+                Err(_) => 0.0,
+            }
+        } else {
+            0.0
+        };
+        if ratio >= SPEECH_RATIO {
+            speaking.insert(s.clip);
+        }
+        voiced_segments.push((len, ratio));
     }
-    let speech = len_all > 0 && loud as f64 / len_all as f64 > 0.35;
+    let speech = speech_in_material(&voiced_segments);
     project.audio = vec![music_track(
         "aud_music",
         &config::display(&music_path),
@@ -971,11 +989,12 @@ pub async fn make_video(
         };
         let mut transcripts = BTreeMap::new();
         let mut failure: Option<Error> = None;
-        for c in &project.video {
+        for (c, s) in project.video.iter().zip(&cut) {
             let Some(p) = c.source.local_path() else {
                 continue;
             };
-            if transcripts.contains_key(p) {
+            // Only clips where someone speaks are transcribed.
+            if transcripts.contains_key(p) || !speaking.contains(&s.clip) {
                 continue;
             }
             match local::transcribe(ctx, p, &targs, None).await {
@@ -1114,6 +1133,18 @@ pub fn project_path(p: &std::path::Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Regression: clips with a steady tone or noise bed counted as speech ("> 35 % not silent").
+    #[test]
+    fn speech_needs_voice_activity_not_just_sound() {
+        // 9 loud but non-speech segments (ratio 0) → no speech.
+        assert!(!speech_in_material(&[(2000, 0.0); 9]));
+        // One speaking segment of six similar ones is enough to subtitle and duck.
+        let mut v = vec![(2000u64, 0.0f64); 5];
+        v.push((3000, 0.6));
+        assert!(speech_in_material(&v));
+        assert!(!speech_in_material(&[]));
+    }
 
     #[test]
     fn project_paths_are_absolute() {
