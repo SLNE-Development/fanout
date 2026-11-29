@@ -4,7 +4,7 @@ import { Button } from '@fanout/ui/components/button';
 import { BrandMark, Kbd } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
 import { useIsFetching, useIsMutating } from '@tanstack/react-query';
-import { CalendarDays, ChartLine, Check, Clapperboard, CloudOff, Inbox, LayoutGrid, Library, LogOut, Plus, RefreshCw, Search, Server, Settings, Upload } from 'lucide-react';
+import { CalendarDays, ChartLine, Check, Clapperboard, CloudOff, Inbox, LayoutGrid, Library, ListTodo, LogOut, MessagesSquare, Plus, RefreshCw, Repeat, Search, Server, Settings, TrendingUp, Upload } from 'lucide-react';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { initials } from '../lib/format';
 import { useNewPost } from '../lib/newPost';
@@ -15,6 +15,7 @@ import { useSignOut } from '../lib/signOut';
 import { useUploads } from '../lib/uploads';
 import { CommandPalette } from './CommandPalette';
 import { usePendingProposals } from '../screens/Proposals';
+import { useOpenTasks } from '../screens/Tasks';
 
 /** One sidebar width, one dock width and one main padding for every screen. */
 const SIDEBAR_WIDTH = 250;
@@ -193,6 +194,18 @@ function ActivityBar() {
       <ActivityButton label="Kalender" active={is('calendar')} onClick={() => go({ name: 'calendar' })}>
         <CalendarDays />
       </ActivityButton>
+      <ActivityButton label="Serien" active={is('series')} onClick={() => go({ name: 'series' })}>
+        <Repeat />
+      </ActivityButton>
+      {canAnywhere(me, 'comment.view') && (
+        <ActivityButton label="Kommentare" active={is('inbox')} onClick={() => go({ name: 'inbox' })}>
+          <MessagesSquare />
+        </ActivityButton>
+      )}
+      <ActivityButton label={canAnywhere(me, 'trend.view') ? 'Trends & Ideen' : 'Ideen'} active={is('trends')} onClick={() => go({ name: 'trends' })}>
+        <TrendingUp />
+      </ActivityButton>
+      <TasksButton active={is('tasks')} onClick={() => go({ name: 'tasks' })} />
       {canAnywhere(me, 'analytics.view') && (
         <ActivityButton label="Analytics" active={is('analytics', 'video-analytics')} onClick={() => go({ name: 'analytics' })}>
           <ChartLine />
@@ -219,6 +232,18 @@ function ProposalsButton({ active, onClick }: { active: boolean; onClick: () => 
   return (
     <ActivityButton label={count > 0 ? `Vorschläge (${count} offen)` : 'Vorschläge'} active={active} badge={count} onClick={onClick}>
       <Inbox />
+    </ActivityButton>
+  );
+}
+
+/** Things to post by hand, with the number of open ones; hidden while there is nothing and never was. */
+function TasksButton({ active, onClick }: { active: boolean; onClick: () => void }) {
+  const open = useOpenTasks();
+  const count = open.data?.length ?? 0;
+  if (open.isError && !active) return null;
+  return (
+    <ActivityButton label={count > 0 ? `Zu erledigen (${count} offen)` : 'Zu erledigen'} active={active} badge={count} onClick={onClick}>
+      <ListTodo />
     </ActivityButton>
   );
 }

@@ -5,7 +5,7 @@ import { TabPanel, Tabs } from '@fanout/ui/components/tabs';
 import { cn } from '@fanout/ui/cn';
 import { useQuery } from '@tanstack/react-query';
 import { Bookmark, CircleAlert, CircleCheck, Heart, MessageCircle, Music, Send, Share2, TriangleAlert, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Dock } from '../../components/Shell';
 import { PlatformLabel } from '../../components/ui';
 import { tintFor } from '../../lib/format';
@@ -110,8 +110,21 @@ function Phone({ platform, target, draft, image }: { platform: Platform; target:
 const CHECK_ICON = { ok: CircleCheck, warn: TriangleAlert, error: CircleAlert };
 const CHECK_TONE = { ok: 'text-success', warn: 'text-warning', error: 'text-danger' };
 
-export function PreviewDock({ draft, checks, playbackSrc, onClose }: { draft: Draft; checks: Check[]; playbackSrc: string | null; onClose: () => void }) {
-  const [tab, setTab] = useState<'preview' | 'checks'>('preview');
+export function PreviewDock({
+  draft,
+  checks,
+  playbackSrc,
+  onClose,
+  comments,
+}: {
+  draft: Draft;
+  checks: Check[];
+  playbackSrc: string | null;
+  onClose: () => void;
+  /** Review comments tab (screens/composer/comments). */
+  comments?: { open: number; panel: ReactNode };
+}) {
+  const [tab, setTab] = useState<'preview' | 'checks' | 'comments'>('preview');
   const targets = enabledTargets(draft);
   const platforms = useMemo(() => {
     const active = PLATFORMS.filter((p) => targets.some((t) => t.channel.platform === p));
@@ -156,8 +169,26 @@ export function PreviewDock({ draft, checks, playbackSrc, onClose }: { draft: Dr
                 </>
               ),
             },
+            ...(comments
+              ? [
+                  {
+                    value: 'comments' as const,
+                    label: (
+                      <>
+                        Kommentare
+                        {comments.open > 0 && (
+                          <Badge tone="accent" className="h-[17px] px-1.5">
+                            {comments.open}
+                          </Badge>
+                        )}
+                      </>
+                    ),
+                  },
+                ]
+              : []),
           ]}
       >
+        {comments && <TabPanel value="comments">{comments.panel}</TabPanel>}
         <TabPanel value="preview" className="flex flex-col items-center gap-3.5 p-3.5">
           <Segmented
             name="preview-platform"

@@ -3,7 +3,7 @@ import { Badge } from '@fanout/ui/components/badge';
 import { BrandMark } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, BookText, LayoutGrid, Link2, LogOut, type LucideIcon, ShieldCheck, Users } from 'lucide-react';
+import { Activity, BellRing, BookText, LayoutGrid, Link2, LogOut, type LucideIcon, ShieldCheck, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { api, keys } from '../api';
 import { PERM, useCan, useCurrentUser, useLogout } from '../auth';
@@ -24,7 +24,10 @@ export const NAV: { section: string; items: NavItem[] }[] = [
   },
   {
     section: 'Plattformen',
-    items: [{ to: '/channels', label: 'Kanäle', icon: Link2, permission: PERM.adminAccess }],
+    items: [
+      { to: '/channels', label: 'Kanäle', icon: Link2, permission: PERM.adminAccess },
+      { to: '/integrations', label: 'Integrationen', icon: BellRing, permission: PERM.integrationManage },
+    ],
   },
   {
     section: 'Betrieb',

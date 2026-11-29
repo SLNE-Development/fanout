@@ -34,6 +34,7 @@ import { useToast } from '@fanout/ui/components/toast';
 import { useUploads } from '../../lib/uploads';
 import { Counter } from './TextSection';
 import { countHashtags, enabledTargets, youtubeTagsLength, type Draft, type TargetDraft } from './draft';
+import { FirstCommentField } from './platforms/FirstCommentField';
 
 type FormProps<O> = {
   target: TargetDraft;
@@ -123,6 +124,7 @@ export function PlatformSection({
                 {t.channel.platform === 'instagram' && (
                   <InstagramForm {...props} options={t.options as InstagramOptions} set={(p) => setOptions(t.channel.id, p)} />
                 )}
+                <FirstCommentField target={t} kind={draft.kind} update={update} readOnly={readOnly} />
               </div>
             )}
           </div>

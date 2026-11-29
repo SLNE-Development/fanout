@@ -16,6 +16,14 @@ export type Route =
   | { name: 'proposals' }
   /** "Aus Clips erstellen": video from several clips with generated music (screens/makeVideo). */
   | { name: 'make-video' }
+  /** Recurring formats. */
+  | { name: 'series' }
+  /** Comments from the platforms; `postId` filters to one post. */
+  | { name: 'inbox'; postId?: string }
+  /** Trend radar and the idea list. */
+  | { name: 'trends'; tab?: 'trends' | 'ideas' }
+  /** Things to do by hand (YouTube community posts). */
+  | { name: 'tasks' }
   /** `create` opens the "new template" form of the templates/hashtags section. */
   | { name: 'settings'; section?: SettingsSection; create?: boolean };
 

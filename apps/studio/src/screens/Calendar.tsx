@@ -24,6 +24,7 @@ import { invalidatePosts, keys } from '../lib/query';
 import { useRouter } from '../lib/router';
 import { useSession } from '../lib/session';
 import { useToast } from '@fanout/ui/components/toast';
+import { AllDayLane, EventDialog, HeatOverlay, PlanningControls, usePlanningOptions, useWeekPlanning, type EventDraft } from './calendar/Planning';
 
 const START_HOUR = 8;
 const END_HOUR = 22;
@@ -143,6 +144,9 @@ export function Calendar() {
   const columns = useRef<(HTMLDivElement | null)[]>([]);
   const suppressClick = useRef(false);
   const ids = { date: useId(), time: useId() };
+  const [planOptions, setPlanOptions] = usePlanningOptions();
+  const [eventDraft, setEventDraft] = useState<EventDraft | null>(null);
+  const plan = useWeekPlanning(weekStart, planOptions);
 
   // "Kalender: Woche von …" / "Heute" from the command palette.
   useEffect(() => {
@@ -354,6 +358,14 @@ export function Calendar() {
           ))}
           {channels.data?.length === 0 && <p className="text-xs text-muted">Keine Kanäle verbunden.</p>}
         </div>
+        <PlanningControls
+          options={planOptions}
+          setOptions={setPlanOptions}
+          channels={channels.data ?? []}
+          heat={plan.heat}
+          heatError={plan.heatError}
+          onNewEvent={() => setEventDraft({ event: null, date: isoDate(weekStart.getTime() <= now.getTime() && now.getTime() < weekEnd.getTime() ? now : weekStart) })}
+        />
         <SectionLabel className="mt-1.5">Noch ohne Termin</SectionLabel>
         <div className="flex flex-col gap-1.5 px-2.5 pb-4">
           {all.isPending && <p className="text-xs text-muted">Lädt…</p>}
@@ -442,6 +454,14 @@ export function Calendar() {
                 );
               })}
             </div>
+            <AllDayLane
+              weekStart={weekStart}
+              events={plan.events}
+              holidays={plan.holidays}
+              seriesSlots={plan.seriesSlots}
+              onOpenEvent={(event) => setEventDraft({ event, date: event.starts_on })}
+              onNewEvent={(date) => setEventDraft({ event: null, date })}
+            />
             <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))]">
               <div aria-hidden="true">
                 {hours.map((h) => (
@@ -465,6 +485,7 @@ export function Calendar() {
                     backgroundSize: `100% ${HOUR_PX}px`,
                   }}
                 >
+                  {plan.heat && <HeatOverlay heat={plan.heat} day={day} startHour={START_HOUR} endHour={END_HOUR} hourPx={HOUR_PX} />}
                   {pastHeight(day) > 0 && (
                     <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0" style={{ height: pastHeight(day), background: PAST_BACKGROUND }} />
                   )}
@@ -567,6 +588,7 @@ export function Calendar() {
         </div>
       )}
 
+      {eventDraft && <EventDialog key={eventDraft.event?.id ?? eventDraft.date} draft={eventDraft} channels={channels.data ?? []} onClose={() => setEventDraft(null)} />}
       <Dialog
         open={moveDialog !== null}
         onOpenChange={(o) => !o && setMoveDialog(null)}

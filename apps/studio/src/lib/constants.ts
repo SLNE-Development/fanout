@@ -27,6 +27,7 @@ export const TARGET_STATUS: Record<TargetStatus, { label: string; tone: BadgeTon
   scheduled: { label: 'Geplant', tone: 'accent' },
   uploading: { label: 'Lädt hoch', tone: 'accent' },
   processing: { label: 'Wird verarbeitet', tone: 'accent' },
+  manual: { label: 'Von Hand posten', tone: 'warning' },
   published: { label: 'Live', tone: 'success' },
   failed: { label: 'Fehlgeschlagen', tone: 'danger' },
 };

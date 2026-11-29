@@ -17,6 +17,7 @@ const GroupsPage = lazy(() => import('./pages/GroupsPage').then((m) => ({ defaul
 const RolesPage = lazy(() => import('./pages/RolesPage').then((m) => ({ default: m.RolesPage })));
 const ChannelsPage = lazy(() => import('./pages/ChannelsPage').then((m) => ({ default: m.ChannelsPage })));
 const SystemPage = lazy(() => import('./pages/SystemPage').then((m) => ({ default: m.SystemPage })));
+const IntegrationsPage = lazy(() => import('./pages/IntegrationsPage').then((m) => ({ default: m.IntegrationsPage })));
 const AuditPage = lazy(() => import('./pages/AuditPage').then((m) => ({ default: m.AuditPage })));
 
 /** Page titles are the navigation labels. */
@@ -25,6 +26,7 @@ const ROUTES: Record<string, { component: ComponentType; permission: string; tit
   '/groups': { component: GroupsPage, permission: PERM.userManage, title: 'Gruppen' },
   '/roles': { component: RolesPage, permission: PERM.adminAccess, title: 'Rollen & Rechte' },
   '/channels': { component: ChannelsPage, permission: PERM.adminAccess, title: 'Kanäle' },
+  '/integrations': { component: IntegrationsPage, permission: PERM.integrationManage, title: 'Integrationen' },
   '/system': { component: SystemPage, permission: PERM.auditView, title: 'System & Jobs' },
   '/audit': { component: AuditPage, permission: PERM.auditView, title: 'Audit-Log' },
 };

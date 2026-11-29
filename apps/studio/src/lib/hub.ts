@@ -41,7 +41,10 @@ export type Media = {
 // ---------------------------------------------------------------------------------------------------------
 
 export type PostStatus = 'draft' | 'in_review' | 'approved' | 'scheduled' | 'publishing' | 'published' | 'partially_failed' | 'failed';
-export type TargetStatus = 'pending' | 'scheduled' | 'uploading' | 'processing' | 'published' | 'failed';
+/** `manual`: waits for a person to post it by hand (YouTube community post, see lib/hub/community.ts). */
+export type TargetStatus = 'pending' | 'scheduled' | 'uploading' | 'processing' | 'manual' | 'published' | 'failed';
+/** `video`: one video. `gallery`: images and/or clips (carousel, photo post). `youtube_community`: text, images or a poll. */
+export type PostKind = 'video' | 'gallery' | 'youtube_community';
 export type YouTubePrivacy = 'private' | 'unlisted' | 'public';
 
 export type YouTubeCaption = { media_id: string; language: string; name: string };
@@ -62,6 +65,10 @@ export type YouTubeOptions = {
   paid_product_placement: boolean;
   contains_synthetic_media: boolean;
   captions: YouTubeCaption[];
+  /** Posted as the channel right after publishing. */
+  first_comment?: string | null;
+  /** Community posts only: 2–5 answers; not together with images. */
+  poll_options?: string[];
 };
 
 export type TikTokOptions = {
@@ -73,11 +80,16 @@ export type TikTokOptions = {
   brand_content_toggle: boolean;
   brand_organic_toggle: boolean;
   is_aigc: boolean;
+  /** Photo posts only. */
+  title?: string | null;
+  auto_add_music?: boolean;
+  photo_cover_index?: number;
 };
 
 export type InstagramOptions = {
   description?: string;
-  media_type: 'REELS' | 'STORIES';
+  /** Video: REELS/STORIES; images and carousels: FEED or STORIES (one image). */
+  media_type: 'REELS' | 'STORIES' | 'FEED';
   share_to_feed: boolean;
   location_id?: string | null;
   collaborators: string[];
@@ -87,6 +99,7 @@ export type InstagramOptions = {
   /** How a trial reel is shared with followers afterwards (only with `trial_reel`). */
   trial_graduation: 'MANUAL' | 'SS_PERFORMANCE';
   is_ai_generated: boolean;
+  first_comment?: string | null;
 };
 
 export type TargetOptions = YouTubeOptions | TikTokOptions | InstagramOptions;
@@ -103,7 +116,12 @@ export type Target = {
   published_at: string | null;
   /** Own file for this target (platform encoding); only on Hubs with per-target media. */
   media?: Media | null;
+  /** Result of the automatic first comment; null when none was asked for. */
+  first_comment?: FirstCommentState | null;
 };
+
+export type FirstCommentState = { status: 'pending' | 'done' | 'failed'; comment_id?: string; error?: string; at?: string };
+export type MediaItem = Media & { alt_text: string };
 
 export type Cover = { kind: 'frame'; time_ms: number } | { kind: 'image'; media_id: string } | null;
 
@@ -126,6 +144,13 @@ export type Post = {
   created_at: string;
   updated_at: string;
   targets: Target[];
+  /** Fields of newer Hubs (platform formats, series, review comments); absent on older ones. */
+  kind?: PostKind;
+  media_items?: MediaItem[];
+  series_id?: string | null;
+  episode?: number | null;
+  comment_count?: number;
+  open_comment_count?: number;
 };
 
 export type TargetInput = {
@@ -146,6 +171,11 @@ export type PostInput = {
   targets: TargetInput[];
   /** Editor project; Hubs that do not know the field ignore it. */
   project?: Project | null;
+  kind?: PostKind;
+  /** Replaces all entries. */
+  media_items?: { media_id: string; alt_text?: string }[];
+  series_id?: string | null;
+  episode?: number | null;
 };
 
 export type Campaign = { name: string; count: number };
