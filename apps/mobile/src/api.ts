@@ -132,6 +132,29 @@ export type Holiday = { date: string; name: string; nationwide: boolean; states:
 
 export type Calendar = { from: string; to: string; events: CalendarEvent[]; holidays: Holiday[] };
 
+/** A YouTube community post that is due and has to be posted by hand (no public API for it). */
+export type ManualTask = {
+  id: string;
+  kind: 'youtube_community';
+  post_id: string;
+  target_id: string;
+  channel: ChannelRef;
+  title: string;
+  payload: { post_title: string; text: string; image_media_ids: string[]; poll_options: string[] };
+  images: Media[];
+  deep_link: string;
+  status: 'open' | 'done' | 'dismissed';
+  due_at: string;
+  created_at: string;
+  done_at: string | null;
+};
+
+/** Only the fields the week view needs. */
+export type Series = { id: string; name: string; color: string | null; active: boolean; channels: ChannelRef[] };
+export type SlotPost = { id: string; title: string; status: PostStatus; episode: number | null; at: string | null };
+export type Slot = { at: string; date: string; status: 'filled' | 'missing' | 'open'; post: SlotPost | null };
+export type SeriesSlots = { series_id: string; from: string; to: string; slots: Slot[]; unassigned: SlotPost[] };
+
 // ---------------------------------------------------------------------------------------------------------------
 // Transport
 
@@ -236,6 +259,11 @@ export const api = {
     request<Proposal>(`/api/proposals/${enc(id)}/reject`, { method: 'POST', body: { note: note || undefined } }),
 
   calendar: (from: string, to: string) => request<Calendar>('/api/calendar', { query: { from, to } }),
+  series: () => request<Series[]>('/api/series', { query: { active: true } }),
+  seriesSlots: (id: string, from: string, to: string) => request<SeriesSlots>(`/api/series/${enc(id)}/slots`, { query: { from, to } }),
+
+  manualTasks: (status: 'open' | 'done' | 'dismissed' | 'all' = 'open') => request<ManualTask[]>('/api/manual-tasks', { query: { status } }),
+  manualTaskDone: (id: string) => request<ManualTask>(`/api/manual-tasks/${enc(id)}/done`, { method: 'POST', body: {} }),
 };
 
 /** Query keys, kept in one place so mutations invalidate the right caches. */
@@ -250,6 +278,9 @@ export const keys = {
   proposalsAll: ['proposals'] as const,
   proposal: (id: string) => ['proposal', id] as const,
   calendar: (from: string) => ['calendar', from] as const,
+  series: ['series'] as const,
+  seriesSlots: (id: string, from: string) => ['series', id, 'slots', from] as const,
+  manualTasks: ['manual-tasks'] as const,
 };
 
 /** Message for any thrown value. */

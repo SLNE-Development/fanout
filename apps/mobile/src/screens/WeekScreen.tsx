@@ -2,10 +2,10 @@ import { cn } from '@fanout/ui/cn';
 import { PlatformDot } from '@fanout/ui/components/misc';
 import { ErrorState, LoadingState } from '@fanout/ui/components/state';
 import { formatTime } from '@fanout/ui/format';
-import { useQuery } from '@tanstack/react-query';
-import { CalendarHeart, ChevronLeft, ChevronRight, Flag } from 'lucide-react';
+import { useQueries, useQuery } from '@tanstack/react-query';
+import { CalendarHeart, ChevronLeft, ChevronRight, Flag, Repeat } from 'lucide-react';
 import { useEffect } from 'react';
-import { api, keys, type CalendarEvent, type Holiday, type Post, type Target } from '../api';
+import { api, keys, type CalendarEvent, type Holiday, type Post, type Series, type Slot, type Target } from '../api';
 import { StatusBadge } from '../components/common';
 import { AccountButton, Hints, TopBar } from '../components/Shell';
 import { addDays, isoDate, isoWeek, startOfWeek, targetTime } from '../lib';
@@ -38,11 +38,53 @@ function entriesByDay(posts: Post[], from: Date, to: Date): Map<string, Entry[]>
   return map;
 }
 
+type SeriesSlot = { series: Series; slot: Slot };
+
+/** One series slot: filled ones open their post, missing (past) and open (future) ones are dashed. */
+function SlotChip({ series, slot }: SeriesSlot) {
+  const color = series.color ?? 'var(--muted)';
+  const time = formatTime(slot.at);
+  const filled = slot.status === 'filled' && slot.post;
+  const content = (
+    <>
+      <Repeat aria-hidden="true" className="size-4 shrink-0" style={{ color }} />
+      <span className="w-12 shrink-0 font-mono text-xs">{time}</span>
+      <span className="min-w-0 flex-1 truncate">
+        {series.name}
+        {filled && slot.post!.episode ? ` #${slot.post!.episode}` : ''}
+      </span>
+      <span className={cn('shrink-0 text-xs', slot.status === 'missing' ? 'font-semibold text-danger' : 'text-muted')}>
+        {filled ? 'belegt' : slot.status === 'missing' ? 'fehlt' : 'offen'}
+      </span>
+    </>
+  );
+  const className = cn(
+    'flex items-center gap-2 rounded-md border px-3 py-2 text-sm',
+    filled ? 'border-solid active:bg-surface-raised' : 'border-dashed',
+    slot.status === 'missing' && 'border-danger/60',
+  );
+  const style = { borderColor: slot.status === 'missing' ? undefined : color, background: filled ? `color-mix(in srgb, ${color} 12%, transparent)` : undefined };
+  const label = filled
+    ? `${series.name}: ${slot.post!.title || 'Ohne Titel'}`
+    : slot.status === 'missing'
+      ? `${series.name}: Folge um ${time} fehlt`
+      : `${series.name}: Folge um ${time} noch offen`;
+  return filled ? (
+    <Link to={`/post/${slot.post!.id}`} className={className} style={style} title={label} aria-label={label}>
+      {content}
+    </Link>
+  ) : (
+    <p className={className} style={style} title={label}>
+      {content}
+    </p>
+  );
+}
+
 function eventsOn(events: CalendarEvent[], day: string): CalendarEvent[] {
   return events.filter((e) => e.starts_on <= day && (e.ends_on ?? e.starts_on) >= day);
 }
 
-/** Read-only week list: planned and published posts per day, plus calendar entries and public holidays. */
+/** Read-only week list: planned and published posts per day, series slots, calendar entries and public holidays. */
 export function WeekScreen() {
   const { search } = useLocation();
   const offset = Number.parseInt(search.get('woche') ?? '0', 10) || 0;
@@ -60,6 +102,13 @@ export function WeekScreen() {
     queryFn: () => api.posts({ from: monday.toISOString(), to: next.toISOString() }),
   });
   const calendar = useQuery({ queryKey: keys.calendar(from), queryFn: () => api.calendar(from, to) });
+  // Series slots like the Studio calendar: which episodes are planned, which are still open or were missed.
+  const series = useQuery({ queryKey: keys.series, queryFn: () => api.series(), staleTime: 60_000 });
+  const activeSeries = (series.data ?? []).filter((x) => x.active);
+  const slotQueries = useQueries({
+    queries: activeSeries.map((x) => ({ queryKey: keys.seriesSlots(x.id, from), queryFn: () => api.seriesSlots(x.id, from, to) })),
+  });
+  const seriesSlots: SeriesSlot[] = activeSeries.flatMap((x, i) => (slotQueries[i]?.data?.slots ?? []).map((slot) => ({ series: x, slot })));
 
   const byDay = posts.data ? entriesByDay(posts.data, monday, next) : new Map<string, Entry[]>();
   const today = isoDate(new Date());
@@ -112,6 +161,7 @@ export function WeekScreen() {
             const entries = byDay.get(key) ?? [];
             const events = eventsOn(calendar.data?.events ?? [], key);
             const dayHolidays = holidays.filter((h) => h.date === key);
+            const daySlots = seriesSlots.filter((x) => x.slot.date === key).sort((a, b) => a.slot.at.localeCompare(b.slot.at));
             const isToday = key === today;
             return (
               <section key={key} aria-label={`${WEEKDAY.format(d)}, ${DAY.format(d)}`}>
@@ -134,6 +184,9 @@ export function WeekScreen() {
                       {e.channel && <PlatformDot platform={e.channel.platform} label={false} />}
                     </p>
                   ))}
+                  {daySlots.map((x) => (
+                    <SlotChip key={`${x.series.id}-${x.slot.at}`} series={x.series} slot={x.slot} />
+                  ))}
                   {entries.map((entry) => (
                     <Link
                       key={`${entry.post.id}-${entry.at}`}
@@ -152,7 +205,7 @@ export function WeekScreen() {
                       <StatusBadge status={entry.post.status} />
                     </Link>
                   ))}
-                  {entries.length === 0 && events.length === 0 && dayHolidays.length === 0 && (
+                  {entries.length === 0 && events.length === 0 && dayHolidays.length === 0 && daySlots.length === 0 && (
                     <p className="px-1 text-sm text-muted/70">Nichts geplant</p>
                   )}
                 </div>
