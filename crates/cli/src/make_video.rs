@@ -869,7 +869,7 @@ pub async fn make_video(
         .enumerate()
         .map(|(n, s)| Clip {
             id: format!("clip_{n}"),
-            source: MediaSource::path(config::display(&paths[s.clip])),
+            source: MediaSource::path(project_path(&paths[s.clip])),
             in_ms: s.in_ms,
             out_ms: s.out_ms,
             speed: 1.0,
@@ -1095,9 +1095,23 @@ pub async fn make_video(
     }))
 }
 
+/// Clip path as stored in the project: absolute, so the project JSON renders from any working directory
+/// (relative clip arguments were written as given, and `fanout media render <project>` from elsewhere
+/// failed with "No such file or directory").
+pub fn project_path(p: &std::path::Path) -> String {
+    config::display(&std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_paths_are_absolute() {
+        let p = project_path(std::path::Path::new("clip.mp4"));
+        assert!(std::path::Path::new(&p).is_absolute(), "{p}");
+        assert!(p.ends_with("clip.mp4"));
+    }
 
     fn cand(clip: usize, dur: u64, moments: &[(u64, u64, f64)]) -> Candidate {
         Candidate {
