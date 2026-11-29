@@ -577,8 +577,8 @@ async fn visible_post(state: &AppState, user: &CurrentUser, id: Uuid) -> AppResu
     if crate::api::posts::visible_to(user, created_by, &channels) { Ok((created_by, channels)) } else { Err(AppError::NotFound) }
 }
 
-// The permission holds on every channel of the post (somewhere when it has none) – as in the post handlers.
-use crate::api::posts::on_all;
+// Permission checks shared with the post handlers (own channel-less drafts: see `on_post`).
+use crate::api::posts::{on_all, on_post};
 
 fn forbid_unless(ok: bool) -> AppResult<()> {
     if ok { Ok(()) } else { Err(AppError::Forbidden) }
@@ -588,8 +588,8 @@ fn forbid_unless(ok: bool) -> AppResult<()> {
 fn post_check(permission: &'static str) -> impl Fn(AppState, CurrentUser, Value) -> super::CheckFuture + Send + Sync + 'static {
     move |s, u, v| {
         Box::pin(async move {
-            let (_, channels) = visible_post(&s, &u, id_of(&v, "id")?).await?;
-            forbid_unless(on_all(&u, permission, &channels))
+            let (created_by, channels) = visible_post(&s, &u, id_of(&v, "id")?).await?;
+            forbid_unless(on_post(&u, permission, created_by, &channels))
         })
     }
 }
@@ -603,10 +603,10 @@ fn post_update_check(s: AppState, u: CurrentUser, v: Value) -> super::CheckFutur
             .map(|t| t.iter().filter_map(|t| t["channel_id"].as_str().and_then(|c| Uuid::parse_str(c).ok())).collect())
             .unwrap_or_default();
         if v.get("targets").is_some_and(|t| !t.is_null()) {
-            forbid_unless(on_all(&u, "post.create", &new))?;
+            forbid_unless(on_post(&u, "post.create", created_by, &new))?;
         }
         channels.extend(new);
-        let own = created_by == u.id && on_all(&u, "post.edit.own", &channels);
+        let own = created_by == u.id && on_post(&u, "post.edit.own", created_by, &channels);
         forbid_unless(own || on_all(&u, "post.edit.any", &channels))
     })
 }

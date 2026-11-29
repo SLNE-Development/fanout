@@ -50,10 +50,23 @@ export function canOnAll(me: Me, perm: Permission, channelIds: string[]): boolea
   return channelIds.every((id) => canOnChannel(me, perm, id));
 }
 
+/** Permissions an author uses on their own draft before it has a channel (Hub: `posts::on_post`). */
+const OWN_DRAFT_PERMISSIONS: Permission[] = ['post.create', 'post.edit.own', 'post.submit'];
+
+/**
+ * A permission on an existing post, as the Hub checks it: on every channel of the post; without channels globally,
+ * except the owner-type permissions on the user's own draft, which need it on some channel (like creating it did).
+ */
+export function canOnPost(me: Me, perm: Permission, post: Pick<Post, 'created_by'>, channelIds: string[]): boolean {
+  if (channelIds.length > 0) return channelIds.every((id) => canOnChannel(me, perm, id));
+  if (post.created_by.id === me.id && OWN_DRAFT_PERMISSIONS.includes(perm)) return canAnywhere(me, perm);
+  return can(me, perm);
+}
+
 export function canEditPost(me: Me, post: Post): boolean {
   const channels = post.targets.map((t) => t.channel.id);
-  if (canOnAll(me, 'post.edit.any', channels)) return true;
-  return post.created_by.id === me.id && canOnAll(me, 'post.edit.own', channels);
+  if (canOnPost(me, 'post.edit.any', post, channels)) return true;
+  return post.created_by.id === me.id && canOnPost(me, 'post.edit.own', post, channels);
 }
 
 export const PERMISSION_LABELS: Record<Permission, string> = {

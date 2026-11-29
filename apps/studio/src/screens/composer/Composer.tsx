@@ -18,7 +18,7 @@ import { ChannelLabel, PlatformIcon, StatusBadge } from '../../components/ui';
 import { useConfirm } from '@fanout/ui/components/confirm';
 import { aspectLabel, formatDuration, formatWhen } from '../../lib/format';
 import { errorMessage, hub, type Channel, type Post, type PostInput, type TikTokCreatorInfo } from '../../lib/hub';
-import { canAnywhere, canEditPost, canOnAll } from '../../lib/permissions';
+import { canAnywhere, canEditPost, canOnAll, canOnPost } from '../../lib/permissions';
 import { effectiveTime, isActive, isEditableStatus } from '../../lib/posts';
 import { invalidatePosts, keys, queryClient } from '../../lib/query';
 import { LEAVE_MESSAGE, useRouter } from '../../lib/router';
@@ -154,13 +154,13 @@ function Editor({ post }: { post: Post }) {
   const editableStatus = isEditableStatus(post);
   const canEdit = editableStatus && canEditPost(me, post);
   const readOnly = !canEdit;
-  const canSubmit = post.status === 'draft' && canOnAll(me, 'post.submit', savedIds);
-  const canApprove = (post.status === 'draft' || post.status === 'in_review') && canOnAll(me, 'post.approve', savedIds);
-  const canReject = post.status === 'in_review' && canOnAll(me, 'post.approve', savedIds);
+  const canSubmit = post.status === 'draft' && canOnPost(me, 'post.submit', post, savedIds);
+  const canApprove = (post.status === 'draft' || post.status === 'in_review') && canOnPost(me, 'post.approve', post, savedIds);
+  const canReject = post.status === 'in_review' && canOnPost(me, 'post.approve', post, savedIds);
   const canSchedule =
     editableStatus && targetIds.length > 0 && canOnAll(me, 'post.publish', targetIds) && (post.status === 'approved' || canOnAll(me, 'post.approve', targetIds));
-  const canUnschedule = post.status === 'scheduled' && canOnAll(me, 'post.publish', savedIds);
-  const canDelete = post.status !== 'publishing' && canOnAll(me, 'post.delete', savedIds);
+  const canUnschedule = post.status === 'scheduled' && canOnPost(me, 'post.publish', post, savedIds);
+  const canDelete = post.status !== 'publishing' && canOnPost(me, 'post.delete', post, savedIds);
   const canDuplicate = canAnywhere(me, 'post.create');
 
   // ---- actions
@@ -285,7 +285,7 @@ function Editor({ post }: { post: Post }) {
       const ownFileChanged = (channelId: string) =>
         (prepared.perTarget?.[channelId] ?? null) !== (base.targets.find((t) => t.channel.id === channelId)?.media_id ?? null);
       const changes = prepared.media.id !== base.media?.id || (!!prepared.perTarget && targetList.some((t) => ownFileChanged(t.channel.id)));
-      if (changes && base.status === 'approved' && !canOnAll(me, 'post.approve', targetIds)) {
+      if (changes && base.status === 'approved' && !canOnPost(me, 'post.approve', post, targetIds)) {
         toast({
           tone: 'error',
           title: 'Neue Freigabe nötig',
@@ -301,7 +301,7 @@ function Editor({ post }: { post: Post }) {
       }
     }
     // The editor's subtitles go to YouTube as a caption track (an approved post keeps its options).
-    if (post.status !== 'approved' || canOnAll(me, 'post.approve', targetIds)) {
+    if (post.status !== 'approved' || canOnPost(me, 'post.approve', post, targetIds)) {
       try {
         const captioned = await youtubeCaptions({
           project,

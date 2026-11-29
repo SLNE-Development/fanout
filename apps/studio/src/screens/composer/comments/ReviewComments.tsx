@@ -18,7 +18,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { formatTimecode, initials } from '../../../lib/format';
 import type { Me, Post } from '../../../lib/hub';
 import { planning, planningKeys, REVIEW_COMMENT_MAX, type ReviewComment } from '../../../lib/hub/planning';
-import { canEditPost, canOnAll } from '../../../lib/permissions';
+import { canEditPost, canOnPost } from '../../../lib/permissions';
 import { hasPreviewPlayer, previewTimeMs, seekPreview, subscribePreview } from '../../../lib/playerBus';
 import { invalidatePosts, queryClient } from '../../../lib/query';
 
@@ -141,7 +141,7 @@ function CommentItem({
   const [editing, setEditing] = useState(false);
   const [replying, setReplying] = useState(false);
   const own = comment.author?.id === me.id;
-  const canDelete = own || canOnAll(me, 'post.edit.any', post.targets.map((t) => t.channel.id));
+  const canDelete = own || canOnPost(me, 'post.edit.any', post, post.targets.map((t) => t.channel.id));
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: planningKeys.comments(post.id) });
     invalidatePosts(post.id);

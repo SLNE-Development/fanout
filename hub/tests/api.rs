@@ -243,11 +243,49 @@ async fn channel_scoped_editor_keeps_own_channelless_draft(pool: PgPool) {
     let (status, body) = call(&app, Method::PATCH, &format!("/api/posts/{id}"), Some(&editor), Some(json!({ "targets": [{ "channel_id": tiktok, "options": {} }] }))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
 
-    // Someone else's channel-less draft stays invisible to a channel-scoped user.
+    // Owner-type permissions only: deleting even her own channel-less draft still needs the global grant.
+    let (status, own) = call(&app, Method::POST, "/api/posts", Some(&editor), Some(json!({ "title": "Zweiter", "description": "", "targets": [] }))).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let own_id = own["id"].as_str().unwrap();
+    let (status, _) = call(&app, Method::POST, &format!("/api/posts/{own_id}/submit"), Some(&editor), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(&app, Method::DELETE, &format!("/api/posts/{own_id}"), Some(&editor), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Someone else's channel-less draft stays invisible to a channel-scoped user …
     let (status, foreign) = call(&app, Method::POST, "/api/posts", Some(&other), Some(json!({ "title": "Fremd", "description": "", "targets": [] }))).await;
     assert_eq!(status, StatusCode::CREATED);
-    let (status, _) = call(&app, Method::GET, &format!("/api/posts/{}", foreign["id"].as_str().unwrap()), Some(&editor), None).await;
+    let foreign_id = foreign["id"].as_str().unwrap();
+    let (status, _) = call(&app, Method::GET, &format!("/api/posts/{foreign_id}"), Some(&editor), None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // … and one who may see it (global viewer, editor/publisher only on TikTok) still cannot change it.
+    let (status, reader) = call(
+        &app,
+        Method::POST,
+        "/api/admin/users",
+        Some(&admin),
+        Some(json!({ "name": "Leser", "email": "leser@fanout.test", "password": "sicheres-passwort-1", "role_ids": [role_id(&app, &admin, "viewer").await] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{reader}");
+    for role in ["editor", "publisher"] {
+        let role = role_id(&app, &admin, role).await;
+        let (status, _) = call(&app, Method::POST, "/api/admin/assignments", Some(&admin), Some(json!({ "role_id": role, "user_id": reader["id"], "channel_id": tiktok }))).await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let reader = login(&app, "leser@fanout.test", "sicheres-passwort-1").await;
+    let (status, _) = call(&app, Method::GET, &format!("/api/posts/{foreign_id}"), Some(&reader), None).await;
+    assert_eq!(status, StatusCode::OK);
+    for (method, path, body) in [
+        (Method::PATCH, format!("/api/posts/{foreign_id}"), Some(json!({ "title": "Gekapert" }))),
+        (Method::POST, format!("/api/posts/{foreign_id}/submit"), None),
+        (Method::POST, format!("/api/posts/{foreign_id}/approve"), None),
+        (Method::DELETE, format!("/api/posts/{foreign_id}"), None),
+    ] {
+        let (status, body) = call(&app, method.clone(), &path, Some(&reader), body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}: {body}");
+    }
 }
 
 #[sqlx::test(migrations = "./migrations")]
