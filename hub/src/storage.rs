@@ -133,6 +133,12 @@ pub fn clean_filename(name: &str) -> AppResult<String> {
     Ok(cleaned)
 }
 
+/// The bytes `start..end` (end exclusive) of an object as a body (HTTP range requests).
+pub async fn get_range_body(store: &dyn ObjectStore, key: &str, start: u64, end: u64) -> AppResult<Body> {
+    let options = object_store::GetOptions { range: Some(object_store::GetRange::Bounded(start..end)), ..Default::default() };
+    Ok(Body::from_stream(store.get_opts(&Path::from(key), options).await?.into_stream()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,10 +156,4 @@ mod tests {
         assert_eq!(content_type_for("a.mp4", Some("application/octet-stream")), "video/mp4");
         assert_eq!(content_type_for("a.bin", Some("video/mp4")), "video/mp4");
     }
-}
-
-/// The bytes `start..end` (end exclusive) of an object as a body (HTTP range requests).
-pub async fn get_range_body(store: &dyn ObjectStore, key: &str, start: u64, end: u64) -> AppResult<Body> {
-    let options = object_store::GetOptions { range: Some(object_store::GetRange::Bounded(start..end)), ..Default::default() };
-    Ok(Body::from_stream(store.get_opts(&Path::from(key), options).await?.into_stream()))
 }

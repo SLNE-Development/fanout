@@ -1,5 +1,8 @@
 //! Fanout Hub: users and RBAC, platform connections, posts, scheduling, assets and analytics.
 
+// sqlx row tuples (`query_as::<_, (Uuid, String, …)>`) are the house style for small queries.
+#![allow(clippy::type_complexity)]
+
 pub mod api;
 pub mod audit;
 pub mod auth;
