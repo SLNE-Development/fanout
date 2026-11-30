@@ -69,6 +69,89 @@ fn media_type(filename: &str, sent: Option<&str>) -> Option<String> {
     (VIDEO_TYPES.contains(&ct.as_str()) || IMAGE_TYPES.contains(&ct.as_str())).then_some(ct)
 }
 
+/// The stored type of an upload, or the German validation error naming what is allowed.
+pub(crate) fn validated_type(filename: &str, sent: Option<&str>) -> AppResult<String> {
+    media_type(filename, sent).ok_or_else(|| {
+        AppError::Validation("Erlaubt sind Videos (MP4, MOV, WebM), Bilder (JPEG, PNG, WebP, GIF) und Untertitel (.vtt, .srt)".into())
+    })
+}
+
+/// Takes the media quota lock for the rest of the transaction and returns how many bytes are still free
+/// (`None` = no quota): the quota minus stored media minus what open upload sessions have reserved (except the
+/// session `exclude`, which is being completed). `409` when nothing is left.
+pub(crate) async fn quota_left(tx: &mut sqlx::PgConnection, exclude: Option<Uuid>) -> AppResult<Option<u64>> {
+    let Some(quota) = *MEDIA_QUOTA_BYTES else { return Ok(None) };
+    sqlx::query("select pg_advisory_xact_lock(hashtext('fanout.media_quota'))").execute(&mut *tx).await?;
+    let (used,): (Option<i64>,) = sqlx::query_as("select sum(size)::bigint from media where deleted_at is null").fetch_one(&mut *tx).await?;
+    let reserved = super::uploads::reserved_bytes(tx, "media", exclude).await?;
+    let left = quota.saturating_sub(used.unwrap_or(0).max(0) as u64).saturating_sub(reserved);
+    if left == 0 {
+        return Err(AppError::Conflict("Der Speicher für Medien ist voll".into()));
+    }
+    Ok(Some(left))
+}
+
+/// Metadata the client sends with an upload (query parameters or the upload session).
+#[derive(Default, Clone, Copy, Serialize, Deserialize)]
+pub(crate) struct MediaMeta {
+    pub duration_ms: Option<i32>,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+}
+
+pub(crate) struct NewMedia<'a> {
+    pub id: Uuid,
+    pub filename: &'a str,
+    pub content_type: &'a str,
+    pub size: u64,
+    pub meta: MediaMeta,
+    pub key: &'a str,
+    pub owner: Uuid,
+}
+
+pub(crate) async fn insert_media(conn: &mut sqlx::PgConnection, m: &NewMedia<'_>) -> AppResult<()> {
+    sqlx::query(
+        "insert into media (id, filename, content_type, size, duration_ms, width, height, storage_key, uploaded_by)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(m.id)
+    .bind(m.filename)
+    .bind(m.content_type)
+    .bind(m.size as i64)
+    .bind(m.meta.duration_ms.filter(|d| *d >= 0))
+    .bind(m.meta.width.filter(|w| *w > 0))
+    .bind(m.meta.height.filter(|h| *h > 0))
+    .bind(m.key)
+    .bind(m.owner)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// After the file is in storage: sets the real size and, for images, the dimensions read from the file itself
+/// (the header is enough; they decide aspect-ratio checks). Returns the media row.
+pub(crate) async fn finish_media(
+    state: &AppState,
+    conn: &mut sqlx::PgConnection,
+    id: Uuid,
+    key: &str,
+    content_type: &str,
+    size: u64,
+) -> AppResult<Media> {
+    let probed = if IMAGE_TYPES.contains(&content_type) { probe_image(state, key, size).await } else { None };
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "update media set size = $2, width = coalesce($3, width), height = coalesce($4, height) where id = $1 returning {MEDIA_COLUMNS}"
+    )))
+    .bind(id)
+    .bind(size as i64)
+    .bind(probed.map(|(w, _)| w))
+    .bind(probed.map(|(_, h)| h))
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// Single-request upload: the whole file as the request body. Behind a proxy with a read timeout (Traefik:
+/// 60 s) or a size limit, large files need the chunked upload sessions (`api::uploads`) instead.
 pub async fn upload(
     State(state): State<AppState>,
     user: CurrentUser,
@@ -79,9 +162,7 @@ pub async fn upload(
     user.grants.require_anywhere("post.create")?;
     let filename = clean_filename(&query.filename)?;
     let sent = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok());
-    let content_type = media_type(&filename, sent).ok_or_else(|| {
-        AppError::Validation("Erlaubt sind Videos (MP4, MOV, WebM), Bilder (JPEG, PNG, WebP, GIF) und Untertitel (.vtt, .srt)".into())
-    })?;
+    let content_type = validated_type(&filename, sent)?;
     let id = Uuid::now_v7();
     let key = format!("media/{id}");
 
@@ -89,34 +170,10 @@ pub async fn upload(
     // overshoot the quota (check and reservation happen under one advisory lock); the real size follows.
     let max = state.cfg.max_upload_bytes;
     let mut tx = state.db.begin().await?;
-    let limit = match *MEDIA_QUOTA_BYTES {
-        Some(quota) => {
-            sqlx::query("select pg_advisory_xact_lock(hashtext('fanout.media_quota'))").execute(&mut *tx).await?;
-            let (used,): (Option<i64>,) =
-                sqlx::query_as("select sum(size)::bigint from media where deleted_at is null").fetch_one(&mut *tx).await?;
-            let left = quota.saturating_sub(used.unwrap_or(0).max(0) as u64);
-            if left == 0 {
-                return Err(AppError::Conflict("Der Speicher für Medien ist voll".into()));
-            }
-            left.min(max)
-        }
-        None => max,
-    };
-    sqlx::query(
-        "insert into media (id, filename, content_type, size, duration_ms, width, height, storage_key, uploaded_by)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
-    )
-    .bind(id)
-    .bind(&filename)
-    .bind(&content_type)
-    .bind(limit as i64)
-    .bind(query.duration_ms.filter(|d| *d >= 0))
-    .bind(query.width.filter(|w| *w > 0))
-    .bind(query.height.filter(|h| *h > 0))
-    .bind(&key)
-    .bind(user.id)
-    .execute(&mut *tx)
-    .await?;
+    let limit = quota_left(&mut tx, None).await?.map_or(max, |left| left.min(max));
+    let meta = MediaMeta { duration_ms: query.duration_ms, width: query.width, height: query.height };
+    let new = NewMedia { id, filename: &filename, content_type: &content_type, size: limit, meta, key: &key, owner: user.id };
+    insert_media(&mut tx, &new).await?;
     tx.commit().await?;
 
     let size = match storage::put_stream(state.store.as_ref(), &key, body, limit).await {
@@ -131,17 +188,8 @@ pub async fn upload(
             });
         }
     };
-    // Image dimensions come from the file itself (the header is enough); they decide aspect-ratio checks.
-    let probed = if IMAGE_TYPES.contains(&content_type.as_str()) { probe_image(&state, &key, size).await } else { None };
-    let media: Media = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "update media set size = $2, width = coalesce($3, width), height = coalesce($4, height) where id = $1 returning {MEDIA_COLUMNS}"
-    )))
-    .bind(id)
-    .bind(size as i64)
-    .bind(probed.map(|(w, _)| w))
-    .bind(probed.map(|(_, h)| h))
-    .fetch_one(&state.db)
-    .await?;
+    let mut conn = state.db.acquire().await?;
+    let media = finish_media(&state, &mut conn, id, &key, &content_type, size).await?;
     Ok((StatusCode::CREATED, Json(media)))
 }
 
@@ -195,7 +243,8 @@ async fn stored(state: &AppState, id: Uuid) -> AppResult<(String, String, i64, S
     row.ok_or(AppError::NotFound)
 }
 
-/// Whether a post the user can view refers to this media file (as video, gallery item, cover image or caption).
+/// Whether a post the user can view refers to this media file (as video, gallery item, cover image or caption),
+/// or a target they can view publishes it as its own file.
 pub async fn viewable_via_post(state: &AppState, user: &CurrentUser, media_id: Uuid) -> AppResult<bool> {
     let posts: Vec<(Uuid, Vec<Uuid>)> = sqlx::query_as(
         "select p.id, coalesce(array_agg(t.channel_id) filter (where t.channel_id is not null), '{}')
@@ -212,9 +261,13 @@ pub async fn viewable_via_post(state: &AppState, user: &CurrentUser, media_id: U
     .fetch_all(&state.db)
     .await?;
     // Same rule as for reading posts: global post.view sees every post, scoped post.view those on its channels.
-    Ok(posts
-        .iter()
-        .any(|(_, channels)| user.grants.has("post.view") || channels.iter().any(|c| user.grants.has_on("post.view", *c))))
+    if posts.iter().any(|(_, channels)| user.grants.has("post.view") || channels.iter().any(|c| user.grants.has_on("post.view", *c))) {
+        return Ok(true);
+    }
+    // A target's own file is visible like the target itself: to whoever may view that channel's posts.
+    let target_channels: Vec<(Uuid,)> =
+        sqlx::query_as("select channel_id from post_targets where media_id = $1").bind(media_id).fetch_all(&state.db).await?;
+    Ok(target_channels.iter().any(|(c,)| user.grants.has_on("post.view", *c)))
 }
 
 pub async fn content(State(state): State<AppState>, user: CurrentUser, Path(id): Path<Uuid>) -> AppResult<Response> {

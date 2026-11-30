@@ -45,8 +45,7 @@ pub(crate) async fn post_access(state: &AppState, user: &CurrentUser, post_id: U
         .into_iter()
         .map(|(c,)| c)
         .collect();
-    let visible = user.grants.has("post.view") || channels.iter().any(|c| user.grants.has_on("post.view", *c));
-    if !visible {
+    if !super::posts::visible_to(user, created_by, &channels) {
         return Err(AppError::NotFound);
     }
     Ok(PostAccess { channels, created_by })

@@ -44,7 +44,10 @@ export type Proposal = {
 };
 
 export type ClaudeSetup = {
+  /** The `fanout` CLI Claude starts: the copy shipped with the Studio, else one on PATH. */
   cli_path: string | null;
+  /** `cli_path` is the copy shipped with Fanout Studio. */
+  cli_bundled: boolean;
   desktop_config_path: string | null;
   desktop_entry: { command: string; args: string[] } | null;
   desktop_up_to_date: boolean;

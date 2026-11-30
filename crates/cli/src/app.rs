@@ -21,6 +21,7 @@ static FORCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new
 
 pub async fn run(cli: Cli) -> Result<()> {
     FORCE.store(cli.force, std::sync::atomic::Ordering::Relaxed);
+    crate::progress::set_quiet(cli.quiet);
     match cli.command {
         Command::Login(a) => login(a).await,
         Command::Logout => logout(),
@@ -242,7 +243,8 @@ pub fn parse_kv(args: &[String], base: Option<Value>) -> Result<Value> {
 
 fn read_json_arg(raw: &str) -> Result<Value> {
     let text = match raw.strip_prefix('@') {
-        Some(path) => std::fs::read_to_string(path)?,
+        // Through the local-path checks (no UNC/device paths) before the filesystem is touched.
+        Some(path) => std::fs::read_to_string(trusted()?.input(path)?)?,
         None => raw.to_owned(),
     };
     Ok(serde_json::from_str(&text)?)
@@ -298,6 +300,8 @@ async fn upload_with_progress(
     extra: Vec<(&'static str, String)>,
 ) -> Result<Value> {
     let ctx = trusted()?;
+    let checked = ctx.input(&path.to_string_lossy())?;
+    let path = checked.as_path();
     let mut q = media_query(&ctx, path).await;
     q.extend(extra);
     let label = format!(
@@ -444,11 +448,7 @@ async fn upload(a: UploadArgs) -> Result<()> {
 
 fn media_progress(label: &'static str) -> fanout_media::ProgressFn {
     Arc::new(move |p: fanout_media::Progress| {
-        let pct = (p.fraction * 100.0).round() as u64;
-        eprint!("\r{label} {pct:>3} %   ");
-        if p.fraction >= 1.0 {
-            eprintln!();
-        }
+        crate::progress::report(label, (p.fraction * 100.0).round() as u64, "");
     })
 }
 
@@ -529,6 +529,58 @@ async fn media(m: MediaCmd) -> Result<()> {
                 }
             }
         }
+        MediaCmd::MakeVideo {
+            clips,
+            direction,
+            seconds,
+            style,
+            prompt,
+            sound_design,
+            no_subtitles,
+            model,
+            language,
+            download_model,
+            no_render,
+            out,
+            json,
+        } => {
+            let args = crate::make_video::MakeVideoArgs {
+                clips,
+                style,
+                seconds,
+                direction: crate::make_video::Direction::parse(&direction)?,
+                prompt,
+                sound_design,
+                subtitles: !no_subtitles,
+                model,
+                language,
+                download_model,
+                render: !no_render,
+                output: out,
+            };
+            let v = crate::make_video::make_video(&ctx, &args, |_, note| {
+                if !json {
+                    eprintln!("… {note}");
+                }
+            })
+            .await?;
+            if json {
+                output::print_json(&v);
+            } else {
+                for st in v["steps"].as_array().into_iter().flatten() {
+                    let mark = if st["state"] == "done" { "✓" } else { "–" };
+                    println!(
+                        "{mark} {} {}",
+                        st["step"].as_str().unwrap_or("?"),
+                        st["note"].as_str().unwrap_or_default()
+                    );
+                }
+                println!("Projekt: {}", v["project_path"].as_str().unwrap_or("?"));
+                if let Some(o) = v["render"]["output"].as_str() {
+                    println!("Video: {o}");
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -566,10 +618,7 @@ fn summarize_analysis(v: &Value) {
 
 fn transcribe_progress() -> Box<dyn FnMut(u8) + Send> {
     Box::new(|pct| {
-        eprint!("\rTranskribiere {pct:>3} %   ");
-        if pct >= 100 {
-            eprintln!();
-        }
+        crate::progress::report("Transkribiere", pct as u64, "");
     })
 }
 
@@ -623,6 +672,11 @@ async fn transcribe(a: TranscribeArgs) -> Result<()> {
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "untertitel".into());
+    let size = if formats.contains(&SubtitleFormat::Ass) {
+        local::subtitle_canvas(&ctx, &a.file).await
+    } else {
+        (1080, 1920)
+    };
     let subs = local::write_subtitles(
         &ctx,
         &t,
@@ -630,6 +684,7 @@ async fn transcribe(a: TranscribeArgs) -> Result<()> {
         &formats,
         out_dir.as_deref(),
         style.as_ref(),
+        size,
     )?;
     if a.out.json {
         output::print_json(&json!({
@@ -711,7 +766,7 @@ async fn ai(a: AiCmd) -> Result<()> {
                         .iter()
                         .any(|e| f.to_ascii_lowercase().ends_with(e)) =>
                 {
-                    std::fs::read_to_string(&f)?
+                    std::fs::read_to_string(ctx.input(&f)?)?
                 }
                 (None, Some(f)) => {
                     local::plain_text(&transcript_for(&ctx, &f, None, None, None).await?.0)
@@ -790,21 +845,27 @@ async fn synth(s: SynthCmd) -> Result<()> {
             bits,
             json,
         } => {
-            let parsed = if Path::new(&song).is_file() {
-                local::load_song(&ctx, &Value::String(song.clone()))?
-            } else if fanout_synth::presets::list().iter().any(|p| p.id == song) {
+            // Preset id first (no filesystem access); anything else is a file and goes through
+            // `ctx.input` (path checks) inside `load_song`.
+            let parsed = if local::is_preset_id(&song) {
                 local::synth_instantiate(
-                    &song,
+                    song.trim(),
                     &fanout_synth::PresetParams {
                         seconds,
                         ..Default::default()
                     },
                 )?
             } else {
-                return Err(Error::invalid(format!(
-                    "„{song}“ ist weder eine Song-Datei noch ein Preset."
-                ))
-                .with_hint("Presets: fanout synth presets"));
+                local::load_song(&ctx, &Value::String(song.clone())).map_err(|e| {
+                    if e.code == "not_found" {
+                        Error::invalid(format!(
+                            "„{song}“ ist weder eine Song-Datei noch ein Preset."
+                        ))
+                        .with_hint("Presets: fanout synth presets")
+                    } else {
+                        e
+                    }
+                })?
             };
             let bit_depth = match bits {
                 16 => fanout_synth::BitDepth::Pcm16,
@@ -817,9 +878,8 @@ async fn synth(s: SynthCmd) -> Result<()> {
                 bit_depth,
             };
             let v = local::synth_render(&ctx, &parsed, out.as_deref(), &args, |p| {
-                eprint!("\rRendern {:>3} %   ", (p * 100.0).round() as u32);
+                crate::progress::report("Rendern", (p * 100.0).round() as u64, "");
             })?;
-            eprintln!();
             if json {
                 output::print_json(&v);
             } else {
@@ -843,11 +903,8 @@ async fn synth(s: SynthCmd) -> Result<()> {
             out,
             json,
         } => {
-            let raw = if Path::new(&markers).is_file() {
-                std::fs::read_to_string(&markers)?
-            } else {
-                markers
-            };
+            // Inline JSON list, else a file read through the path checks of `ctx.input`.
+            let raw = local::inline_or_file(&ctx, &markers)?;
             let list: Vec<fanout_synth::SfxMarker> = serde_json::from_str(&raw)?;
             let v = local::synth_sfx(&ctx, &list, duration_ms, seed, out.as_deref())?;
             if json {

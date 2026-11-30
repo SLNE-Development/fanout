@@ -2,7 +2,7 @@ import { Badge } from '@fanout/ui/components/badge';
 import { Button, type ButtonProps } from '@fanout/ui/components/button';
 import { PlatformDot } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
-import { Film, ImageOff } from 'lucide-react';
+import { Film, ImageOff, MessageSquareText } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { type ChannelRef, mediaStreamUrl, type Post, type PostStatus } from '../api';
 import { STATUS_LABEL, STATUS_TONE } from '../lib';
@@ -59,11 +59,18 @@ export function PostThumb({ post, className }: { post: Post; className?: string 
   }, [visible]);
 
   const cover = post.cover;
-  const media = post.media;
+  // Galleries and community posts have no post video: their first entry stands in for it.
+  const media = post.media ?? post.media_items?.[0] ?? null;
   const isVideo = media?.content_type.startsWith('video/');
   let content;
   if (failed || !media) {
-    content = media ? <ImageOff aria-hidden="true" className="size-5 text-muted" /> : <Film aria-hidden="true" className="size-5 text-muted" />;
+    content = media ? (
+      <ImageOff aria-hidden="true" className="size-5 text-muted" />
+    ) : post.kind === 'youtube_community' ? (
+      <MessageSquareText aria-hidden="true" className="size-5 text-muted" />
+    ) : (
+      <Film aria-hidden="true" className="size-5 text-muted" />
+    );
   } else if (!visible) {
     content = null;
   } else if (cover?.kind === 'image') {

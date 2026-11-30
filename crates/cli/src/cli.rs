@@ -19,6 +19,9 @@ pub struct Cli {
     /// Vorhandene Ausgabedateien überschreiben (lokale Werkzeuge).
     #[arg(long, global = true)]
     pub force: bool,
+    /// Keine Fortschrittsanzeige. (Ohne Kurzform: `-q` ist bei `fanout commands` die Suche.)
+    #[arg(long, global = true)]
+    pub quiet: bool,
     #[command(subcommand)]
     pub command: Command,
 }
@@ -287,6 +290,47 @@ pub enum MediaCmd {
         #[arg(long, default_value = "youtube")]
         preset: String,
         /// Zieldatei (Standard: Cache).
+        #[arg(long, short)]
+        out: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Video aus Clips: beste Stellen, eigene Musik, Schnitt im Takt (wie „Aus Clips erstellen“ im Studio).
+    MakeVideo {
+        /// Clips (Videodateien), beliebige Reihenfolge.
+        #[arg(required = true)]
+        clips: Vec<String>,
+        /// tiktok, reels, shorts (Hochformat) oder youtube (quer).
+        #[arg(long, default_value = "reels")]
+        direction: String,
+        /// Wunschlänge in Sekunden (Standard 30, YouTube 60).
+        #[arg(long)]
+        seconds: Option<f64>,
+        /// Musik-Preset (fanout synth presets) oder auto.
+        #[arg(long, default_value = "auto")]
+        style: String,
+        /// Beschreibung; wählt bei auto den Musikstil.
+        #[arg(long, default_value = "")]
+        prompt: String,
+        /// Whoosh-Effekte an den Schnitten.
+        #[arg(long)]
+        sound_design: bool,
+        /// Keine Untertitel aus der Sprache.
+        #[arg(long)]
+        no_subtitles: bool,
+        /// Sprachmodell für die Untertitel (base, small, …; Standard: Einstellung).
+        #[arg(long)]
+        model: Option<String>,
+        /// Gesprochene Sprache (de, en, …, auto). Standard de.
+        #[arg(long)]
+        language: Option<String>,
+        /// Fehlendes Sprachmodell herunterladen.
+        #[arg(long)]
+        download_model: bool,
+        /// Nur das Projekt anlegen, nicht rendern.
+        #[arg(long)]
+        no_render: bool,
+        /// Projektdatei (.json); das Video landet daneben (Standard: Cache).
         #[arg(long, short)]
         out: Option<String>,
         #[arg(long)]

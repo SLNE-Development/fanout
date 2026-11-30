@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Bot, CircleCheckBig, RefreshCw } from 'lucide-react';
 import { useEffect } from 'react';
 import { api, keys, type Proposal } from '../api';
+import { ManualTaskCard } from '../components/ManualTaskCard';
 import { PostCard } from '../components/PostCard';
 import { AccountButton, Hints, TopBar } from '../components/Shell';
 import { COMMAND_LABEL } from '../lib';
@@ -42,10 +43,12 @@ export function QueueScreen() {
   }, []);
   const posts = useQuery({ queryKey: keys.posts('in_review'), queryFn: () => api.posts({ status: 'in_review' }) });
   const proposals = useQuery({ queryKey: keys.proposals('pending'), queryFn: () => api.proposals('pending') });
-  const refreshing = posts.isFetching || proposals.isFetching;
+  const tasks = useQuery({ queryKey: keys.manualTasks, queryFn: () => api.manualTasks('open') });
+  const refreshing = posts.isFetching || proposals.isFetching || tasks.isFetching;
 
   const reviewPosts = [...(posts.data ?? [])].sort((a, b) => (a.scheduled_at ?? '9').localeCompare(b.scheduled_at ?? '9'));
-  const nothing = posts.isSuccess && proposals.isSuccess && reviewPosts.length === 0 && proposals.data.length === 0;
+  const openTasks = tasks.data ?? [];
+  const nothing = posts.isSuccess && proposals.isSuccess && reviewPosts.length === 0 && proposals.data.length === 0 && openTasks.length === 0;
 
   return (
     <>
@@ -59,6 +62,7 @@ export function QueueScreen() {
               onClick={() => {
                 void posts.refetch();
                 void proposals.refetch();
+                void tasks.refetch();
               }}
               className="grid size-11 cursor-pointer place-items-center rounded-md text-muted hover:bg-surface-raised"
             >
@@ -77,6 +81,17 @@ export function QueueScreen() {
             description="Gerade wartet nichts auf deine Freigabe. Neue Posts und Vorschläge erscheinen hier."
             className="pt-16"
           />
+        )}
+
+        {openTasks.length > 0 && (
+          <section aria-labelledby="queue-tasks" className="flex flex-col gap-2">
+            <h2 id="queue-tasks" className="text-sm font-semibold text-muted">
+              Zu erledigen ({openTasks.length})
+            </h2>
+            {openTasks.map((t) => (
+              <ManualTaskCard key={t.id} task={t} />
+            ))}
+          </section>
         )}
 
         {!nothing && (

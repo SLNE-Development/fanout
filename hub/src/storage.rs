@@ -4,14 +4,14 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use futures::StreamExt;
-use object_store::aws::AmazonS3Builder;
+use object_store::aws::{AmazonS3, AmazonS3Builder};
 use object_store::path::Path;
 use object_store::{ObjectStore, ObjectStoreExt, WriteMultipart};
 
 use crate::config::S3Config;
 use crate::error::{AppError, AppResult};
 
-pub fn s3(cfg: &S3Config) -> Result<Arc<dyn ObjectStore>, String> {
+pub fn s3(cfg: &S3Config) -> Result<Arc<AmazonS3>, String> {
     let store = AmazonS3Builder::new()
         .with_endpoint(&cfg.endpoint)
         .with_bucket_name(&cfg.bucket)
@@ -133,6 +133,12 @@ pub fn clean_filename(name: &str) -> AppResult<String> {
     Ok(cleaned)
 }
 
+/// The bytes `start..end` (end exclusive) of an object as a body (HTTP range requests).
+pub async fn get_range_body(store: &dyn ObjectStore, key: &str, start: u64, end: u64) -> AppResult<Body> {
+    let options = object_store::GetOptions { range: Some(object_store::GetRange::Bounded(start..end)), ..Default::default() };
+    Ok(Body::from_stream(store.get_opts(&Path::from(key), options).await?.into_stream()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,10 +156,4 @@ mod tests {
         assert_eq!(content_type_for("a.mp4", Some("application/octet-stream")), "video/mp4");
         assert_eq!(content_type_for("a.bin", Some("video/mp4")), "video/mp4");
     }
-}
-
-/// The bytes `start..end` (end exclusive) of an object as a body (HTTP range requests).
-pub async fn get_range_body(store: &dyn ObjectStore, key: &str, start: u64, end: u64) -> AppResult<Body> {
-    let options = object_store::GetOptions { range: Some(object_store::GetRange::Bounded(start..end)), ..Default::default() };
-    Ok(Body::from_stream(store.get_opts(&Path::from(key), options).await?.into_stream()))
 }

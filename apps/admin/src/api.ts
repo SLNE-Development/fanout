@@ -90,7 +90,16 @@ export type PlatformApp = {
 /** `config_id` (Facebook Login for Business configuration) is required for Instagram and rejected for the other platforms. */
 export type PlatformAppInput = { client_id: string; client_secret: string; config_id?: string };
 
-export type JobKind = 'publish' | 'metrics_sync' | 'media_cleanup';
+export type JobKind =
+  | 'publish'
+  | 'metrics_sync'
+  | 'media_cleanup'
+  | 'notify'
+  | 'calendar_reminders'
+  | 'first_comment'
+  | 'comment_sync'
+  | 'trend_sync'
+  | 'ab_test';
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed';
 
 export type Job = {
@@ -120,6 +129,9 @@ export type AuditEntry = {
   action: string;
   target: string | null;
   detail: unknown;
+  /** login session, personal token, agent token / MCP; null = system */
+  actor_kind?: 'session' | 'human' | 'agent' | null;
+  token_id?: string | null;
 };
 
 // ---------------------------------------------------------------------------------------------------------------

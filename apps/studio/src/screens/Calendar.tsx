@@ -7,6 +7,8 @@ import { Dialog } from '@fanout/ui/components/dialog';
 import { Label } from '@fanout/ui/components/input';
 import { PLATFORM_LABEL, SectionLabel } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
+import { popupSurface } from '@fanout/ui/components/select';
+import { Popover } from '@base-ui/react/popover';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarClock, ChevronLeft, ChevronRight, Ellipsis, ExternalLink } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
@@ -83,10 +85,19 @@ const KIND_CLASS: Record<Kind, string> = {
   draft: 'border border-dashed border-line-strong bg-surface',
 };
 
-type Placed = { post: Post; day: number; top: number; col: number; cols: number; clamped: 'early' | 'late' | null };
+type Placed = { post: Post; day: number; top: number; col: number; cols: number; clamped: 'early' | 'late' | null; hidden?: boolean };
+/** Posts of one overlap group that do not fit side by side: a "+N" chip in the second column opens them. */
+type Overflow = { key: string; day: number; top: number; posts: Placed[] };
 
-/** Positions posts in the week grid; overlapping posts share the column width. */
-function layout(posts: Post[], weekStart: Date): Placed[] {
+/** At most this many posts side by side; more would be unreadable slivers. */
+const MAX_COLS = 2;
+
+/**
+ * Positions posts in the week grid; overlapping posts share the column width. When more than `MAX_COLS` overlap,
+ * the first column stays and the rest collapse into a "+N" chip in the second column.
+ */
+export function layout(posts: Post[], weekStart: Date): { placed: Placed[]; overflow: Overflow[] } {
+  const overflow: Overflow[] = [];
   const placed: Placed[] = [];
   for (const post of posts) {
     const t = effectiveTime(post);
@@ -106,7 +117,12 @@ function layout(posts: Post[], weekStart: Date): Placed[] {
     let clusterEnd = -1;
     const flush = () => {
       const cols = Math.max(1, ...cluster.map((c) => c.col + 1));
-      cluster.forEach((c) => (c.cols = cols));
+      if (cols > MAX_COLS) {
+        const extra = cluster.filter((c) => c.col > 0);
+        extra.forEach((c) => (c.hidden = true));
+        cluster.forEach((c) => (c.cols = MAX_COLS));
+        overflow.push({ key: `${day}-${extra[0]!.post.id}`, day, top: Math.min(...extra.map((c) => c.top)), posts: extra });
+      } else cluster.forEach((c) => (c.cols = cols));
       cluster = [];
     };
     for (const item of items) {
@@ -120,7 +136,7 @@ function layout(posts: Post[], weekStart: Date): Placed[] {
     }
     flush();
   }
-  return placed;
+  return { placed, overflow };
 }
 
 const platformsText = (post: Post) => postPlatforms(post).map((p: Platform) => PLATFORM_ABBR[p]).join(', ');
@@ -176,8 +192,8 @@ export function Calendar() {
   const visible = (p: Post) => p.targets.length === 0 || p.targets.some((t) => !hidden.has(t.channel.id));
   // While the previous week is still shown as placeholder its posts would land on no day – show nothing then.
   const weekReady = !week.isPending && !week.isPlaceholderData;
-  const placed = useMemo(
-    () => (weekReady ? layout((week.data ?? []).filter((p) => p.targets.length === 0 || p.targets.some((t) => !hidden.has(t.channel.id))), weekStart) : []),
+  const { placed, overflow } = useMemo(
+    () => (weekReady ? layout((week.data ?? []).filter(visible), weekStart) : { placed: [], overflow: [] }),
     [week.data, weekStart, hidden, weekReady],
   );
   const unscheduled = (all.data ?? []).filter((p) => isEditableStatus(p) && !effectiveTime(p) && visible(p));
@@ -489,8 +505,13 @@ export function Calendar() {
                   {pastHeight(day) > 0 && (
                     <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0" style={{ height: pastHeight(day), background: PAST_BACKGROUND }} />
                   )}
+                  {overflow
+                    .filter((o) => o.day === day)
+                    .map((o) => (
+                      <OverflowChip key={o.key} overflow={o} menuFor={menuFor} onOpen={open} />
+                    ))}
                   {placed
-                    .filter((p) => p.day === day)
+                    .filter((p) => p.day === day && !p.hidden)
                     .map((p) => {
                       const kind = kindOf(p.post);
                       const failedTargets = p.post.targets.filter((t) => t.status === 'failed');
@@ -632,5 +653,49 @@ export function Calendar() {
         )}
       </Dialog>
     </>
+  );
+}
+
+/** "+N": the posts of an overlap group that do not fit side by side, as a list in a popover. */
+function OverflowChip({ overflow, menuFor, onOpen }: { overflow: Overflow; menuFor: (post: Post) => MenuAction[]; onOpen: (post: Post) => void }) {
+  const n = overflow.posts.length;
+  return (
+    <Popover.Root>
+      <Popover.Trigger
+        className="absolute z-[2] flex cursor-pointer items-center justify-center rounded-sm border border-line-strong bg-surface-raised text-xs font-semibold text-text hover:border-primary data-[popup-open]:border-primary"
+        style={{ top: overflow.top, height: EVENT_PX, left: `calc(${100 / MAX_COLS}% + 4px)`, width: `calc(${100 / MAX_COLS}% - 8px)` }}
+        aria-label={`${n} weitere ${n === 1 ? 'Post' : 'Posts'} zur selben Zeit`}
+        title={overflow.posts.map((p) => p.post.title || 'Ohne Titel').join(', ')}
+      >
+        +{n}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner sideOffset={4} align="start" className="z-50 outline-none">
+          <Popover.Popup className={cn(popupSurface, 'flex w-72 flex-col gap-0.5')}>
+            {overflow.posts.map((p) => {
+              const t = effectiveTime(p.post)!;
+              return (
+                <div key={p.post.id} className="flex items-center gap-1 rounded-sm hover:bg-surface-raised">
+                  <Popover.Close
+                    className="flex min-w-0 flex-1 cursor-pointer flex-col items-start gap-0.5 border-0 bg-transparent px-2 py-1.5 text-left text-text"
+                    onClick={() => onOpen(p.post)}
+                  >
+                    <span className="w-full truncate text-xs font-semibold">{p.post.title || 'Ohne Titel'}</span>
+                    <span className="flex items-center gap-1 font-mono text-[10.5px] text-muted">
+                      {formatTime(t)}
+                      {postPlatforms(p.post).map((pl) => (
+                        <PlatformIcon key={pl} platform={pl} label className="size-3" />
+                      ))}
+                      <span className="font-sans">· {POST_STATUS[p.post.status].label}</span>
+                    </span>
+                  </Popover.Close>
+                  <ActionMenu label={`Aktionen für ${p.post.title || 'Ohne Titel'}`} triggerClassName="size-6 [&_svg]:size-3.5" trigger={<Ellipsis />} items={menuFor(p.post)} />
+                </div>
+              );
+            })}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }

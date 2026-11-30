@@ -28,7 +28,7 @@ export type Media = {
 };
 
 export type PostStatus = 'draft' | 'in_review' | 'approved' | 'scheduled' | 'publishing' | 'published' | 'partially_failed' | 'failed';
-export type TargetStatus = 'pending' | 'scheduled' | 'uploading' | 'processing' | 'published' | 'failed';
+export type TargetStatus = 'pending' | 'scheduled' | 'uploading' | 'processing' | 'manual' | 'published' | 'failed';
 
 /** Platform options; only the fields the app shows are typed. */
 export type TargetOptions = {
@@ -38,6 +38,8 @@ export type TargetOptions = {
   privacy?: string;
   privacy_level?: string;
   media_type?: string;
+  poll_options?: string[];
+  first_comment?: string | null;
   [key: string]: unknown;
 };
 
@@ -51,6 +53,8 @@ export type Target = {
   remote_url: string | null;
   error: string | null;
   published_at: string | null;
+  /** Result of the automatic first comment; null when none was asked for. */
+  first_comment?: { status: 'pending' | 'done' | 'failed'; comment_id?: string; error?: string; at?: string } | null;
 };
 
 export type Cover = { kind: 'frame'; time_ms: number } | { kind: 'image'; media_id: string } | null;
@@ -61,7 +65,10 @@ export type Post = {
   description: string;
   campaign: string | null;
   status: PostStatus;
+  /** video: one video; gallery: images/videos in `media_items`; youtube_community: text + images or a poll. */
+  kind?: 'video' | 'gallery' | 'youtube_community';
   media: Media | null;
+  media_items?: (Media & { alt_text: string })[];
   cover: Cover;
   scheduled_at: string | null;
   created_by: UserRef;
@@ -124,6 +131,29 @@ export type CalendarEvent = {
 export type Holiday = { date: string; name: string; nationwide: boolean; states: string[]; note: string | null };
 
 export type Calendar = { from: string; to: string; events: CalendarEvent[]; holidays: Holiday[] };
+
+/** A YouTube community post that is due and has to be posted by hand (no public API for it). */
+export type ManualTask = {
+  id: string;
+  kind: 'youtube_community';
+  post_id: string;
+  target_id: string;
+  channel: ChannelRef;
+  title: string;
+  payload: { post_title: string; text: string; image_media_ids: string[]; poll_options: string[] };
+  images: Media[];
+  deep_link: string;
+  status: 'open' | 'done' | 'dismissed';
+  due_at: string;
+  created_at: string;
+  done_at: string | null;
+};
+
+/** Only the fields the week view needs. */
+export type Series = { id: string; name: string; color: string | null; active: boolean; channels: ChannelRef[] };
+export type SlotPost = { id: string; title: string; status: PostStatus; episode: number | null; at: string | null };
+export type Slot = { at: string; date: string; status: 'filled' | 'missing' | 'open'; post: SlotPost | null };
+export type SeriesSlots = { series_id: string; from: string; to: string; slots: Slot[]; unassigned: SlotPost[] };
 
 // ---------------------------------------------------------------------------------------------------------------
 // Transport
@@ -229,6 +259,11 @@ export const api = {
     request<Proposal>(`/api/proposals/${enc(id)}/reject`, { method: 'POST', body: { note: note || undefined } }),
 
   calendar: (from: string, to: string) => request<Calendar>('/api/calendar', { query: { from, to } }),
+  series: () => request<Series[]>('/api/series', { query: { active: true } }),
+  seriesSlots: (id: string, from: string, to: string) => request<SeriesSlots>(`/api/series/${enc(id)}/slots`, { query: { from, to } }),
+
+  manualTasks: (status: 'open' | 'done' | 'dismissed' | 'all' = 'open') => request<ManualTask[]>('/api/manual-tasks', { query: { status } }),
+  manualTaskDone: (id: string) => request<ManualTask>(`/api/manual-tasks/${enc(id)}/done`, { method: 'POST', body: {} }),
 };
 
 /** Query keys, kept in one place so mutations invalidate the right caches. */
@@ -243,6 +278,9 @@ export const keys = {
   proposalsAll: ['proposals'] as const,
   proposal: (id: string) => ['proposal', id] as const,
   calendar: (from: string) => ['calendar', from] as const,
+  series: ['series'] as const,
+  seriesSlots: (id: string, from: string) => ['series', id, 'slots', from] as const,
+  manualTasks: ['manual-tasks'] as const,
 };
 
 /** Message for any thrown value. */

@@ -12,7 +12,7 @@ Ids are UUID strings, timestamps RFC 3339 UTC strings (`2026-11-27T17:00:00Z`), 
 - **API tokens** (`fanout_…`, see [API tokens](#api-tokens)) work as `Authorization: Bearer` too. Their effective
   permissions are the user's *current* permissions intersected with the token's scopes. Tokens of kind `agent`
   (agent tokens, MCP OAuth tokens) may only *read* the REST API (`GET`/`HEAD`) and upload files (`POST /api/media`,
-  `POST /api/assets`); every change goes through [commands](#commands), so the approval gate cannot be skipped
+  `POST /api/assets` and the [upload sessions](#upload-sessions-chunked-resumable) under `/api/uploads`); every change goes through [commands](#commands), so the approval gate cannot be skipped
   (`403` otherwise).
 
 ## Errors
@@ -37,6 +37,11 @@ Global permission keys (also usable per channel, see role assignments):
 | Admin | `admin.access`, `user.manage`, `role.manage`, `audit.view`, `integration.manage` (Discord/Slack webhooks; only `admin` by default) |
 
 The built-in role `admin` always has every permission. Built-in roles: `admin`, `publisher`, `editor`, `analyst`, `viewer`.
+
+Post permissions are checked on every channel of the post; a post without channels (a fresh draft) needs them
+globally. Exception: on their **own** channel-less draft, authors need `post.create`, `post.edit.own` and
+`post.submit` only on some channel (as for creating it), and they see it with `post.view` on some channel. Deleting,
+approving or `post.edit.any` on a channel-less post, and anything on someone else's, still need the global grant.
 
 ## Shared shapes
 
@@ -228,6 +233,52 @@ type AuditEntry = {
 | `GET /api/media/:id/content` | → file bytes (`post.view`; only own uploads or media of a post the caller can view, else `404`). Served with `Content-Security-Policy: sandbox; default-src 'none'`; everything except video/image as `attachment`. |
 | `GET /api/media/:id/stream` | Same file, permission check and headers as `/content`, for players (`<video>`, `<img>`; works with the session cookie). Supports a single HTTP range (`Range: bytes=0-1`, `bytes=500-`, `bytes=-500`) → `206` with `Content-Range`; always `Accept-Ranges: bytes`; several ranges or an unknown unit → the whole file (`200`); a start beyond the end → `416` with `Content-Range: bytes */<size>`. `Cache-Control: private, max-age=300`. Safari/iOS only plays video from servers that answer range requests. |
 
+Cleanup (daily job `media_cleanup`): a media file is deleted from storage once it is older than 2 days and nothing
+needs it. A post needs its files while it is not finished and for `MEDIA_RETENTION_DAYS` (default 30) after its
+last change once it is `published`/`partially_failed`/`failed`. Counted as a reference: the post's video, every
+target's own video, gallery items, any `media_id` inside the cover or the target options (captions, thumbnails …),
+`{ "kind": "media", "id": … }` sources anywhere in the post's `project`, thumbnails of planned/running A/B tests
+(and for 2 days after they finish) and the images of open manual tasks.
+
+### Upload sessions (chunked, resumable)
+
+`POST /api/media` and `POST /api/assets` carry the whole file in one request. Behind a reverse proxy that is fragile:
+Traefik v3 (Coolify) cuts requests whose body takes longer than 60 s (`respondingTimeouts.readTimeout`, answered with
+`504`), Cloudflare-style proxies refuse bodies over 100 MB. Upload sessions split the file into parts, each its own
+short request backed by one S3 multipart upload; a failed part is sent again on its own. Studio and CLI use them
+whenever the Hub offers them (they fall back to the single request on `404`/`405` from `POST /api/uploads`).
+
+Permission: `post.create` for `kind: "media"`, `asset.upload` for `kind: "asset"`. A session belongs to its creator;
+everybody else gets `404`. Agent tokens may use every session endpoint (like the single-request uploads).
+
+```ts
+type UploadSession = {
+  id: string; kind: 'media' | 'asset'; filename: string; content_type: string;
+  size: number;                     // total bytes
+  part_size: number;                // every part except the last has exactly this size; the last one the rest
+  part_count: number;
+  parts: { number: number; size: number }[];   // parts that arrived (ascending)
+  received_bytes: number;
+  status: 'open' | 'completed';
+  expires_at: string;               // 24 h after creation (fixed, parts do not extend it)
+};
+```
+
+| Method & path | Body → Response |
+|---|---|
+| `POST /api/uploads` | `{ kind, filename, size, content_type?, part_size?, duration_ms?, width?, height?, folder_id?, tags?, license_note? }` → `201 UploadSession`. `part_size` 5–16 MiB (default 8 MiB, at most 10,000 parts). Same rules as the single request: allowed types for media (`400`), `size` ≤ `MAX_UPLOAD_BYTES` (`400`), quota (`409` when the file does not fit). The session reserves its full `size`: open sessions count against the quota (also for single-request uploads) until they are completed, aborted or expired. Per user at most 4 open sessions and 2 × `MAX_UPLOAD_BYTES` open bytes (`409`). `folder_id`, `tags` (normalized like `PATCH /api/assets/:id`) and `license_note` (≤ 500) only for assets; an unknown folder is `400`, never `404`. |
+| `PUT /api/uploads/:id/parts/:n` | **raw part bytes** (`n` from 1) → `UploadSession`. The body must have exactly the part's size (`400` otherwise, at most 16 MiB are read). Parts may arrive in any order and in parallel; sending a part again replaces it. `409` once completed. |
+| `GET /api/uploads/:id` | → `UploadSession` – after a failure, send only the parts missing in `parts`. |
+| `POST /api/uploads/:id/complete` | → `201 Media` / `201 Asset`, exactly as from the single-request endpoint (images get their dimensions from the file). All parts must be there (`400` names the missing ones); the quota is checked again (`409`, the session stays open). Calling it again after success → `200` with the same object, so a client may simply retry. |
+| `DELETE /api/uploads/:id` | → `204`; discards the parts. |
+
+Expired open sessions (24 h after creation) are aborted by the daily `media_cleanup` job; completed ones are forgotten a
+day after completion. The Hub holds at most one part per request in memory.
+
+Client recipe (Studio and CLI): 8 MiB parts, sequentially; each part request has its own timeout (120 s) and up to 5
+attempts on network errors, `5xx`, `408` and `429` with exponential backoff (1 s, 2 s, 4 s …); before a retry
+`GET /api/uploads/:id` shows whether the part arrived after all. Cancel → `DELETE`.
+
 ### Posts
 
 ```ts
@@ -291,6 +342,11 @@ type Target = {
   error: string | null; published_at: string | null;
   // Result of the automatic first comment; null when none was asked for.
   first_comment: { status: 'pending' | 'done' | 'failed'; comment_id?: string; error?: string; at?: string } | null;
+  // Own video of this target (e.g. the Studio's render in this platform's format); null = the post's video.
+  media_id: string | null;
+  // The file this target publishes: its own video, else post.media (always present on targets of this Hub,
+  // clients detect per-target media by this field).
+  media: Media | null;
 };
 type MediaItem = Media & { alt_text: string };   // alt_text ≤ 1,000 chars (Instagram images)
 type Post = {
@@ -323,9 +379,27 @@ type PostInput = {                 // POST body; PATCH takes any subset
   project?: Project | null;        // null clears
   series_id?: string | null;       // must exist (400)
   episode?: number | null;         // 1 … 100000
-  targets: { channel_id: string; options: Target['options']; scheduled_at?: string | null }[];
+  targets: {
+    channel_id: string; options: Target['options']; scheduled_at?: string | null;
+    // Own video for this target (video posts). Absent = the target keeps its current own video, unless the same
+    // request changes the post's media_id; null = use the post's video.
+    media_id?: string | null;
+  }[];
 };
 ```
+
+Per-target media: a `video` post has one post-level video (`media_id`) as the default, and each target may name
+its own video (`targets[].media_id`), for example a 16:9 file for YouTube and a 9:16 file for TikTok. The scheduler
+publishes `target.media_id ?? post.media_id`. A target's own video is checked like the post's video (must be a video,
+the caller's own upload or already used by a post they can view, else `403`) when it is set and again on schedule.
+It is downloadable (`GET /api/media/:id/content`) for whoever may view that target's channel. Changing the post's
+`media_id` to a different file clears every target's own video (they are renders of the old one) unless the same
+request sets `targets[].media_id` again. Own videos are ignored for `gallery` and `youtube_community` posts.
+
+Re-approval: an approved post that is edited in any way – including a new post video or new per-target videos –
+goes back to `draft` and loses `approved_by`, so a changed video always needs a new approval (or a caller with
+`post.approve`, who may schedule drafts directly). `scheduled`/`publishing` posts cannot be edited (`409`): to swap
+their video, unschedule first (back to `approved`), then edit (→ `draft`).
 
 | Method & path | Permission | Body → Response |
 |---|---|---|
@@ -338,7 +412,7 @@ type PostInput = {                 // POST body; PATCH takes any subset
 | `POST /api/posts/:id/submit` | `post.submit` | → `Post` (`draft` → `in_review`) |
 | `POST /api/posts/:id/approve` | `post.approve` | → `Post` (`draft`/`in_review` → `approved`) |
 | `POST /api/posts/:id/reject` | `post.approve` | `{ reason? }` → `Post` (`in_review` → `draft`) |
-| `POST /api/posts/:id/schedule` | `post.publish` on every target channel | `{ scheduled_at?: string \| null }` (null/absent = now) → `Post` (`scheduled`). Needs status `approved`, or the caller also holds `post.approve`. Requires media. Referenced media (video, cover, captions) must be the caller's own upload or already used by a post they can view (`403`). |
+| `POST /api/posts/:id/schedule` | `post.publish` on every target channel | `{ scheduled_at?: string \| null }` (null/absent = now) → `Post` (`scheduled`). Needs status `approved`, or the caller also holds `post.approve`. Requires media (a `video` post: a video for every target, its own or the post's). Referenced media (video, targets' own videos, cover, captions) must be the caller's own upload or already used by a post they can view (`403`). |
 | `POST /api/posts/:id/unschedule` | `post.publish` | → `Post` (post must be `scheduled`/`publishing`, else `409`; only targets with status `scheduled` go back to `pending` – YouTube videos already uploaded for a later release are deleted on YouTube; back to `approved` once all targets are pending) |
 | `POST /api/posts/:id/targets/:target_id/visibility` | `post.visibility` | `{ privacy: 'private' \| 'unlisted' \| 'public' }` → `Target` (YouTube only, published targets) |
 | `POST /api/posts/:id/targets/:target_id/retry` | `post.publish` | → `Target` (failed targets only) |
@@ -628,7 +702,7 @@ type Asset = {
 | `DELETE /api/assets/folders/:id` | `asset.manage` | → `204` (folder must be empty → else `409`) |
 | `GET /api/assets?folder_id=&kind=&q=` | `asset.view` | → `Asset[]`; `folder_id=root` lists assets without folder, absent = all |
 | `GET /api/assets/usage` | `asset.view` | → `{ bytes: number; quota_bytes: number \| null }` |
-| `POST /api/assets?filename=&folder_id=&duration_ms=&width=&height=` | `asset.upload` | **raw file bytes** → `Asset` (`409` if the quota would be exceeded) |
+| `POST /api/assets?filename=&folder_id=&duration_ms=&width=&height=` | `asset.upload` | **raw file bytes** → `Asset` (`409` if the quota would be exceeded). Large files: [upload sessions](#upload-sessions-chunked-resumable) with `kind: "asset"` (also take `tags` and `license_note`) |
 | `PATCH /api/assets/:id` | uploader or `asset.manage` | `{ name?, folder_id?, tags?, license_note? }` → `Asset` |
 | `DELETE /api/assets/:id` | uploader or `asset.manage` | → `204` |
 | `GET /api/assets/:id/content` | `asset.view` | → file bytes |
@@ -751,9 +825,11 @@ Catalog (risk in brackets; `*` = needs approval for agents):
 
 ¹ `post.update` needs approval for agents when the post is already approved, scheduled or published.
 
-Files are not uploaded through commands: `media.upload_info` returns the URL and headers for the raw upload
-(`POST /api/media?filename=…` for post media, `POST /api/assets?filename=…` for the asset library), which agent tokens
-may call directly; the returned id is then used as `media_id` in `post.create` / `post.update`.
+Files are not uploaded through commands: `media.upload_info` describes the upload, which agent tokens may do directly:
+`method`/`url`/`headers`/`body` create an [upload session](#upload-sessions-chunked-resumable), `steps` explain parts,
+resume and completion, and `single_request` is the one-request alternative for small files (`POST /api/media?filename=…`
+for post media, `POST /api/assets?filename=…` for the asset library). The returned id is then used as `media_id` in
+`post.create` / `post.update`.
 
 ### Proposals (approval gate)
 
@@ -777,7 +853,7 @@ command's own entry). Pending proposals expire after 7 days.
 ```ts
 type Proposal = {
   id: string; command: string; input: object;
-  summary: string;                  // German one-liner, e.g. "Post planen – „Herbst-Teaser“ (2026-12-01T17:00:00Z)"
+  summary: string;                  // German one-liner, e.g. "Post planen – „Herbst-Teaser“ (01.12.2026, 18:00 Uhr)" – times in Berlin time
   reason: string | null;            // the agent's reason
   requested_by: string; requested_by_name: string | null; token_id: string | null;
   status: 'pending' | 'approved' | 'rejected' | 'expired' | 'failed';

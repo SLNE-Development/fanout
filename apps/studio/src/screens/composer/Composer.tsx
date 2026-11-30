@@ -18,7 +18,7 @@ import { ChannelLabel, PlatformIcon, StatusBadge } from '../../components/ui';
 import { useConfirm } from '@fanout/ui/components/confirm';
 import { aspectLabel, formatDuration, formatWhen } from '../../lib/format';
 import { errorMessage, hub, type Channel, type Post, type PostInput, type TikTokCreatorInfo } from '../../lib/hub';
-import { canAnywhere, canEditPost, canOnAll } from '../../lib/permissions';
+import { canAnywhere, canEditPost, canOnAll, canOnPost } from '../../lib/permissions';
 import { effectiveTime, isActive, isEditableStatus } from '../../lib/posts';
 import { invalidatePosts, keys, queryClient } from '../../lib/query';
 import { LEAVE_MESSAGE, useRouter } from '../../lib/router';
@@ -41,6 +41,7 @@ import { useEditorProject } from './editor/useEditorProject';
 import { ReviewComments, useOpenReviewCount } from './comments/ReviewComments';
 import { FormatSection } from './formats/FormatSection';
 import { SeriesSection } from './planning/SeriesSection';
+import { planning, planningKeys } from '../../lib/hub/planning';
 
 export function Composer({ postId }: { postId: string }) {
   const post = useQuery({
@@ -153,13 +154,13 @@ function Editor({ post }: { post: Post }) {
   const editableStatus = isEditableStatus(post);
   const canEdit = editableStatus && canEditPost(me, post);
   const readOnly = !canEdit;
-  const canSubmit = post.status === 'draft' && canOnAll(me, 'post.submit', savedIds);
-  const canApprove = (post.status === 'draft' || post.status === 'in_review') && canOnAll(me, 'post.approve', savedIds);
-  const canReject = post.status === 'in_review' && canOnAll(me, 'post.approve', savedIds);
+  const canSubmit = post.status === 'draft' && canOnPost(me, 'post.submit', post, savedIds);
+  const canApprove = (post.status === 'draft' || post.status === 'in_review') && canOnPost(me, 'post.approve', post, savedIds);
+  const canReject = post.status === 'in_review' && canOnPost(me, 'post.approve', post, savedIds);
   const canSchedule =
     editableStatus && targetIds.length > 0 && canOnAll(me, 'post.publish', targetIds) && (post.status === 'approved' || canOnAll(me, 'post.approve', targetIds));
-  const canUnschedule = post.status === 'scheduled' && canOnAll(me, 'post.publish', savedIds);
-  const canDelete = post.status !== 'publishing' && canOnAll(me, 'post.delete', savedIds);
+  const canUnschedule = post.status === 'scheduled' && canOnPost(me, 'post.publish', post, savedIds);
+  const canDelete = post.status !== 'publishing' && canOnPost(me, 'post.delete', post, savedIds);
   const canDuplicate = canAnywhere(me, 'post.create');
 
   // ---- actions
@@ -264,15 +265,27 @@ function Editor({ post }: { post: Post }) {
     const project = editor.store.project;
     if (project && !isPlainOriginal(project, draft.media?.id ?? null, draft.media?.duration_ms ?? null)) {
       const targetList = enabledTargets(draft);
+      // The Hub's answer for a post with targets shows whether it keeps a file per target: save new targets first.
+      let base = post;
+      if (post.targets.length === 0 && targetList.length > 0) {
+        try {
+          base = await saveIfDirty();
+        } catch (err) {
+          fail('Speichern fehlgeschlagen', err);
+          return;
+        }
+      }
       const prepared = await publishRender.prepare({
-        post,
+        post: base,
         project,
         trust: editor.trust,
-        targets: targetList.map((t) => ({ channelId: t.channel.id, platform: t.channel.platform })),
+        targets: targetList.map((t) => ({ channelId: t.channel.id, platform: t.channel.platform, label: t.channel.display_name })),
       });
       if (!prepared) return;
-      const changes = prepared.media.id !== post.media?.id || !!prepared.perTarget;
-      if (changes && post.status === 'approved' && !canOnAll(me, 'post.approve', targetIds)) {
+      const ownFileChanged = (channelId: string) =>
+        (prepared.perTarget?.[channelId] ?? null) !== (base.targets.find((t) => t.channel.id === channelId)?.media_id ?? null);
+      const changes = prepared.media.id !== base.media?.id || (!!prepared.perTarget && targetList.some((t) => ownFileChanged(t.channel.id)));
+      if (changes && base.status === 'approved' && !canOnPost(me, 'post.approve', post, targetIds)) {
         toast({
           tone: 'error',
           title: 'Neue Freigabe nötig',
@@ -288,7 +301,7 @@ function Editor({ post }: { post: Post }) {
       }
     }
     // The editor's subtitles go to YouTube as a caption track (an approved post keeps its options).
-    if (post.status !== 'approved' || canOnAll(me, 'post.approve', targetIds)) {
+    if (post.status !== 'approved' || canOnPost(me, 'post.approve', post, targetIds)) {
       try {
         const captioned = await youtubeCaptions({
           project,
@@ -414,13 +427,16 @@ function Editor({ post }: { post: Post }) {
     post.status === 'scheduled' && time ? `Geplant · ${formatWhen(time)}` : post.status === 'published' && time ? `Live seit ${formatWhen(time)}` : undefined;
   const showPublish = !editableStatus;
 
+  // Same query as SeriesSection, which shows its card whenever the Hub has series (not only when one is chosen).
+  const seriesList = useQuery({ queryKey: planningKeys.series, queryFn: () => planning.series(), staleTime: 60_000 });
+  const showSeries = !!draft.seriesId || (seriesList.data?.length ?? 0) > 0;
   const sections: { id: string; label: ReactNode; count?: number; sub?: boolean }[] = [
     ...(showPublish ? [{ id: 'sec-publish', label: 'Veröffentlichung' }] : []),
     { id: 'sec-format', label: 'Format' },
     ...(draft.kind === 'video' ? [{ id: 'sec-video', label: 'Video' }] : []),
     { id: 'sec-text', label: 'Texte' },
     ...(draft.media ? [{ id: 'sec-ai', label: 'KI-Werkzeuge' }] : []),
-    ...(draft.seriesId ? [{ id: 'sec-series', label: 'Serie & Folge' }] : []),
+    ...(showSeries ? [{ id: 'sec-series', label: 'Serie & Folge' }] : []),
     { id: 'sec-channels', label: 'Kanäle', count: targets.length },
     { id: 'sec-platforms', label: 'Plattformen' },
     ...targets.map((t) => ({ id: `sec-platform-${t.channel.id}`, label: <ChannelLabel channel={t.channel} />, sub: true })),
@@ -436,7 +452,7 @@ function Editor({ post }: { post: Post }) {
 
   return (
     <>
-      <Main label="Post bearbeiten" className="flex flex-col gap-5 pb-16">
+      <Main label="Post bearbeiten" className={cn('flex flex-col gap-5', mode === 'edit' ? 'pb-5' : 'pb-16')}>
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
           <div className="flex min-w-[280px] flex-1 items-start gap-3.5">
             <Button variant="ghost" size="icon" aria-label="Zurück zur Bibliothek" onClick={() => void navigate({ name: 'library' })}>

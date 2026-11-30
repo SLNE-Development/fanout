@@ -25,6 +25,19 @@ proposals wait for whom, file paths).
 
 ## 2. „Mach mir ein Video aus diesen Clips“
 
+**Fast path – `make_video`** (same pipeline as „Aus Clips erstellen“ in the Studio): one call with `clips`,
+`direction` (`tiktok`/`reels`/`shorts`/`youtube`), `seconds`, `style` (`auto` or a preset) and `prompt`.
+It analyses the clips, picks the sharpest best moments without duplicates, generates music fitted to the
+length, cuts on the bars (every 2 beats in drops), adds beat markers, optional subtitles from speech
+(`subtitles`, needs the whisper model – ask before `download_model`) and whoosh SFX at the cuts
+(`sound_design`), writes the project JSON and renders it (`render: false` for only the project). Check the
+`steps` report (e.g. „mittig zugeschnitten“ – face tracking only exists in the Studio's „Effekte“ panel) and
+look at the result with `media_frames`. Then `create_draft_from_file` with `render.output`, and `upload_file`
+(`target: asset`) for the music if the team should reuse it. Use the manual steps below when the user wants
+a specific story, hook text or order.
+
+Manual:
+
 1. `media_probe` all clips; `media_analyze` (moments, scenes, loudness) on the longer ones.
 2. `media_frames` (count 6) per clip to *see* the content; describe what you found and agree on a story
    (hook in the first 2 s, 3–5 beats, call to action) and a target platform/length.
@@ -47,7 +60,9 @@ proposals wait for whom, file paths).
    15–60 s that start with a strong first sentence, contain one complete idea and end cleanly. Show the list
    (Start–Ende, Hook, warum) and let the user choose.
 4. Per short: project with the segment as clip, 9:16 crop following the speaker (check with `media_frames`),
-   subtitles burned in (big, centred-low, karaoke `word_pop` works well), hook overlay, optional music.
+   subtitles as `project.subtitles` (cues with words, `burn_in: true`, style e.g. `karaoke_mode: "word_pop"`,
+   big, centred-low) – `render_project` burns them in for `shorts`/`reels`/`tiktok` – hook overlay, optional
+   music. In the Studio, „Long → Shorts“ does this with face tracking and the channel's subtitle style.
 5. Render `shorts` / `reels` / `tiktok`, then drafts with per-platform captions (same series/campaign as the
    long video, reference it in the text).
 

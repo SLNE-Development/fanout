@@ -17,6 +17,14 @@ import { useSession } from '../../lib/session';
 
 const SKILL_URL = 'https://github.com/SLNE-Development/fanout/tree/main/skills/fanout';
 
+/** How to start the CLI in a terminal: the shipped copy is not on PATH, so the full path (quoted when needed). */
+function cliCommand(path: string | null | undefined, bundled: boolean): string {
+  if (!path || !bundled) return 'fanout';
+  if (!/\s/.test(path)) return path;
+  // PowerShell (the Windows default) needs the call operator for a quoted program path.
+  return path.includes('\\') ? `& "${path}"` : `"${path}"`;
+}
+
 function CodeLine({ value, label }: { value: string; label: string }) {
   return (
     <div className="flex min-w-0 items-center gap-1 rounded-sm border border-line bg-surface-sunken py-1 pr-1 pl-2.5">
@@ -140,16 +148,22 @@ function LocalCard() {
           <ErrorState error={setup.error} onRetry={() => void setup.refetch()} />
         ) : !setup.data.cli_path ? (
           <Notice tone="warning" title="Fanout-CLI nicht gefunden">
-            Installiere das Programm <code className="font-mono">fanout</code> (im PATH oder neben Fanout Studio) und prüfe dann erneut.
+            Sie wird mit Fanout Studio installiert. Installiere Fanout Studio neu oder lege das Programm <code className="font-mono">fanout</code> in den PATH
+            und prüfe dann erneut.
           </Notice>
         ) : (
           <>
+            <span className="truncate text-micro text-muted" title={setup.data.cli_path}>
+              {setup.data.cli_bundled ? 'Mitgeliefert mit Fanout Studio' : 'Gefunden'}: {setup.data.cli_path}
+            </span>
             <Steps>
               <li>
-                Im Terminal anmelden (öffnet den Browser): <CodeLine value={`fanout login ${hubUrl}`} label="Befehl kopieren" />
+                Im Terminal anmelden (öffnet den Browser):{' '}
+                <CodeLine value={`${cliCommand(setup.data.cli_path, setup.data.cli_bundled)} login ${hubUrl}`} label="Befehl kopieren" />
               </li>
               <li>
-                Ordner mit deinen Videos freigeben: <CodeLine value="fanout config allow-folder <ordner>" label="Befehl kopieren" />
+                Ordner mit deinen Videos freigeben:{' '}
+                <CodeLine value={`${cliCommand(setup.data.cli_path, setup.data.cli_bundled)} config allow-folder <ordner>`} label="Befehl kopieren" />
               </li>
               <li>Claude Desktop einrichten (Knopf unten) – oder für Claude Code:</li>
             </Steps>

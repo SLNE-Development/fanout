@@ -102,10 +102,12 @@ function useAssetBlob(asset: Asset, enabled: boolean) {
 
 /** Registers a font asset and returns the CSS family name to render samples with. */
 function useAssetFont(asset: Asset, enabled: boolean): string | null {
-  const blob = useAssetBlob(asset, enabled && asset.kind === 'font');
+  const isFont = asset.kind === 'font';
+  const blob = useAssetBlob(asset, enabled && isFont);
   const [family, setFamily] = useState<string | null>(null);
   useEffect(() => {
-    if (!blob.data) return;
+    // The query cache is shared with the image preview of the same asset, so a disabled query still sees its data.
+    if (!blob.data || !isFont) return;
     const name = `asset-${asset.id}`;
     const face = new FontFace(name, `url(${blob.data})`);
     face
@@ -115,7 +117,7 @@ function useAssetFont(asset: Asset, enabled: boolean): string | null {
         setFamily(name);
       })
       .catch(() => setFamily(null));
-  }, [blob.data, asset.id]);
+  }, [blob.data, asset.id, isFont]);
   return family;
 }
 

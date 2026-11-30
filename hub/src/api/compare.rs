@@ -50,7 +50,7 @@ pub async fn retention(State(state): State<AppState>, user: CurrentUser, Path(ta
     type Row = (Uuid, String, Option<String>, Option<DateTime<Utc>>, Option<i32>);
     let row: Option<Row> = sqlx::query_as(
         "select c.id, c.platform, t.remote_id, t.published_at, m.duration_ms
-         from post_targets t join channels c on c.id = t.channel_id join posts p on p.id = t.post_id left join media m on m.id = p.media_id
+         from post_targets t join channels c on c.id = t.channel_id join posts p on p.id = t.post_id left join media m on m.id = coalesce(t.media_id, p.media_id)
          where t.id = $1",
     )
     .bind(target_id)
@@ -153,7 +153,7 @@ pub async fn compare(State(state): State<AppState>, user: CurrentUser, Path(post
                     as followers_before,
                 md.duration_ms
          from post_targets t join channels c on c.id = t.channel_id join posts p on p.id = t.post_id
-         left join media md on md.id = p.media_id and p.kind = 'video'
+         left join media md on md.id = coalesce(t.media_id, p.media_id) and p.kind = 'video'
          left join lateral (select * from metric_snapshots m where m.target_id = t.id order by m.at desc limit 1) s on true
          where t.post_id = $1 order by c.platform, c.display_name",
     )

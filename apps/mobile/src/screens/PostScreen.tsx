@@ -23,6 +23,7 @@ const TARGET_STATUS: Record<Target['status'], string> = {
   scheduled: 'Geplant',
   uploading: 'Wird hochgeladen',
   processing: 'Wird verarbeitet',
+  manual: 'Von Hand posten',
   published: 'Veröffentlicht',
   failed: 'Fehlgeschlagen',
 };
@@ -34,6 +35,7 @@ function TargetCard({ post, target }: { post: Post; target: Target }) {
   const text = (o.description ?? '').trim() || post.description;
   const when = targetTime(post, target);
   const tags = Array.isArray(o.tags) ? o.tags : [];
+  const firstComment = typeof o.first_comment === 'string' ? o.first_comment.trim() : '';
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-3">
       <div className="flex items-center gap-2">
@@ -54,6 +56,19 @@ function TargetCard({ post, target }: { post: Post; target: Target }) {
           {tags.map((t) => (
             <Chip key={String(t)}>{String(t)}</Chip>
           ))}
+        </div>
+      )}
+      {firstComment && (
+        <div className="rounded-md bg-surface-sunken px-3 py-2">
+          <p className="mb-0.5 text-xs font-semibold text-muted">
+            Erster Kommentar
+            {target.first_comment?.status === 'done' && ' · gepostet'}
+            {target.first_comment?.status === 'failed' && ' · fehlgeschlagen'}
+          </p>
+          <p className="text-sm break-words whitespace-pre-wrap">{firstComment}</p>
+          {target.first_comment?.status === 'failed' && target.first_comment.error && (
+            <p className="mt-1 text-xs text-danger">{target.first_comment.error}</p>
+          )}
         </div>
       )}
       {target.error && <p className="text-sm text-danger">{target.error}</p>}
@@ -263,6 +278,7 @@ export function PostScreen({ id }: { id: string }) {
             playing={playing}
             canResolve={canEdit(me, p)}
             onSeek={(ms) => seekTo(videoRef.current, ms)}
+            hasVideo={hasVideo}
           />
         ) : (
           <div className="flex flex-col gap-2">

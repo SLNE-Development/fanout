@@ -6,8 +6,9 @@
  *   select    sharpness at the moments, pick the best non-duplicate segments to fill the target length
  *   music     synth preset fitted to the length (rendered locally, optionally saved to the asset library)
  *   cut       beat-synced cut of the segments onto the music grid (energy-matched)
- *   extras    optional steps other packages register (auto-reframe, subtitles …); skipped when missing
- *   project   the finished Project (clips, music with ducking, beat markers, optional sound design)
+ *   extras    steps registered by feature packages (auto-reframe, subtitles – see ./extras.ts)
+ *   sound     optional sound design (whoosh/impact stem at the cuts)
+ *   project   the finished Project (clips, music with ducking, beat markers)
  *
  * The draft post (render, upload, create, submit for review) is done by the screen with the user's session.
  * Everything here runs locally; no network except downloading library clips/assets from the Hub.
@@ -39,10 +40,12 @@ export type MakeVideoInput = {
   prompt: string;
   /** Sound effects at the cuts. */
   soundDesign: boolean;
+  /** Subtitles from the spoken words (when someone speaks and the speech model is on this computer). */
+  subtitles?: boolean;
   trust: Trust;
 };
 
-export type StepId = 'analyse' | 'select' | 'music' | 'cut' | 'extras' | 'project';
+export type StepId = 'analyse' | 'select' | 'music' | 'cut' | 'extras' | 'sound' | 'project';
 export type StepState = 'pending' | 'running' | 'done' | 'skipped' | 'failed';
 
 export const STEP_LABEL: Record<StepId, string> = {
@@ -51,6 +54,7 @@ export const STEP_LABEL: Record<StepId, string> = {
   music: 'Musik erzeugen',
   cut: 'Im Takt schneiden',
   extras: 'Format und Untertitel',
+  sound: 'Soundeffekte',
   project: 'Projekt zusammenstellen',
 };
 
@@ -61,12 +65,28 @@ export type Hooks = {
   isCancelled: () => boolean;
 };
 
-/** Optional step from another package (auto-reframe, subtitles). Must not throw for "not available". */
+export type MakeVideoExtraContext = {
+  input: MakeVideoInput;
+  trust: Trust;
+  onProgress: (f: number) => void;
+  /** Analysis of a clip's source (null when it could not be analysed). */
+  analysisFor: (source: MediaSource) => Analysis | null;
+  /** True when the clips are mostly not silent (someone speaks). */
+  speech: boolean;
+};
+
+/**
+ * Step from a feature package (auto-reframe, subtitles). Return the project unchanged when there is nothing to
+ * do; throw `SkipExtra` (or any error) to report the step as skipped – errors never stop the pipeline.
+ */
 export type MakeVideoExtra = {
   id: string;
   label: string;
-  run: (project: Project, ctx: { input: MakeVideoInput; trust: Trust; onProgress: (f: number) => void }) => Promise<Project>;
+  run: (project: Project, ctx: MakeVideoExtraContext) => Promise<Project>;
 };
+
+/** Thrown by an extra that cannot run here (e.g. the speech model is missing); the message is shown. */
+export class SkipExtra extends Error {}
 
 const extras: MakeVideoExtra[] = [];
 
@@ -196,7 +216,7 @@ export async function runMakeVideo(input: MakeVideoInput, h: Hooks): Promise<Mak
   const cut = beatCut(clips, facts, grid, { unit: 'energy', order: 'energy', alignMoments: false, endMs: Math.round(music.duration_ms) });
   h.onStep('cut', 'done', 1, `${cut.cuts.length} Schnitte`);
 
-  // 5. Project ------------------------------------------------------------------------------------------
+  // 5. Project (canvas, clips, music, markers) ------------------------------------------------------------------------------------------
   const dir = DIRECTION[input.direction];
   let project = newProject(dir.width, dir.height, 30);
   project.video = cut.clips;
@@ -209,32 +229,45 @@ export async function runMakeVideo(input: MakeVideoInput, h: Hooks): Promise<Mak
   project.audio = [musicTrack({ kind: 'path', path: music.path }, total, music.duration_ms, speech)];
   project = addMarkers(project, beatMarkers(grid, total), { origin: 'music' });
 
-  // 6. Extras (auto-reframe, subtitles) – only when those packages are installed ----------------------------
+  // 6. Extras (auto-reframe, subtitles) ---------------------------------------------------------------
   const extrasRun: string[] = [];
   const extrasSkipped: string[] = [];
-  if (!extras.length) h.onStep('extras', 'skipped', 1, 'Nicht installiert');
+  if (!extras.length) h.onStep('extras', 'skipped', 1, 'Nicht verfügbar');
   else {
     h.onStep('extras', 'running', 0);
     for (const [i, x] of extras.entries()) {
       check(h);
       try {
-        project = await x.run(project, { input, trust, onProgress: (f) => h.onStep('extras', 'running', (i + f) / extras.length, x.label) });
+        project = await x.run(project, {
+          input,
+          trust,
+          analysisFor: analysisBySource,
+          speech,
+          onProgress: (f) => h.onStep('extras', 'running', (i + f) / extras.length, x.label),
+        });
         extrasRun.push(x.label);
-      } catch {
-        extrasSkipped.push(x.label);
+      } catch (err) {
+        if (h.isCancelled()) throw new Cancelled();
+        extrasSkipped.push(err instanceof SkipExtra && err.message ? `${x.label} (${err.message})` : x.label);
       }
     }
     h.onStep('extras', 'done', 1, extrasSkipped.length ? `Übersprungen: ${extrasSkipped.join(', ')}` : undefined);
   }
 
-  h.onStep('project', 'running', 0);
-  if (input.soundDesign) {
+  // 7. Sound design (editor/music: whoosh at the cuts, impact at text overlays) ---------------------------
+  if (!input.soundDesign) h.onStep('sound', 'skipped', 1, 'Nicht gewählt');
+  else {
+    check(h);
+    h.onStep('sound', 'running', 0);
     const markers = soundDesignMarkers(cutTimes(project.video ?? []), project.overlays ?? [], total, { cut: 'whoosh', text: 'impact', riserToDrop: false, intensity: 0.45 });
-    if (markers.length) {
-      const sfx = await synth.sfx(markers, total, 7).catch(() => null);
-      if (sfx) project.audio = [...(project.audio ?? []), musicTrack({ kind: 'path', path: sfx.path }, total, total, false, 'sfx')];
-    }
+    const sfx = markers.length ? await synth.sfx(markers, total, 7).catch(() => null) : null;
+    if (sfx) {
+      project.audio = [...(project.audio ?? []), musicTrack({ kind: 'path', path: sfx.path }, total, total, false, 'sfx')];
+      h.onStep('sound', 'done', 1, `${markers.length} Effekte`);
+    } else h.onStep('sound', 'skipped', 1, markers.length ? 'Konnten nicht erzeugt werden' : 'Keine Schnitte');
   }
+
+  h.onStep('project', 'running', 0);
   h.onStep('project', 'done');
   return { project, music, song, segments, extrasRun, extrasSkipped };
 }

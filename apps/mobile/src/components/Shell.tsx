@@ -42,7 +42,8 @@ const TABS = [
 function useQueueCount(): number {
   const posts = useQuery({ queryKey: keys.posts('in_review'), queryFn: () => api.posts({ status: 'in_review' }) });
   const proposals = useQuery({ queryKey: keys.proposals('pending'), queryFn: () => api.proposals('pending') });
-  return (posts.data?.length ?? 0) + (proposals.data?.length ?? 0);
+  const tasks = useQuery({ queryKey: keys.manualTasks, queryFn: () => api.manualTasks('open') });
+  return (posts.data?.length ?? 0) + (proposals.data?.length ?? 0) + (tasks.data?.length ?? 0);
 }
 
 function BottomNav() {

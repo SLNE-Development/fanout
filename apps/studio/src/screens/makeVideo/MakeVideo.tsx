@@ -16,7 +16,7 @@ import { cn } from '@fanout/ui/cn';
 import { useQuery } from '@tanstack/react-query';
 import { open } from '@tauri-apps/plugin-dialog';
 import { Check, CircleDashed, Clapperboard, Film, FolderOpen, Library, Minus, Square, Trash2, X } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Main } from '../../components/Shell';
 import { SwitchField } from '../../components/ui';
 import { VIDEO_EXTENSIONS } from '../../lib/constants';
@@ -32,6 +32,7 @@ import { AssetPicker, type PickedFile } from '../composer/editor/AssetPicker';
 import { rememberSong, saveToLibrary } from '../composer/editor/music/shared';
 import { rememberSaved } from '../composer/editor/persistence';
 import { resolveProject } from '../composer/editor/resolve';
+import './extras';
 import { DIRECTION, STEP_LABEL, runMakeVideo, type Direction, type MakeVideoInput, type StepId, type StepState } from './pipeline';
 
 type PostStep = 'library' | 'render' | 'upload' | 'post';
@@ -43,7 +44,7 @@ const POST_LABEL: Record<PostStep, string> = {
 };
 type Row = { id: StepId | PostStep; label: string; state: StepState; fraction?: number; note?: string };
 
-const PIPELINE_STEPS: StepId[] = ['analyse', 'select', 'music', 'cut', 'extras', 'project'];
+const PIPELINE_STEPS: StepId[] = ['analyse', 'select', 'music', 'cut', 'extras', 'sound', 'project'];
 
 class Stop extends Error {}
 
@@ -60,9 +61,16 @@ export function MakeVideo() {
   const [seconds, setSeconds] = useState(DIRECTION.reels.seconds);
   const [prompt, setPrompt] = useState('');
   const [soundDesign, setSoundDesign] = useState(false);
+  const [subtitles, setSubtitles] = useState(true);
   const [renderVideo, setRenderVideo] = useState(true);
   const [submit, setSubmit] = useState(false);
   const [rows, setRows] = useState<Row[] | null>(null);
+  // The progress card appears below the form – bring it into view when a run starts.
+  const progressRef = useRef<HTMLElement>(null);
+  const showsProgress = rows !== null;
+  useEffect(() => {
+    if (showsProgress) progressRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [showsProgress]);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cancelled = useRef(false);
@@ -100,7 +108,7 @@ export function MakeVideo() {
       ...PIPELINE_STEPS.map((id) => ({ id, label: STEP_LABEL[id], state: 'pending' as const })),
       ...postSteps.map((id) => ({ id, label: POST_LABEL[id], state: 'pending' as const })),
     ]);
-    const input: MakeVideoInput = { clips: clips.map((c) => ({ source: c.source, name: c.name })), style, targetSeconds: seconds, direction, prompt, soundDesign, trust: 'trusted' };
+    const input: MakeVideoInput = { clips: clips.map((c) => ({ source: c.source, name: c.name })), style, targetSeconds: seconds, direction, prompt, soundDesign, subtitles, trust: 'trusted' };
     const check = () => {
       if (cancelled.current) throw new Stop();
     };
@@ -247,16 +255,23 @@ export function MakeVideo() {
               <Textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={2} disabled={running} />
             </Field>
             <SwitchField label="Soundeffekte an den Schnitten" checked={soundDesign} onChange={setSoundDesign} disabled={running} />
+            <SwitchField
+              label="Untertitel, wenn jemand spricht"
+              help="Die Sprache wird auf diesem Computer erkannt. Bei TikTok, Reels und Shorts werden sie eingebrannt."
+              checked={subtitles}
+              onChange={setSubtitles}
+              disabled={running}
+            />
             <SwitchField label="Fertiges Video erstellen und hochladen" help="Damit das Team es gleich ansehen kann." checked={renderVideo} onChange={setRenderVideo} disabled={running} />
             <SwitchField label="Direkt zur Freigabe einreichen" checked={submit} onChange={setSubmit} disabled={running} />
           </CardBody>
         </Card>
 
         {rows && (
-          <Card>
+          <Card ref={progressRef}>
             <CardHeader title="Fortschritt" actions={running && <Button size="sm" variant="ghost" onClick={cancel}><Square />Abbrechen</Button>} />
             <CardBody className="flex flex-col gap-2">
-              <Progress value={overall} label="Gesamtfortschritt" />
+              <Progress value={overall * 100} label="Gesamtfortschritt" />
               <ol className="flex flex-col gap-1">
                 {rows.map((r) => (
                   <li key={r.id} className={cn('flex items-center gap-2 text-ui', r.state === 'pending' && 'text-muted')}>

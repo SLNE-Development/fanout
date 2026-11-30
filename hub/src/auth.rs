@@ -116,7 +116,10 @@ fn same_origin(parts: &Parts, state: &AppState) -> bool {
 
 /// The origin part of the CSRF check, also used for the OAuth consent form.
 pub fn is_same_origin_write(headers: &HeaderMap, state: &AppState) -> bool {
-    if let Some(origin) = headers.get(ORIGIN).and_then(|v| v.to_str().ok()) {
+    // Browsers send `Origin: null` for form posts from pages with a no-referrer policy (and from sandboxed or
+    // privacy-hardened contexts). That says nothing about the origin, so it falls back to `Sec-Fetch-Site`, which
+    // the browser sets itself and scripts cannot forge: a cross-site post still says `cross-site` there.
+    if let Some(origin) = headers.get(ORIGIN).and_then(|v| v.to_str().ok()).filter(|o| !o.trim().eq_ignore_ascii_case("null")) {
         return state.cfg.is_allowed_origin(origin);
     }
     headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()).is_some_and(|v| v.eq_ignore_ascii_case("same-origin"))
@@ -135,14 +138,18 @@ impl<S: Send + Sync> FromRequestParts<S> for PeerIp {
 
 /// Writes an agent token may send outside `/api/commands` (and `/mcp`): only the binary uploads, which have no
 /// command. Everything else that changes data goes through the commands, so the approval gate cannot be skipped.
-const AGENT_WRITE_PATHS: [&str; 2] = ["/api/media", "/api/assets"];
+/// The chunked upload sessions (`/api/uploads`, `/api/uploads/{id}/…`) count as uploads too.
+const AGENT_WRITE_PATHS: [&str; 3] = ["/api/media", "/api/assets", "/api/uploads"];
 
 fn agent_may_call(parts: &Parts) -> bool {
     if matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS) {
         return true;
     }
     let path = parts.extensions.get::<OriginalUri>().map_or_else(|| parts.uri.path().to_owned(), |u| u.0.path().to_owned());
-    path == "/mcp" || path.starts_with("/api/commands/") || AGENT_WRITE_PATHS.contains(&path.as_str())
+    path == "/mcp"
+        || path.starts_with("/api/commands/")
+        || AGENT_WRITE_PATHS.contains(&path.as_str())
+        || path.strip_prefix("/api/uploads/").is_some_and(|rest| !rest.is_empty() && !rest.contains(".."))
 }
 
 /// `(token id, kind, scopes, user id, email, name)` of an API token.

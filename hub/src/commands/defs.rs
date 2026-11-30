@@ -91,6 +91,10 @@ struct TargetIn {
     /// Eigener Veröffentlichungszeitpunkt für diesen Kanal (optional).
     #[serde(skip_serializing_if = "Option::is_none")]
     scheduled_at: Option<DateTime<Utc>>,
+    /// Eigenes Video nur für diesen Kanal (Media-ID, z. B. eine Fassung im passenden Format). Fehlt das Feld,
+    /// bleibt die bisherige Datei des Kanals (außer das Video des Posts wechselt); null = das Video des Posts.
+    #[serde(default, deserialize_with = "double_option", skip_serializing_if = "Option::is_none")]
+    media_id: Option<Option<Uuid>>,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema, Clone, Copy)]
@@ -370,6 +374,10 @@ mod schema {
         remote_url: Option<String>,
         error: Option<String>,
         published_at: Option<DateTime<Utc>>,
+        /// Eigenes Video dieses Kanals; null = das Video des Posts.
+        media_id: Option<Uuid>,
+        /// Die Datei, die dieser Kanal veröffentlicht (eigenes Video, sonst das des Posts).
+        media: Option<MediaOut>,
     }
 
     #[derive(JsonSchema)]
@@ -439,9 +447,16 @@ mod schema {
 
     #[derive(JsonSchema)]
     pub struct UploadInfo {
+        /// Erster Schritt des empfohlenen Upload-Ablaufs (Upload-Sitzung anlegen).
         method: String,
         url: String,
         headers: BTreeMap<String, String>,
+        /// JSON-Body für das Anlegen der Upload-Sitzung (size = Dateigröße in Bytes ergänzen).
+        body: Value,
+        /// Alle Schritte des Ablaufs in Teilen (Sitzung, Teile, Abschluss).
+        steps: Vec<String>,
+        /// Alternative für kleine Dateien: die ganze Datei in einem Request (scheitert hinter Proxys bei großen Dateien).
+        single_request: Value,
         /// Hinweise zum Upload.
         notes: String,
     }
@@ -490,7 +505,7 @@ async fn duplicate(state: AppState, user: CurrentUser, id: Uuid) -> AppResult<Va
         .as_array()
         .into_iter()
         .flatten()
-        .map(|t| json!({ "channel_id": t["channel"]["id"], "options": t["options"] }))
+        .map(|t| json!({ "channel_id": t["channel"]["id"], "options": t["options"], "media_id": t["media_id"] }))
         .collect();
     let input = json!({
         "title": format!("Kopie: {title}"),
@@ -522,24 +537,52 @@ async fn media_get(state: AppState, user: CurrentUser, id: Uuid) -> AppResult<Va
 }
 
 fn upload_info(state: &AppState, user: &CurrentUser, input: MediaUploadIn) -> AppResult<Value> {
-    let permission = if input.target == UploadTarget::Asset { "asset.upload" } else { "post.create" };
-    user.grants.require_anywhere(permission)?;
-    let mut url = state.cfg.public_base_url.clone();
-    url.set_path(if input.target == UploadTarget::Asset { "/api/assets" } else { "/api/media" });
+    let asset = input.target == UploadTarget::Asset;
+    user.grants.require_anywhere(if asset { "asset.upload" } else { "post.create" })?;
+    let base = state.cfg.public_base_url.as_str().trim_end_matches('/').to_owned();
+    let mut single = state.cfg.public_base_url.clone();
+    single.set_path(if asset { "/api/assets" } else { "/api/media" });
     {
-        let mut q = url.query_pairs_mut();
+        let mut q = single.query_pairs_mut();
         q.append_pair("filename", &input.filename);
-        if let (UploadTarget::Asset, Some(folder)) = (input.target, input.folder_id) {
+        if let (true, Some(folder)) = (asset, input.folder_id) {
             q.append_pair("folder_id", &folder.to_string());
         }
     }
     let content_type = crate::storage::content_type_for(&input.filename, None);
+    let mut body = json!({
+        "kind": if asset { "asset" } else { "media" },
+        "filename": input.filename,
+        "content_type": content_type,
+        "size": "<Dateigröße in Bytes>",
+        "part_size": crate::api::uploads::DEFAULT_PART_SIZE,
+    });
+    if let (true, Some(folder)) = (asset, input.folder_id) {
+        body["folder_id"] = json!(folder);
+    }
+    let part = crate::api::uploads::DEFAULT_PART_SIZE;
     Ok(json!({
         "method": "POST",
-        "url": url.to_string(),
-        "headers": { "Authorization": "Bearer <dein Token>", "Content-Type": content_type },
-        "notes": "Die Datei als rohen Request-Body senden (kein multipart). Optional duration_ms, width und height als \
-                  Query-Parameter anhängen. Die Antwort enthält die ID, die bei post.create/post.update als media_id dient.",
+        "url": format!("{base}/api/uploads"),
+        "headers": { "Authorization": "Bearer <dein Token>", "Content-Type": "application/json" },
+        "body": body,
+        "steps": [
+            format!("1. POST {base}/api/uploads mit dem JSON-Body → Sitzung mit id, part_size und part_count."),
+            format!("2. Die Datei in Stücke von part_size Bytes ({} MiB, das letzte Stück ist der Rest) teilen und jedes als rohen Body \
+                     senden: PUT {base}/api/uploads/<id>/parts/<n> (n ab 1, Reihenfolge egal, ein Teil darf wiederholt werden).",
+                    part / 1024 / 1024),
+            format!("3. Nach einem Fehler GET {base}/api/uploads/<id> → parts zeigt, welche Teile schon angekommen sind; nur die fehlenden erneut senden."),
+            format!("4. POST {base}/api/uploads/<id>/complete → die Mediendatei bzw. das Asset (wie beim Einzel-Upload). DELETE {base}/api/uploads/<id> bricht ab."),
+        ],
+        "single_request": {
+            "method": "POST",
+            "url": single.to_string(),
+            "headers": { "Authorization": "Bearer <dein Token>", "Content-Type": content_type },
+        },
+        "notes": "Empfohlen ist der Upload in Teilen: Jeder Request bleibt klein und kurz, so scheitern große Videos nicht an \
+                  Proxy-Zeitlimits. Für kleine Dateien (wenige MB) reicht single_request: die Datei als rohen Request-Body senden \
+                  (kein multipart). duration_ms, width und height gehören in den Sitzungs-Body bzw. als Query-Parameter an \
+                  single_request. Die Antwort enthält die ID, die bei post.create/post.update als media_id dient.",
     }))
 }
 
@@ -566,14 +609,11 @@ async fn visible_post(state: &AppState, user: &CurrentUser, id: Uuid) -> AppResu
         .into_iter()
         .map(|(c,)| c)
         .collect();
-    let visible = user.grants.has("post.view") || channels.iter().any(|c| user.grants.has_on("post.view", *c));
-    if visible { Ok((created_by, channels)) } else { Err(AppError::NotFound) }
+    if crate::api::posts::visible_to(user, created_by, &channels) { Ok((created_by, channels)) } else { Err(AppError::NotFound) }
 }
 
-/// The permission holds on every channel of the post (globally when it has none) – as in the post handlers.
-fn on_all(user: &CurrentUser, permission: &str, channels: &[Uuid]) -> bool {
-    if channels.is_empty() { user.grants.has(permission) } else { channels.iter().all(|c| user.grants.has_on(permission, *c)) }
-}
+// Permission checks shared with the post handlers (own channel-less drafts: see `on_post`).
+use crate::api::posts::{on_all, on_post};
 
 fn forbid_unless(ok: bool) -> AppResult<()> {
     if ok { Ok(()) } else { Err(AppError::Forbidden) }
@@ -583,8 +623,8 @@ fn forbid_unless(ok: bool) -> AppResult<()> {
 fn post_check(permission: &'static str) -> impl Fn(AppState, CurrentUser, Value) -> super::CheckFuture + Send + Sync + 'static {
     move |s, u, v| {
         Box::pin(async move {
-            let (_, channels) = visible_post(&s, &u, id_of(&v, "id")?).await?;
-            forbid_unless(on_all(&u, permission, &channels))
+            let (created_by, channels) = visible_post(&s, &u, id_of(&v, "id")?).await?;
+            forbid_unless(on_post(&u, permission, created_by, &channels))
         })
     }
 }
@@ -598,10 +638,10 @@ fn post_update_check(s: AppState, u: CurrentUser, v: Value) -> super::CheckFutur
             .map(|t| t.iter().filter_map(|t| t["channel_id"].as_str().and_then(|c| Uuid::parse_str(c).ok())).collect())
             .unwrap_or_default();
         if v.get("targets").is_some_and(|t| !t.is_null()) {
-            forbid_unless(on_all(&u, "post.create", &new))?;
+            forbid_unless(on_post(&u, "post.create", created_by, &new))?;
         }
         channels.extend(new);
-        let own = created_by == u.id && on_all(&u, "post.edit.own", &channels);
+        let own = created_by == u.id && on_post(&u, "post.edit.own", created_by, &channels);
         forbid_unless(own || on_all(&u, "post.edit.any", &channels))
     })
 }

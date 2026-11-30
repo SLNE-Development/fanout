@@ -254,10 +254,20 @@ impl<'a> Builder<'a> {
         )
     }
 
-    /// Video and audio labels for a segment.
-    fn segment(&mut self, seg: &Segment) -> (Option<String>, String) {
+    /// Frames between two timeline positions. Segments are cut to whole frames from their *cumulative*
+    /// timeline position, so per-clip rounding never adds up (A/V drift, cuts drifting off the beat).
+    fn frames_between(&self, start_ms: u64, end_ms: u64) -> u64 {
+        let f = |ms: u64| (ms as f64 * self.fps / 1000.0).round() as u64;
+        f(end_ms).saturating_sub(f(start_ms)).max(1)
+    }
+
+    /// Video and audio labels for a segment; the video is `frames` long.
+    fn segment(&mut self, seg: &Segment, frames: u64) -> (Option<String>, String) {
         let src_s = secs(seg.src_len_ms);
-        let out_s = secs(seg.out_ms());
+        // The audio is exactly as long as the video frames: `concat` starts each segment after its longest
+        // stream, so any difference opens gaps that `-r` fills with duplicated frames (or silence).
+        let samples = (frames as f64 * 48_000.0 / self.fps).round() as u64;
+        let a_end = format!("end_sample={samples}");
         let pre = if seg.facts.is_image {
             vec![
                 "-loop".into(),
@@ -333,7 +343,10 @@ impl<'a> Builder<'a> {
             }
             f.push("format=yuv420p".into());
             f.push("setsar=1".into());
-            f.push(format!("trim=duration={out_s}"));
+            // `trim=duration` keeps every frame that *starts* before the end, i.e. rounds each clip up to
+            // whole frames: with many short clips the picture fell behind the (exact) audio, music and
+            // subtitles – 78 ms after 8 cuts at 30 fps.
+            f.push(format!("trim=end_frame={frames}"));
             let l = self.label("v");
             self.chain(format!("{}{l}", f.join(",")));
             Some(l)
@@ -342,12 +355,12 @@ impl<'a> Builder<'a> {
         let al = self.label("a");
         if seg.facts.has_audio {
             self.chain(format!(
-                "[{k}:a]asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo{},volume={},apad,atrim=end={out_s}{al}",
+                "[{k}:a]asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo{},volume={},apad,atrim={a_end}{al}",
                 atempo_chain(seg.speed),
                 num(seg.volume as f64)
             ));
         } else {
-            self.chain(format!("anullsrc=r=48000:cl=stereo,atrim=end={out_s}{al}"));
+            self.chain(format!("anullsrc=r=48000:cl=stereo,atrim={a_end}{al}"));
         }
         (video, al)
     }
@@ -519,10 +532,21 @@ pub fn build(project: &Project, facts: &Facts, opts: &GraphOptions) -> Result<Pl
 
     // --- main timeline -------------------------------------------------------------------------
     let mut parts = Vec::new();
+    let mut cursor = 0u64;
     for (i, clip) in project.video.iter().enumerate() {
         let seg = clip_segment(clip, facts, i)?;
-        let (v, a) = b.segment(&seg);
-        parts.push((v, a, seg.out_ms(), seg.crossfade_ms));
+        let len = seg.out_ms();
+        // Same overlap rule as `join`.
+        let xf = if i == 0 {
+            0
+        } else {
+            seg.crossfade_ms.min(cursor / 2).min(len / 2)
+        };
+        let start = cursor - xf;
+        let frames = b.frames_between(start, start + len);
+        cursor = start + len;
+        let (v, a) = b.segment(&seg, frames);
+        parts.push((v, a, len, seg.crossfade_ms));
     }
     if parts.is_empty() {
         return Err(MediaError::InvalidProject(vec![
@@ -554,33 +578,14 @@ pub fn build(project: &Project, facts: &Facts, opts: &GraphOptions) -> Result<Pl
             match o.kind {
                 OverlayKind::Text => {
                     let Some(t) = &o.text else { continue };
-                    let file = opts.work_dir.join(format!("text_{i}.txt"));
-                    b.files.push((file.clone(), t.text.clone()));
                     let font = t.font_file.as_deref().map(Path::new).or(opts.default_font);
-                    let size = ((t.font_size as f64) * px).round().max(4.0) as u32;
-                    let x = match t.align {
-                        TextAlign::Left => format!("{rx}"),
-                        TextAlign::Center => format!("{rx}+({rw}-text_w)/2"),
-                        TextAlign::Right => format!("{rx}+{rw}-text_w"),
-                    };
-                    let y = format!("{ry}+({rh}-text_h)/2");
-                    let mut f = format!(
-                        "drawtext=textfile={}:expansion=none:fontsize={size}:fontcolor={}:x={}:y={}:enable={enable}",
-                        fpath(&file),
-                        color_arg(&t.color, 1.0),
-                        fv(&x),
-                        fv(&y)
-                    );
-                    if let Some(font) = font {
-                        f.push_str(&format!(":fontfile={}", fpath(font)));
-                    }
-                    if let Some(bc) = &t.box_color {
-                        f.push_str(&format!(
-                            ":box=1:boxcolor={}:boxborderw={}",
-                            color_arg(bc, 1.0),
-                            (size / 4).max(2)
-                        ));
-                    }
+                    let wanted = ((t.font_size as f64) * px).round().max(4.0);
+                    // Wrap into the box (drawtext never wraps); keep a little room for the box border.
+                    let measure = super::text::Measure::new(font);
+                    let (fit, lines) =
+                        super::text::layout(&t.text, wanted, rw as f64 * 0.94, rh as f64, &measure);
+                    let size = fit.round().max(4.0) as u32;
+                    let line_h = (size as f64 * super::text::LINE_HEIGHT).round() as i64;
                     let alpha = match &fade {
                         Some(fd) => format!(
                             "{}*min(1,min((t-{})/{fd},({}-t)/{fd}))",
@@ -590,10 +595,47 @@ pub fn build(project: &Project, facts: &Facts, opts: &GraphOptions) -> Result<Pl
                         ),
                         None => num(o.opacity as f64),
                     };
-                    f.push_str(&format!(":alpha={}", fv(&alpha)));
-                    let l = b.label("v");
-                    b.chain(format!("{base}{f}{l}"));
-                    base = l;
+                    // One drawtext per line, each aligned on its own width.
+                    for (li, line) in lines.iter().enumerate() {
+                        let file = if li == 0 {
+                            opts.work_dir.join(format!("text_{i}.txt"))
+                        } else {
+                            opts.work_dir.join(format!("text_{i}_{li}.txt"))
+                        };
+                        b.files.push((file.clone(), line.clone()));
+                        let x = match t.align {
+                            TextAlign::Left => format!("{rx}"),
+                            TextAlign::Center => format!("{rx}+({rw}-text_w)/2"),
+                            TextAlign::Right => format!("{rx}+{rw}-text_w"),
+                        };
+                        let y = if lines.len() == 1 {
+                            format!("{ry}+({rh}-text_h)/2")
+                        } else {
+                            let block = line_h * lines.len() as i64;
+                            format!("{}", ry + (rh as i64 - block) / 2 + li as i64 * line_h)
+                        };
+                        let mut f = format!(
+                            "drawtext=textfile={}:expansion=none:fontsize={size}:fontcolor={}:x={}:y={}:enable={enable}",
+                            fpath(&file),
+                            color_arg(&t.color, 1.0),
+                            fv(&x),
+                            fv(&y)
+                        );
+                        if let Some(font) = font {
+                            f.push_str(&format!(":fontfile={}", fpath(font)));
+                        }
+                        if let Some(bc) = &t.box_color {
+                            f.push_str(&format!(
+                                ":box=1:boxcolor={}:boxborderw={}",
+                                color_arg(bc, 1.0),
+                                (size / 4).max(2)
+                            ));
+                        }
+                        f.push_str(&format!(":alpha={}", fv(&alpha)));
+                        let l = b.label("v");
+                        b.chain(format!("{base}{f}{l}"));
+                        base = l;
+                    }
                 }
                 OverlayKind::Image | OverlayKind::Video | OverlayKind::Broll => {
                     let Some(src) = &o.source else { continue };
@@ -812,15 +854,20 @@ pub fn build(project: &Project, facts: &Facts, opts: &GraphOptions) -> Result<Pl
     let mut total_ms = main_ms;
     if project.intro.is_some() || project.outro.is_some() {
         let mut parts = Vec::new();
+        let mut before = 0u64;
         if let Some(r) = &project.intro {
             let seg = ref_segment(r, facts, "intro")?;
-            let (sv, sa) = b.segment(&seg);
+            let frames = b.frames_between(0, seg.out_ms());
+            let (sv, sa) = b.segment(&seg, frames);
             parts.push((sv, sa, seg.out_ms(), 0));
+            before = seg.out_ms();
         }
         parts.push((v.clone(), a.clone(), main_ms, 0));
         if let Some(r) = &project.outro {
             let seg = ref_segment(r, facts, "outro")?;
-            let (sv, sa) = b.segment(&seg);
+            let start = before + main_ms;
+            let frames = b.frames_between(start, start + seg.out_ms());
+            let (sv, sa) = b.segment(&seg, frames);
             parts.push((sv, sa, seg.out_ms(), 0));
         }
         let (jv, ja, len) = b.join(parts);
@@ -1012,14 +1059,66 @@ mod tests {
         assert_eq!(plan.inputs.len(), 2);
         assert_eq!(plan.inputs[0].pre_args, ["-ss", "1", "-t", "2"]);
         let expected = "\
-[0:v]setpts=PTS-STARTPTS,fps=30,scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,format=yuv420p,setsar=1,trim=duration=2[v1];
-[0:a]asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=1,apad,atrim=end=2[a2];
-[1:v]setpts=PTS-STARTPTS,fps=30,scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,format=yuv420p,setsar=1,trim=duration=1[v3];
-anullsrc=r=48000:cl=stereo,atrim=end=1[a4];
+[0:v]setpts=PTS-STARTPTS,fps=30,scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,format=yuv420p,setsar=1,trim=end_frame=60[v1];
+[0:a]asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=1,apad,atrim=end_sample=96000[a2];
+[1:v]setpts=PTS-STARTPTS,fps=30,scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,format=yuv420p,setsar=1,trim=end_frame=30[v3];
+anullsrc=r=48000:cl=stereo,atrim=end_sample=48000[a4];
 [v1][a2][v3][a4]concat=n=2:v=1:a=1[v5][a6];
 [v5]format=yuv420p[vout];
 [a6]anull[aout]";
         assert_eq!(plan.filter, expected);
+    }
+
+    /// Regression: eight 1818 ms clips (one bar at 132 BPM) at 30 fps were cut to 55 frames each (440 in
+    /// total = 14.67 s) while audio, music and subtitles run 14.544 s – the picture drifted 2–3 frames
+    /// late by the last cut. Cumulative rounding keeps the total at round(14.544 s × 30) = 436 frames and
+    /// every cut within half a frame of its timeline time.
+    #[test]
+    fn many_short_clips_do_not_drift() {
+        let mut p = Project::new(1080, 1920, 30.0);
+        for _ in 0..8 {
+            p.video.push(clip("a.mp4", 0, 1818));
+        }
+        p.audio_fx.loudness_lufs = None;
+        let plan = plan(&p, Preset::Reels, LoudnormStage::Off, false);
+        let frames: Vec<u64> = plan
+            .filter
+            .split("trim=end_frame=")
+            .skip(1)
+            .map(|r| {
+                r.split(|c: char| !c.is_ascii_digit())
+                    .next()
+                    .unwrap()
+                    .parse()
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(frames.len(), 8);
+        assert_eq!(frames.iter().sum::<u64>(), 436);
+        // Audio segments match their video exactly (concat would otherwise open gaps that the encoder's
+        // `-r` fills with duplicated frames).
+        let samples: Vec<u64> = plan
+            .filter
+            .split("end_sample=")
+            .skip(1)
+            .map(|r| {
+                r.split(|c: char| !c.is_ascii_digit())
+                    .next()
+                    .unwrap()
+                    .parse()
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(samples, frames.iter().map(|f| f * 1600).collect::<Vec<_>>());
+        let mut acc = 0u64;
+        for (i, f) in frames.iter().enumerate() {
+            acc += f;
+            let cut_ms = (i as f64 + 1.0) * 1818.0;
+            assert!(
+                (acc as f64 * 1000.0 / 30.0 - cut_ms).abs() <= 1000.0 / 60.0 + 1e-9,
+                "cut {i}"
+            );
+        }
     }
 
     #[test]
@@ -1160,10 +1259,13 @@ anullsrc=r=48000:cl=stereo,atrim=end=1[a4];
             f.contains(r"overlay=x=0:y=0:eof_action=pass:enable=between(t\,4\,6)"),
             "{f}"
         );
-        assert!(
-            f.contains(r"subtitles=filename=C\\:/subs/a\\\'b.ass:fontsdir=C\\:/subs"),
-            "{f}"
-        );
+        // `C:\subs\a'b.ass` only has a parent folder on Windows; elsewhere the backslashes belong to the name.
+        let expected = if cfg!(windows) {
+            r"subtitles=filename=C\\:/subs/a\\\'b.ass:fontsdir=C\\:/subs["
+        } else {
+            r"subtitles=filename=C\\:/subs/a\\\'b.ass["
+        };
+        assert!(f.contains(expected), "{f}");
         assert!(
             f.contains("scale=192:-2,format=rgba,colorchannelmixer=aa=0.5"),
             "{f}"

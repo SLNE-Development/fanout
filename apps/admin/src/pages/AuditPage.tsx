@@ -1,3 +1,4 @@
+import { Badge } from '@fanout/ui/components/badge';
 import { Button } from '@fanout/ui/components/button';
 import { EmptyState, ErrorState, InlineError, LoadingState, Spinner } from '@fanout/ui/components/state';
 import { RelativeTime } from '@fanout/ui/components/time';
@@ -13,11 +14,33 @@ import { auditActionLabel } from '../labels';
 
 const PAGE_SIZE = 100;
 
+/** Marks entries made by an agent (agent token, MCP) or through a personal access token. */
+export function ActorKindBadge({ entry }: { entry: AuditEntry }) {
+  if (entry.actor_kind === 'agent')
+    return (
+      <Badge tone="accent" title="Über einen Assistenten (Agent-Token oder MCP-Verbindung) ausgeführt">
+        Assistent
+      </Badge>
+    );
+  if (entry.actor_kind === 'human')
+    return (
+      <Badge tone="muted" title="Mit einem persönlichen Zugangstoken (Skript oder CLI) ausgeführt">
+        Token
+      </Badge>
+    );
+  return null;
+}
+
 /** "Lena Hoffmann hat einen Post geplant · Winter-Drop Teaser" – used here and in the System preview. */
 export function AuditText({ entry }: { entry: AuditEntry }) {
   return (
     <span className="min-w-0">
       <b className="font-semibold">{entry.actor ? entry.actor.name : 'System'}</b>{' '}
+      {entry.actor_kind === 'agent' || entry.actor_kind === 'human' ? (
+        <>
+          <ActorKindBadge entry={entry} />{' '}
+        </>
+      ) : null}
       <span className="text-muted" title={entry.action}>
         {auditActionLabel(entry.action)}
       </span>
@@ -96,7 +119,10 @@ export function AuditPage() {
                     <Td>
                       {e.actor ? (
                         <div className="min-w-0">
-                          <div className="font-semibold">{e.actor.name}</div>
+                          <div className="flex items-center gap-1.5 font-semibold">
+                            {e.actor.name}
+                            <ActorKindBadge entry={e} />
+                          </div>
                           <div className="text-xs text-muted">{e.actor.email}</div>
                         </div>
                       ) : (
