@@ -248,7 +248,7 @@ export function Inbox() {
 
   return (
     <>
-      <Sidebar label="Filter">
+      <Sidebar collapseKey="inbox" label="Filter">
         <SectionLabel className="mt-3">Status</SectionLabel>
         <div className="flex flex-col gap-2.5 px-3">
           <Segmented

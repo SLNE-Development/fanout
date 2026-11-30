@@ -343,7 +343,7 @@ export function Series() {
 
   return (
     <>
-      <Sidebar label="Serien">
+      <Sidebar collapseKey="series" label="Serien">
         <PanelHeader
           title="Serien"
           actions={

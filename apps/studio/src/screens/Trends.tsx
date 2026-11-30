@@ -162,7 +162,7 @@ function TrendsView({ canManage, canCreateIdea }: { canManage: boolean; canCreat
 
   return (
     <>
-      <Sidebar label="Beobachtungslisten">
+      <Sidebar collapseKey="trends" label="Beobachtungslisten">
         <PanelHeader
           title="Beobachtungslisten"
           actions={

@@ -133,7 +133,7 @@ export function Library() {
 
   return (
     <>
-      <Sidebar label="Kampagnen und Filter">
+      <Sidebar label="Kampagnen und Filter" collapseKey="library">
         <PanelHeader title="Kampagnen" />
         <div className="flex flex-col gap-3.5 px-2.5 pb-2">
           <SearchField value={query} onChange={setQuery} placeholder="Posts suchen…" label="Posts suchen" />

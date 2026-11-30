@@ -362,7 +362,7 @@ export function Assets() {
 
   return (
     <>
-      <Sidebar label="Asset-Ordner">
+      <Sidebar collapseKey="assets" label="Asset-Ordner">
         <PanelHeader title="Assets" />
         <div className="flex flex-col gap-3.5 px-2.5 pb-2">
           <SearchField value={query} onChange={setQuery} placeholder="Name oder Tag…" label="Assets suchen" />

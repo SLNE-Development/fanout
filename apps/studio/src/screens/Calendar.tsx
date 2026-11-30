@@ -339,7 +339,7 @@ export function Calendar() {
 
   return (
     <>
-      <Sidebar label="Monat, Filter und Entwürfe">
+      <Sidebar collapseKey="calendar" label="Monat, Filter und Entwürfe">
         <div className="px-2.5 pt-3 pb-2">
           <MonthGrid
             key={`${weekStart.getFullYear()}-${weekStart.getMonth()}`}
