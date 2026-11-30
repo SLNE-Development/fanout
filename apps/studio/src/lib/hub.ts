@@ -3,6 +3,7 @@
  * adds the bearer token – the token never reaches JavaScript.
  */
 import { invoke } from '@tauri-apps/api/core';
+import type { Project } from './project';
 
 // ---------------------------------------------------------------------------------------------------------
 // Shared shapes
@@ -40,7 +41,10 @@ export type Media = {
 // ---------------------------------------------------------------------------------------------------------
 
 export type PostStatus = 'draft' | 'in_review' | 'approved' | 'scheduled' | 'publishing' | 'published' | 'partially_failed' | 'failed';
-export type TargetStatus = 'pending' | 'scheduled' | 'uploading' | 'processing' | 'published' | 'failed';
+/** `manual`: waits for a person to post it by hand (YouTube community post, see lib/hub/community.ts). */
+export type TargetStatus = 'pending' | 'scheduled' | 'uploading' | 'processing' | 'manual' | 'published' | 'failed';
+/** `video`: one video. `gallery`: images and/or clips (carousel, photo post). `youtube_community`: text, images or a poll. */
+export type PostKind = 'video' | 'gallery' | 'youtube_community';
 export type YouTubePrivacy = 'private' | 'unlisted' | 'public';
 
 export type YouTubeCaption = { media_id: string; language: string; name: string };
@@ -61,6 +65,10 @@ export type YouTubeOptions = {
   paid_product_placement: boolean;
   contains_synthetic_media: boolean;
   captions: YouTubeCaption[];
+  /** Posted as the channel right after publishing. */
+  first_comment?: string | null;
+  /** Community posts only: 2–5 answers; not together with images. */
+  poll_options?: string[];
 };
 
 export type TikTokOptions = {
@@ -72,11 +80,16 @@ export type TikTokOptions = {
   brand_content_toggle: boolean;
   brand_organic_toggle: boolean;
   is_aigc: boolean;
+  /** Photo posts only. */
+  title?: string | null;
+  auto_add_music?: boolean;
+  photo_cover_index?: number;
 };
 
 export type InstagramOptions = {
   description?: string;
-  media_type: 'REELS' | 'STORIES';
+  /** Video: REELS/STORIES; images and carousels: FEED or STORIES (one image). */
+  media_type: 'REELS' | 'STORIES' | 'FEED';
   share_to_feed: boolean;
   location_id?: string | null;
   collaborators: string[];
@@ -86,6 +99,7 @@ export type InstagramOptions = {
   /** How a trial reel is shared with followers afterwards (only with `trial_reel`). */
   trial_graduation: 'MANUAL' | 'SS_PERFORMANCE';
   is_ai_generated: boolean;
+  first_comment?: string | null;
 };
 
 export type TargetOptions = YouTubeOptions | TikTokOptions | InstagramOptions;
@@ -100,11 +114,28 @@ export type Target = {
   remote_url: string | null;
   error: string | null;
   published_at: string | null;
+  /**
+   * Id of the target's own file (platform encoding); null = it publishes the post's video. Only on Hubs with
+   * per-target media (absent on older Hubs).
+   */
+  media_id?: string | null;
+  /** The file this target publishes: its own file, else the post's video. Only on Hubs with per-target media. */
+  media?: Media | null;
+  /** Result of the automatic first comment; null when none was asked for. */
+  first_comment?: FirstCommentState | null;
 };
+
+export type FirstCommentState = { status: 'pending' | 'done' | 'failed'; comment_id?: string; error?: string; at?: string };
+export type MediaItem = Media & { alt_text: string };
 
 export type Cover = { kind: 'frame'; time_ms: number } | { kind: 'image'; media_id: string } | null;
 
 export type Post = {
+  /**
+   * Edit decision list of the editor (`posts.project`, see lib/project.ts). `undefined` = this Hub does not
+   * store projects yet (the Studio then keeps it in a local cache, see screens/composer/editor/persistence.ts).
+   */
+  project?: Project | null;
   id: string;
   title: string;
   description: string;
@@ -118,9 +149,22 @@ export type Post = {
   created_at: string;
   updated_at: string;
   targets: Target[];
+  /** Fields of newer Hubs (platform formats, series, review comments); absent on older ones. */
+  kind?: PostKind;
+  media_items?: MediaItem[];
+  series_id?: string | null;
+  episode?: number | null;
+  comment_count?: number;
+  open_comment_count?: number;
 };
 
-export type TargetInput = { channel_id: string; options: TargetOptions; scheduled_at?: string | null };
+export type TargetInput = {
+  channel_id: string;
+  options: TargetOptions;
+  scheduled_at?: string | null;
+  /** Rendered file for this target only (platform encoding); ignored by Hubs without per-target media. */
+  media_id?: string | null;
+};
 
 export type PostInput = {
   title: string;
@@ -130,6 +174,13 @@ export type PostInput = {
   cover?: Cover;
   scheduled_at?: string | null;
   targets: TargetInput[];
+  /** Editor project; Hubs that do not know the field ignore it. */
+  project?: Project | null;
+  kind?: PostKind;
+  /** Replaces all entries. */
+  media_items?: { media_id: string; alt_text?: string }[];
+  series_id?: string | null;
+  episode?: number | null;
 };
 
 export type Campaign = { name: string; count: number };
@@ -216,21 +267,24 @@ export type YouTubeAnalytics = {
 export class HubError extends Error {
   readonly status: number;
   readonly code: string;
-  constructor(status: number, code: string, message: string) {
+  /** Technical detail from local commands (tooltips, logs); never the main text. */
+  readonly detail?: string;
+  constructor(status: number, code: string, message: string, detail?: string) {
     super(message);
     this.name = 'HubError';
     this.status = status;
     this.code = code;
+    this.detail = detail;
   }
 }
 
-type RawError = { code?: string; message?: string; status?: number };
+type RawError = { code?: string; message?: string; status?: number; detail?: string };
 
-function toHubError(err: unknown): HubError {
+export function toHubError(err: unknown): HubError {
   if (err instanceof HubError) return err;
   if (err && typeof err === 'object' && 'message' in err) {
     const raw = err as RawError;
-    return new HubError(raw.status ?? 0, raw.code ?? 'internal', raw.message ?? 'Unbekannter Fehler.');
+    return new HubError(raw.status ?? 0, raw.code ?? 'internal', raw.message ?? 'Unbekannter Fehler.', raw.detail);
   }
   return new HubError(0, 'internal', typeof err === 'string' ? err : 'Unbekannter Fehler.');
 }
@@ -309,7 +363,11 @@ export const files = {
   cancelUpload: (uploadId: string) => call<void>('cancel_upload', { uploadId }),
   saveDownload: (path: string, targetFile: string) => call<number>('save_download', { path, targetFile }),
   cacheMedia: (path: string, cacheKey: string) => call<string>('cache_media', { path, cacheKey }),
-  registerLocal: (path: string) => call<void>('register_local_file', { path }),
+  /**
+   * Lets the webview read a local file. `trusted` only for files the user picked on this computer; paths from a
+   * project of the Hub or an agent pass `restricted` and must lie in an allowed media folder or the cache.
+   */
+  registerLocal: (path: string, trust: 'trusted' | 'restricted') => call<void>('register_local_file', { path, trust }),
   size: (path: string) => call<number>('file_size', { path }),
 };
 
@@ -365,7 +423,8 @@ export const hub = {
     request<AnalyticsOverview>('GET', withQuery('/api/analytics/overview', query)),
   postAnalytics: (id: string) => request<PostAnalytics>('GET', `/api/analytics/posts/${id}`),
   postYouTubeAnalytics: (id: string) => request<YouTubeAnalytics>('GET', `/api/analytics/posts/${id}/youtube`),
-  analyticsExportPath: (from: string, to: string) => withQuery('/api/analytics/export', { from, to }),
+  /** CSV export; `channelIds` limits it to those channels (like the overview filter). */
+  analyticsExportPath: (from: string, to: string, channelIds?: string[]) => withQuery('/api/analytics/export', { from, to, channel_id: channelIds }),
 };
 
 export function errorMessage(err: unknown): string {

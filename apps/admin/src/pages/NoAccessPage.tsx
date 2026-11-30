@@ -4,7 +4,9 @@ import { Lock, LogOut } from 'lucide-react';
 import { useEffect } from 'react';
 import type { Me } from '../api';
 import { useLogout } from '../auth';
-import { Spinner } from '../components/common';
+import { Spinner } from '@fanout/ui/components/state';
+import { PermissionName } from '../components/common';
+import { PERM } from '../auth';
 
 /** Shown to signed-in users without `admin.access`. */
 export function NoAccessPage({ me }: { me: Me }) {
@@ -23,7 +25,7 @@ export function NoAccessPage({ me }: { me: Me }) {
           <h1 className="text-xl font-semibold">Kein Zugriff</h1>
           <p className="text-muted">
             Du bist als <b className="font-semibold text-text">{me.name}</b> ({me.email}) angemeldet. Diesem Konto fehlt das Recht{' '}
-            <span className="font-mono text-xs text-text">admin.access</span> für die Hub-Administration.
+            <PermissionName permission={PERM.adminAccess} />.
           </p>
           <p className="text-xs text-muted">Beiträge planst du in Fanout Studio. Für Admin-Rechte wende dich an eine Administratorin oder einen Administrator.</p>
           <Button className="mt-2" onClick={() => logout.mutate()} disabled={logout.isPending}>

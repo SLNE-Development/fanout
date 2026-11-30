@@ -45,6 +45,32 @@ jobs:
       - name: Test
         run: cargo test -p fanout-hub --locked
 
+  crates:
+    name: CLI & media crates (Tests)
+    runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+      # The CLI tests must never touch a real credential store or Hub.
+      FANOUT_NO_KEYRING: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: crates
+      # whisper.cpp (fanout-transcribe) needs cmake + libclang; keyring's Secret Service backend needs dbus headers;
+      # ffmpeg lets the media integration tests run instead of skipping.
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake clang libclang-dev libdbus-1-dev pkg-config ffmpeg
+      - name: Clippy
+        run: cargo clippy --locked -p fanout-connect -p fanout-media -p fanout-transcribe -p fanout-localai -p fanout-synth -p fanout-cli --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked -p fanout-connect -p fanout-media -p fanout-transcribe -p fanout-localai -p fanout-synth -p fanout-cli
+      # The `fanout` CLI is released inside the Studio (sidecar, see release-studio.yml).
+
   web:
     name: Web (Typecheck & Build)
     runs-on: ubuntu-latest
@@ -58,6 +84,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r typecheck
       - run: pnpm --filter @fanout/admin build
+      - run: pnpm --filter @fanout/mobile build
       - run: pnpm --filter @fanout/studio build
 
   studio:
@@ -65,6 +92,14 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # whisper.cpp (fanout-transcribe) needs cmake + libclang. windows-latest ships both (LLVM in
+      # C:\Program Files\LLVM); install LLVM only if the image ever drops it.
+      - name: cmake und libclang
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'C:\Program Files\LLVM\bin\libclang.dll')) { choco install llvm -y --no-progress }
+          "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+          cmake --version
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
@@ -79,4 +114,5 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # tauri::generate_context! embeds the built frontend.
       - run: pnpm --filter @fanout/studio build
+      # Without the sidecar built, build.rs puts an empty placeholder in place (the release builds the real CLI).
       - run: cargo test -p fanout-studio --locked

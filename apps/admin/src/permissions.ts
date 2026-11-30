@@ -16,12 +16,19 @@ const SHORT: [key: string, label: string][] = [
   ['asset.manage', 'Assets'],
   ['analytics.view', 'Analytics'],
   ['analytics.export', 'Export'],
+  ['abtest.manage', 'Titel-Tests'],
+  ['comment.view', 'Kommentare'],
+  ['comment.moderate', 'Kommentare beantworten'],
+  ['trend.view', 'Trends'],
+  ['trend.manage', 'Trends'],
+  ['planning.manage', 'Planung'],
   ['channel.view', 'Kanal sehen'],
   ['channel.manage', 'Kanal verwalten'],
   ['admin.access', 'Admin'],
   ['user.manage', 'Admin'],
   ['role.manage', 'Admin'],
   ['audit.view', 'Admin'],
+  ['integration.manage', 'Admin'],
 ];
 
 /** "Posten · Planen · Freigeben · Analytics" for a set of permission keys, in a fixed order. */

@@ -42,10 +42,10 @@ async fn recover(state: &AppState) -> AppResult<()> {
     sqlx::query("update jobs set status = 'queued', attempts = greatest(attempts - 1, 0), updated_at = now() where status = 'running'")
         .execute(&state.db)
         .await?;
-    for kind in ["metrics_sync", "media_cleanup"] {
+    for kind in ["metrics_sync", "media_cleanup", "calendar_reminders", "comment_sync", "trend_sync"] {
         sqlx::query(
             "insert into jobs (kind, run_at) select $1, now() + interval '5 minutes'
-             where not exists (select 1 from jobs where kind = $1 and status = 'queued')",
+             where not exists (select 1 from jobs where kind = $1 and status = 'queued' and ref_id is null)",
         )
         .bind(kind)
         .execute(&state.db)
@@ -61,6 +61,7 @@ struct Job {
     attempts: i32,
     max_attempts: i32,
     target_id: Option<Uuid>,
+    ref_id: Option<Uuid>,
 }
 
 /// Runs one due job. Returns whether there was one.
@@ -69,7 +70,7 @@ pub async fn tick(state: &AppState) -> AppResult<bool> {
         "update jobs set status = 'running', attempts = attempts + 1, updated_at = now()
          where id = (select id from jobs where status = 'queued' and run_at <= now()
                      order by run_at for update skip locked limit 1)
-         returning id, kind, attempts, max_attempts, target_id",
+         returning id, kind, attempts, max_attempts, target_id, ref_id",
     )
     .fetch_optional(&state.db)
     .await?;
@@ -83,6 +84,12 @@ pub async fn tick(state: &AppState) -> AppResult<bool> {
             "publish" => publish_job(state, &job).await,
             "metrics_sync" => metrics_job(state).await.map(|()| None),
             "media_cleanup" => cleanup_job(state).await.map(|()| None),
+            "first_comment" => crate::engage::first_comment_job(state, job.target_id).await,
+            "comment_sync" => crate::engage::comment_sync_job(state, job.ref_id).await,
+            "trend_sync" => crate::engage::trend_sync_job(state).await,
+            "ab_test" => crate::engage::ab_test_job(state, job.ref_id).await,
+            "notify" => crate::notify::deliver_due(state).await.map(|()| None).map_err(JobError::from),
+            "calendar_reminders" => crate::api::calendar::reminders_job(state).await.map(|()| None).map_err(JobError::from),
             other => Err(JobError::Fatal(format!("unknown job kind {other}"))),
         }
     };
@@ -122,20 +129,33 @@ pub async fn tick(state: &AppState) -> AppResult<bool> {
                 .bind(&message)
                 .execute(&state.db)
                 .await?;
-            if let Some(target) = job.target_id {
+            if job.kind == "ab_test"
+                && let Some(test) = job.ref_id
+            {
+                crate::engage::ab_test_failed(state, test, &message).await?;
+            }
+            if job.kind == "first_comment"
+                && let Some(target) = job.target_id
+            {
+                crate::engage::first_comment_failed(state, target, &message).await?;
+            }
+            if job.kind == "publish"
+                && let Some(target) = job.target_id
+            {
                 sqlx::query("update post_targets set status = 'failed', error = $2 where id = $1")
                     .bind(target)
                     .bind(&message)
                     .execute(&state.db)
                     .await?;
                 refresh_post_status_for_target(state, target).await?;
+                crate::notify::target_event(state, crate::notify::Event::PostFailed, target).await;
             }
         }
     }
     Ok(true)
 }
 
-enum JobError {
+pub enum JobError {
     Retry(String),
     Fatal(String),
 }
@@ -169,6 +189,7 @@ pub async fn save_progress(state: &AppState, input: &PublishInput, progress: &Va
 struct TargetRow {
     post_id: Uuid,
     channel_id: Uuid,
+    kind: String,
     options: Value,
     target_scheduled_at: Option<DateTime<Utc>>,
     status: String,
@@ -187,10 +208,10 @@ struct TargetRow {
 async fn publish_job(state: &AppState, job: &Job) -> Result<Option<DateTime<Utc>>, JobError> {
     let target_id = job.target_id.ok_or_else(|| JobError::Fatal("publish job without target".into()))?;
     let row: Option<TargetRow> = sqlx::query_as(
-        "select t.post_id, t.channel_id, t.options, t.scheduled_at as target_scheduled_at, t.status, t.progress,
+        "select t.post_id, t.channel_id, p.kind, t.options, t.scheduled_at as target_scheduled_at, t.status, t.progress,
                 p.title, p.description, p.cover, p.scheduled_at as post_scheduled_at,
                 m.id as media_id, m.storage_key, m.size, m.content_type, (m.deleted_at is not null) as media_deleted
-         from post_targets t join posts p on p.id = t.post_id left join media m on m.id = p.media_id
+         from post_targets t join posts p on p.id = t.post_id left join media m on m.id = coalesce(t.media_id, p.media_id)
          where t.id = $1",
     )
     .bind(target_id)
@@ -198,15 +219,29 @@ async fn publish_job(state: &AppState, job: &Job) -> Result<Option<DateTime<Utc>
     .await
     .map_err(AppError::from)?;
     let Some(t) = row else { return Ok(None) };
-    if t.status == "published" {
+    if t.status == "published" || t.status == "manual" {
         return Ok(None);
     }
-    let (Some(media_id), Some(media_key), Some(size), Some(media_type)) = (t.media_id, t.storage_key, t.size, t.content_type) else {
-        return Err(JobError::Fatal("Der Post hat kein Video".into()));
-    };
-    if t.media_deleted == Some(true) {
-        return Err(JobError::Fatal("Die Videodatei wurde bereits gelöscht".into()));
+    if t.kind == "youtube_community" {
+        // No public API to create community posts: hand the prepared post to a person at the planned time.
+        crate::engage::create_community_task(state, target_id).await?;
+        return Ok(None);
     }
+    let items = crate::engage::publish_items(state, t.post_id).await?;
+    let first = items.first();
+    let (media_id, media_key, size, media_type) = match (t.kind.as_str(), first) {
+        ("gallery", Some(i)) => (i.media_id, i.key.clone(), i.size as i64, i.content_type.clone()),
+        ("gallery", None) => return Err(JobError::Fatal("Der Post hat keine Bilder".into())),
+        _ => {
+            let (Some(media_id), Some(media_key), Some(size), Some(media_type)) = (t.media_id, t.storage_key, t.size, t.content_type) else {
+                return Err(JobError::Fatal("Der Post hat kein Video".into()));
+            };
+            if t.media_deleted == Some(true) {
+                return Err(JobError::Fatal("Die Videodatei wurde bereits gelöscht".into()));
+            }
+            (media_id, media_key, size, media_type)
+        }
+    };
 
     let cover_image = match t.cover.as_ref().filter(|c| c["kind"] == "image").and_then(|c| c["media_id"].as_str()) {
         Some(id) => sqlx::query_as::<_, (String, String)>("select storage_key, content_type from media where id = $1::uuid and deleted_at is null")
@@ -240,6 +275,8 @@ async fn publish_job(state: &AppState, job: &Job) -> Result<Option<DateTime<Utc>
         cover_image,
         publish_at,
         progress: t.progress,
+        kind: t.kind,
+        items,
     };
     match platforms::publish(state, &auth, &input).await {
         Ok(Outcome::Done { remote_id, remote_url }) => {
@@ -265,6 +302,8 @@ async fn publish_job(state: &AppState, job: &Job) -> Result<Option<DateTime<Utc>
             .map_err(AppError::from)?;
             refresh_post_status(state, t.post_id).await?;
             crate::audit::record(&state.db, None, "target.published", Some(target_id.to_string()), json!({ "platform": auth.platform.as_str() })).await;
+            crate::engage::queue_first_comment(state, target_id, &input.options).await?;
+            crate::notify::target_event(state, crate::notify::Event::PostPublished, target_id).await;
             Ok(None)
         }
         Ok(Outcome::Pending { progress, status, at, remote_id, remote_url }) => {
@@ -310,7 +349,8 @@ pub async fn refresh_post_status(state: &AppState, post_id: Uuid) -> AppResult<(
     let count = |s: &str| statuses.iter().filter(|(x,)| x == s).count();
     let total = statuses.len();
     let (published, failed) = (count("published"), count("failed"));
-    let busy = count("uploading") + count("processing");
+    // A manual target (community post) waits for a person: the post is still being published.
+    let busy = count("uploading") + count("processing") + count("manual");
     let status = if total == 0 {
         return Ok(());
     } else if published == total {
@@ -416,22 +456,49 @@ pub async fn sync_channel(state: &AppState, channel_id: Uuid) -> Result<(), plat
     Ok(())
 }
 
-/// Deletes video files nobody needs any more: unused uploads older than two days and files of posts that
-/// finished publishing longer than MEDIA_RETENTION_DAYS ago. Then plans the next run.
-async fn cleanup_job(state: &AppState) -> Result<(), JobError> {
-    let stale: Vec<(Uuid, String)> = sqlx::query_as(
-        "select m.id, m.storage_key from media m
-         where m.deleted_at is null and m.created_at < now() - interval '2 days'
-           and not exists (
-             select 1 from posts p
-             where (p.media_id = m.id
-                    or p.cover ->> 'media_id' = m.id::text
-                    or exists (select 1 from post_targets t
-                               where t.post_id = p.id
-                                 and t.options -> 'captions' @> jsonb_build_array(jsonb_build_object('media_id', m.id::text))))
-               and (p.status not in ('published', 'partially_failed', 'failed')
-                    or p.updated_at > now() - make_interval(days => $1)))",
+/// Media ids (as lowercase text) that something still needs. A post keeps its files while it is not finished,
+/// and for MEDIA_RETENTION_DAYS ($1) after its last change once it is. Every place a post can name a file counts:
+/// the post's video, the targets' own videos, gallery items, any `media_id` inside the cover or the target
+/// options (captions, thumbnails …), and `{"kind":"media","id":…}` sources anywhere in the editor project
+/// (`MediaSource` in crates/media). Besides posts: thumbnails of running or just finished A/B tests and the images
+/// of open manual tasks.
+const MEDIA_IN_USE: &str = r#"
+    with live as (
+        select p.id, p.media_id, p.cover, p.project from posts p
+        where p.status not in ('published', 'partially_failed', 'failed') or p.updated_at > now() - make_interval(days => $1)
     )
+    select media_id::text as id from live where media_id is not null
+    union all
+    select t.media_id::text from live p join post_targets t on t.post_id = p.id where t.media_id is not null
+    union all
+    select i.media_id::text from live p join post_media_items i on i.post_id = p.id
+    union all
+    select lower(v #>> '{}') from live p cross join lateral jsonb_path_query(p.cover, 'lax $.**.media_id') v
+    where p.cover is not null
+    union all
+    select lower(v #>> '{}') from live p join post_targets t on t.post_id = p.id
+         cross join lateral jsonb_path_query(t.options, 'lax $.**.media_id') v
+    union all
+    select lower(v #>> '{}') from live p cross join lateral jsonb_path_query(p.project, 'lax $.** ? (@.kind == "media").id') v
+    where p.project is not null
+    union all
+    select v.thumbnail_media_id::text from ab_test_variants v join ab_tests a on a.id = v.test_id
+    where v.thumbnail_media_id is not null and (a.status in ('planned', 'running') or a.finished_at > now() - interval '2 days')
+    union all
+    select lower(v #>> '{}') from manual_tasks k cross join lateral jsonb_path_query(k.payload, 'lax $.image_media_ids[*]') v
+    where k.status = 'open'
+"#;
+
+/// Deletes media files nobody needs any more: uploads older than two days that nothing in [`MEDIA_IN_USE`]
+/// refers to (unused uploads, and files of posts that finished publishing longer than MEDIA_RETENTION_DAYS
+/// ago). Then plans the next run.
+async fn cleanup_job(state: &AppState) -> Result<(), JobError> {
+    let stale: Vec<(Uuid, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "with used as ({MEDIA_IN_USE})
+         select m.id, m.storage_key from media m
+         where m.deleted_at is null and m.created_at < now() - interval '2 days'
+           and not exists (select 1 from used u where u.id = m.id::text)"
+    )))
     .bind(state.cfg.media_retention_days as i32)
     .fetch_all(&state.db)
     .await
@@ -440,8 +507,10 @@ async fn cleanup_job(state: &AppState) -> Result<(), JobError> {
         crate::storage::delete(state.store.as_ref(), &key).await?;
         sqlx::query("update media set deleted_at = now() where id = $1").bind(id).execute(&state.db).await.map_err(AppError::from)?;
     }
+    crate::api::uploads::cleanup(state).await?;
     sqlx::query("delete from oauth_states where created_at < now() - interval '1 hour'").execute(&state.db).await.map_err(AppError::from)?;
     sqlx::query("delete from sessions where expires_at < now()").execute(&state.db).await.map_err(AppError::from)?;
+    crate::engage::cleanup(state).await?;
     sqlx::query("delete from jobs where status = 'done' and updated_at < now() - interval '30 days'")
         .execute(&state.db)
         .await

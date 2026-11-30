@@ -1,18 +1,23 @@
+import { formatNumber } from '@fanout/ui/format';
+import { ToggleChip } from '@fanout/ui/components/chip';
 import { Button } from '@fanout/ui/components/button';
 import { Card, CardBody, CardHeader } from '@fanout/ui/components/card';
 import { Dialog } from '@fanout/ui/components/dialog';
-import { Field, Input, NativeSelect, Textarea } from '@fanout/ui/components/input';
-import { PlatformDot } from '@fanout/ui/components/misc';
+import { Combobox } from '@fanout/ui/components/combobox';
+import { Field, Input, Textarea } from '@fanout/ui/components/input';
 import { cn } from '@fanout/ui/cn';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { ChevronDown, FileText, Plus } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
-import { Chip, FieldHead, SwitchField } from '../../components/ui';
+import { ActionMenu } from '@fanout/ui/components/action-menu';
+import { FieldHead, PlatformIcon, SwitchField } from '../../components/ui';
 import { INSTAGRAM_MAX_HASHTAGS, TEXT_LIMIT, TITLE_LIMIT } from '../../lib/constants';
-import { formatInt } from '../../lib/format';
 import { hub, PLATFORMS, type Platform } from '../../lib/hub';
 import { keys, queryClient } from '../../lib/query';
-import { useToast } from '../../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
+import type { Project } from '../../lib/project';
+import { CaptionAssistantButton } from './ai/CaptionAssistant';
+import { HashtagPicker } from './ai/HashtagPicker';
 import { countHashtags, enabledTargets, type Draft } from './draft';
 
 const HASHTAG_RE = /(^|\s)(#[\p{L}\p{N}_]+)/gu;
@@ -62,9 +67,9 @@ export function Counter({ platform, length, hashtags }: { platform: Platform; le
   const over = length > TEXT_LIMIT[platform] || (hashtags ?? 0) > INSTAGRAM_MAX_HASHTAGS;
   return (
     <span className={cn('inline-flex items-center gap-1.5 text-xs', over && 'text-danger')}>
-      <PlatformDot platform={platform} label={false} />
+      <PlatformIcon platform={platform} label />
       <span className={cn('font-mono', over && 'font-semibold')}>
-        {formatInt(length)} / {formatInt(TEXT_LIMIT[platform])}
+        {formatNumber(length)} / {formatNumber(TEXT_LIMIT[platform])}
         {hashtags !== undefined && ` · ${hashtags} / ${INSTAGRAM_MAX_HASHTAGS} Hashtags`}
       </span>
     </span>
@@ -77,15 +82,19 @@ export function TextSection({
   readOnly,
   campaigns,
   canWriteTemplates,
+  project = null,
 }: {
   draft: Draft;
   update: (fn: (d: Draft) => Draft) => void;
   readOnly: boolean;
   campaigns: string[];
   canWriteTemplates: boolean;
+  /** Editor project (its subtitles feed the AI suggestions). */
+  project?: Project | null;
 }) {
-  const ids = { title: useId(), desc: useId(), campaign: useId(), campaigns: useId(), setName: useId(), setBody: useId() };
-  const textarea = useRef<HTMLTextAreaElement>(null);
+  const ids = { title: useId(), desc: useId(), campaign: useId(), setName: useId(), setBody: useId() };
+  // Last caret position in the description, so "Vorlage einfügen" (which takes focus) inserts there.
+  const caret = useRef<{ start: number; end: number } | null>(null);
   const { toast, fail } = useToast();
   const templates = useQuery({ queryKey: keys.templates, queryFn: hub.templates });
   const [newSet, setNewSet] = useState<{ name: string; body: string } | null>(null);
@@ -110,16 +119,15 @@ export function TextSection({
   const insertTemplate = (id: string) => {
     const tpl = textTemplates.find((t) => t.id === id);
     if (!tpl) return;
-    const el = textarea.current;
+    const at = caret.current;
     update((d) => {
       if (!d.description.trim()) return { ...d, description: tpl.body };
-      if (el && document.activeElement === el) {
-        const start = el.selectionStart;
-        const end = el.selectionEnd;
-        return { ...d, description: d.description.slice(0, start) + tpl.body + d.description.slice(end) };
+      if (at && at.end <= d.description.length) {
+        return { ...d, description: d.description.slice(0, at.start) + tpl.body + d.description.slice(at.end) };
       }
       return { ...d, description: `${d.description.replace(/\s+$/, '')}\n\n${tpl.body}` };
     });
+    caret.current = null;
   };
 
   return (
@@ -127,16 +135,24 @@ export function TextSection({
       <CardHeader
         title={<span id="sec-text-title">Texte</span>}
         actions={
-          !readOnly &&
-          textTemplates.length > 0 && (
-            <NativeSelect aria-label="Text-Vorlage einfügen" className="w-[220px]" value="" onChange={(e) => insertTemplate(e.target.value)}>
-              <option value="">Vorlage einfügen…</option>
-              {textTemplates.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </NativeSelect>
+          !readOnly && (
+            <div className="flex items-center gap-1.5">
+              <CaptionAssistantButton draft={draft} update={update} project={project} />
+              {textTemplates.length > 0 && (
+                <ActionMenu
+                  label="Text-Vorlage einfügen"
+                  triggerClassName="inline-flex h-7 w-auto gap-1.5 border-line bg-surface-raised px-2.5 text-ui font-medium hover:border-line-strong [&_svg]:size-3.5"
+                  trigger={
+                    <>
+                      <FileText aria-hidden="true" />
+                      Vorlage einfügen
+                      <ChevronDown aria-hidden="true" />
+                    </>
+                  }
+                  items={textTemplates.map((t) => ({ label: t.name, onSelect: () => insertTemplate(t.id) }))}
+                />
+              )}
+            </div>
           )
         }
       />
@@ -146,7 +162,8 @@ export function TextSection({
             <FieldHead
               label="Titel"
               htmlFor={ids.title}
-              hint="nur YouTube · snippet.title"
+              note="nur YouTube"
+              hint="YouTube: snippet.title"
               counter={`${draft.title.length} / ${TITLE_LIMIT}`}
               over={draft.title.length > TITLE_LIMIT}
             />
@@ -159,30 +176,26 @@ export function TextSection({
             />
           </div>
           <Field label="Kampagne" htmlFor={ids.campaign}>
-            <Input
+            <Combobox
               id={ids.campaign}
-              list={ids.campaigns}
               value={draft.campaign}
+              suggestions={campaigns}
               readOnly={readOnly}
               placeholder="ohne Kampagne"
-              onChange={(e) => update((d) => ({ ...d, campaign: e.target.value }))}
+              emptyText="Neue Kampagne – wird beim Speichern angelegt"
+              onChange={(campaign) => update((d) => ({ ...d, campaign }))}
             />
-            <datalist id={ids.campaigns}>
-              {campaigns.map((c) => (
-                <option key={c} value={c} />
-              ))}
-            </datalist>
           </Field>
         </div>
         <div className="flex flex-col gap-1.5">
-          <FieldHead label="Beschreibung / Caption" htmlFor={ids.desc} hint="snippet.description · post_info.title · caption" />
+          <FieldHead label="Beschreibung / Caption" htmlFor={ids.desc} hint="YouTube: snippet.description · TikTok: post_info.title · Instagram: caption" />
           <Textarea
             id={ids.desc}
-            ref={textarea}
             rows={7}
             value={draft.description}
             readOnly={readOnly}
             onChange={(e) => update((d) => ({ ...d, description: e.target.value }))}
+            onSelect={(e) => (caret.current = { start: e.currentTarget.selectionStart, end: e.currentTarget.selectionEnd })}
           />
           <div className="flex flex-wrap gap-4" aria-label="Zeichen pro Plattform">
             {counterPlatforms.map((p) => (
@@ -192,31 +205,32 @@ export function TextSection({
         </div>
         {(hashtagSets.length > 0 || (canWriteTemplates && !readOnly)) && (
           <div className="flex flex-col gap-1.5">
-            <span className="text-[12.5px] font-semibold">Hashtag-Sets</span>
+            <span className="text-ui font-semibold">Hashtag-Sets</span>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Hashtag-Sets">
               {hashtagSets.map((set) => {
                 const on = setHasAll(draft.description, set.body);
                 return (
-                  <Chip
+                  <ToggleChip
                     key={set.id}
-                    active={on}
+                    pressed={on}
                     disabled={readOnly}
                     title={set.body}
                     onClick={() => update((d) => ({ ...d, description: on ? removeSet(d.description, set.body) : addSet(d.description, set.body) }))}
                   >
                     {set.name}
-                  </Chip>
+                  </ToggleChip>
                 );
               })}
               {canWriteTemplates && !readOnly && (
-                <Chip onClick={() => setNewSet({ name: '', body: hashtagsOf(draft.description).join(' ') })}>
+                <Button size="sm" className="rounded-full font-normal" onClick={() => setNewSet({ name: '', body: hashtagsOf(draft.description).join(' ') })}>
                   <Plus aria-hidden="true" />
                   Set anlegen
-                </Chip>
+                </Button>
               )}
             </div>
           </div>
         )}
+        <HashtagPicker draft={draft} update={update} readOnly={readOnly} project={project} />
         <SwitchField
           label="Text pro Plattform anpassen"
           checked={draft.perPlatformText}

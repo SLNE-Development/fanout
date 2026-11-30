@@ -81,7 +81,7 @@ export function TagInput({
           }
         }}
         onBlur={() => add(draft)}
-        className="h-6 min-w-24 flex-1 border-0 bg-transparent px-1 text-[13px] text-text outline-none placeholder:text-muted"
+        className="h-6 min-w-24 flex-1 border-0 bg-transparent px-1 text-sm text-text outline-none placeholder:text-muted"
       />
     </div>
   );

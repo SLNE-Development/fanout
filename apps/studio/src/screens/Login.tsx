@@ -1,10 +1,11 @@
+import { Spinner } from '@fanout/ui/components/state';
 import { WindowControls } from '../components/WindowControls';
 import { Button } from '@fanout/ui/components/button';
 import { Checkbox } from '@fanout/ui/components/checkbox';
 import { Input, Label } from '@fanout/ui/components/input';
 import { BrandMark } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
-import { CircleCheck, CircleX, LoaderCircle, Moon, Sun, X } from 'lucide-react';
+import { CircleCheck, CircleX, Moon, Sun, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { errorMessage, session, type Me } from '../lib/hub';
 import { useTheme } from '../lib/theme';
@@ -75,9 +76,11 @@ export function Login({ onLoggedIn }: { onLoggedIn: (hubUrl: string, me: Me) => 
       setProbe({ state: 'idle' });
       return;
     }
-    setProbe({ state: 'checking' });
+    // Clear the old result while typing; "Prüfe Adresse…" appears only once the debounced check starts.
+    setProbe({ state: 'idle' });
     let current = true;
     const timer = setTimeout(() => {
+      setProbe({ state: 'checking' });
       session
         .probe(target)
         .then((res) => {
@@ -129,7 +132,7 @@ export function Login({ onLoggedIn }: { onLoggedIn: (hubUrl: string, me: Me) => 
     <div className="grid h-screen grid-rows-[40px_minmax(0,1fr)] bg-canvas text-text">
       <header className="flex items-center gap-2.5 border-b border-line bg-surface pr-0 pl-2.5" data-tauri-drag-region>
         <BrandMark size={24} />
-        <span className="font-brand text-[15px] font-bold" data-tauri-drag-region>
+        <span className="font-brand text-title font-bold" data-tauri-drag-region>
           Fanout Studio
         </span>
         <span className="flex-1 self-stretch" data-tauri-drag-region />
@@ -148,12 +151,12 @@ export function Login({ onLoggedIn }: { onLoggedIn: (hubUrl: string, me: Me) => 
           <div className="flex flex-col justify-center gap-[18px]">
             <BrandMark size={72} />
             <h1 className="font-brand text-[34px] leading-tight font-bold">Fanout Studio</h1>
-            <p className="text-[14px] text-muted">
+            <p className="text-base text-muted">
               Ein Video hochladen, Texte setzen, einmal planen – YouTube, TikTok und Instagram übernimmt dein Hub.
             </p>
             {recent.length > 0 && (
               <div className="flex flex-col gap-2">
-                <h2 className="pt-2 text-[11px] font-semibold tracking-wider text-muted uppercase">Zuletzt verbunden</h2>
+                <h2 className="pt-2 text-micro font-semibold tracking-wider text-muted uppercase">Zuletzt verbunden</h2>
                 <ul className="m-0 flex list-none flex-col gap-2 p-0">
                   {recent.map((r) => (
                     <li key={r.url} className="flex items-center gap-1">
@@ -161,7 +164,7 @@ export function Login({ onLoggedIn }: { onLoggedIn: (hubUrl: string, me: Me) => 
                         type="button"
                         onClick={() => pick(r)}
                         className={cn(
-                          'flex h-10 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm border border-line px-2.5 text-left text-[13px] hover:border-line-strong',
+                          'flex h-10 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm border border-line px-2.5 text-left text-sm hover:border-line-strong',
                           normalizeHubInput(hubUrl) === r.url && 'border-primary',
                         )}
                       >
@@ -180,7 +183,7 @@ export function Login({ onLoggedIn }: { onLoggedIn: (hubUrl: string, me: Me) => 
           </div>
 
           <form onSubmit={submit} className="flex flex-col gap-4 rounded-md border border-line bg-surface p-[22px]" noValidate>
-            <h2 className="text-[15px] font-semibold">Mit Hub verbinden</h2>
+            <h2 className="text-title font-semibold">Mit Hub verbinden</h2>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={ids.hub}>Hub-Adresse</Label>
               <Input
@@ -198,7 +201,7 @@ export function Login({ onLoggedIn }: { onLoggedIn: (hubUrl: string, me: Me) => 
               <p id={`${ids.hub}-status`} className="flex min-h-4 items-center gap-1.5 text-xs" aria-live="polite">
                 {probe.state === 'checking' && (
                   <>
-                    <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin text-muted" />
+                    <Spinner className="size-3.5 text-muted" />
                     <span className="text-muted">Prüfe Adresse…</span>
                   </>
                 )}
@@ -234,7 +237,7 @@ export function Login({ onLoggedIn }: { onLoggedIn: (hubUrl: string, me: Me) => 
             </div>
             <label className="flex cursor-pointer items-center gap-2 text-xs">
               <Checkbox checked={remember} onCheckedChange={(v) => setRemember(v)} />
-              Angemeldet bleiben (Token im Schlüsselbund)
+              Angemeldet bleiben (Zugang sicher im Schlüsselbund speichern)
             </label>
             {error && (
               <p role="alert" className="rounded-sm border border-danger px-2.5 py-2 text-xs text-danger">
@@ -242,7 +245,7 @@ export function Login({ onLoggedIn }: { onLoggedIn: (hubUrl: string, me: Me) => 
               </p>
             )}
             <Button type="submit" variant="primary" size="lg" disabled={busy}>
-              {busy && <LoaderCircle className="animate-spin" />}
+              {busy && <Spinner />}
               {busy ? 'Melde an…' : 'Anmelden'}
             </Button>
           </form>

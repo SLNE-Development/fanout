@@ -10,6 +10,11 @@ tauri-build = { version = "2.7.6", features = [] }
 
 [dependencies]
 bytes = "1.12.2"
+fanout-localai = { path = "../../../crates/localai" }
+fanout-media = { path = "../../../crates/media" }
+fanout-synth = { path = "../../../crates/synth" }
+fanout-transcribe = { path = "../../../crates/transcribe" }
+fanout-connect = { path = "../../../crates/connect" }
 futures-util = "0.3.34"
 keyring = { version = "3.6.3", features = ["apple-native", "windows-native", "linux-native-sync-persistent", "crypto-rust"] }
 mime_guess = "2.0.5"
@@ -21,6 +26,12 @@ tauri-plugin-dialog = "2.8.4"
 tauri-plugin-opener = "2.7.3"
 tauri-plugin-process = "2.4.0"
 tauri-plugin-updater = "2.14.1"
-tokio = { version = "1.54.1", features = ["fs", "io-util"] }
+tokio = { version = "1.54.1", features = ["fs", "io-util", "rt", "sync", "time"] }
+sha2 = "0.11.2"
+hex = "0.4.3"
 tokio-util = { version = "0.7.20", features = ["io"] }
 url = "2.5.9"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }

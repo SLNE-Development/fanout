@@ -1,0 +1,20 @@
+[package]
+name = "fanout-synth"
+description = "Deterministic offline music engine: song DSL, synthesis, SFX, presets, WAV render"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[features]
+default = []
+# JSON schema for the song format (used by MCP tool definitions).
+schema = ["dep:schemars"]
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+schemars = { version = "1.2.3", optional = true }
+
+[[example]]
+name = "demo"

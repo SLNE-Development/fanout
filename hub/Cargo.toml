@@ -15,9 +15,12 @@ chrono = { version = "0.4.45", features = ["serde"] }
 futures = "0.3.34"
 hex = "0.4.3"
 hmac = "0.13.0"
+imagesize = "0.15.0"
 object_store = { version = "0.14.2", features = ["aws"] }
 rand = "0.10.4"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "stream", "rustls", "multipart", "form", "query"] }
+rmcp = { version = "3.12.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
+schemars = { version = "1.2.3", features = ["chrono04", "uuid1"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.2"
@@ -34,3 +37,4 @@ uuid = { version = "1.29.3", features = ["v4", "serde", "v7"] }
 [dev-dependencies]
 http-body-util = "0.1.5"
 tower = { version = "0.5.3", features = ["util"] }
+wiremock = "0.6.5"

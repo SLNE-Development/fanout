@@ -1,30 +1,41 @@
+import { RelativeTime } from '@fanout/ui/components/time';
+import { Chip } from '@fanout/ui/components/chip';
+import { ErrorState, LoadingState, Spinner } from '@fanout/ui/components/state';
 import { Badge } from '@fanout/ui/components/badge';
 import { Button } from '@fanout/ui/components/button';
 import { Card, CardBody, CardHeader, CardRow } from '@fanout/ui/components/card';
 import { Field, Input, Textarea } from '@fanout/ui/components/input';
-import { EmptyState, PlatformDot, Segmented } from '@fanout/ui/components/misc';
+import { EmptyState, Segmented } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
+import { useNavigationGuard } from '@fanout/ui/navigation-guard';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Download, FileText, Hash, LoaderCircle, LogOut, Moon, Pencil, Plus, RefreshCw, Server, Sun, Trash2 } from 'lucide-react';
-import { useId, useState } from 'react';
+import { Download, FileText, Hash, LogOut, Moon, Pencil, Plus, RefreshCw, Server, Sun, Trash2 } from 'lucide-react';
+import { useId, useRef, useState } from 'react';
 import { Main, Sidebar } from '../components/Shell';
-import { ChipTag, ErrorState, KeyValue, LoadingState, NavRow, PanelHeader } from '../components/ui';
-import { useConfirm } from '../lib/confirm';
-import { formatDateTime } from '../lib/format';
+import { ChannelLabel, KeyValue, NavRow, PanelHeader } from '../components/ui';
+import { useConfirm } from '@fanout/ui/components/confirm';
 import { hub, type Template } from '../lib/hub';
 import { canAnywhere, PERMISSION_GROUPS, PERMISSION_LABELS, type Permission } from '../lib/permissions';
 import { keys, queryClient } from '../lib/query';
-import { useRouter, type SettingsSection } from '../lib/router';
+import { LEAVE_MESSAGE, useRouter, type SettingsSection } from '../lib/router';
 import { useSession } from '../lib/session';
+import { useSignOut } from '../lib/signOut';
 import { useTheme } from '../lib/theme';
-import { useToast } from '../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
 import { useUpdater } from '../lib/updater';
+import { BrandVoiceSettings } from './composer/ai/BrandVoiceSettings';
+import { MediaSettingsSection } from './MediaSettings';
+import { ClaudeSection } from './settings/Claude';
+import { TokensSection } from './settings/Tokens';
 
 const SECTIONS: { id: SettingsSection; label: string }[] = [
   { id: 'account', label: 'Konto & Hub' },
   { id: 'appearance', label: 'Darstellung' },
+  { id: 'media', label: 'Medien & lokale KI' },
   { id: 'templates', label: 'Text-Vorlagen' },
   { id: 'hashtags', label: 'Hashtag-Sets' },
+  { id: 'claude', label: 'Claude verbinden' },
+  { id: 'tokens', label: 'Zugänge' },
 ];
 
 function credentialStore(): string {
@@ -34,14 +45,14 @@ function credentialStore(): string {
   return 'Secret Service des Systems (Schlüsselbund)';
 }
 
-export function Settings({ section }: { section: SettingsSection }) {
+export function Settings({ section, create = false }: { section: SettingsSection; create?: boolean }) {
   const { navigate } = useRouter();
   const templates = useQuery({ queryKey: keys.templates, queryFn: hub.templates });
   const count = (kind: Template['kind']) => templates.data?.filter((t) => t.kind === kind).length;
 
   return (
     <>
-      <Sidebar label="Einstellungsbereiche" width={220} collapseKey="settings">
+      <Sidebar collapseKey="settings" label="Einstellungsbereiche">
         <PanelHeader title="Einstellungen" />
         <nav aria-label="Einstellungen" className="flex flex-col gap-0.5 px-2">
           {SECTIONS.map((s) => (
@@ -56,13 +67,21 @@ export function Settings({ section }: { section: SettingsSection }) {
           ))}
         </nav>
       </Sidebar>
-      <Main label="Einstellungen" className="px-7 pt-[22px]">
+      <Main label="Einstellungen">
         <div className="flex max-w-[860px] flex-col gap-4">
           <h1 className="text-xl font-semibold">{SECTIONS.find((s) => s.id === section)?.label}</h1>
           {section === 'account' && <AccountSection />}
           {section === 'appearance' && <AppearanceSection />}
-          {section === 'templates' && <TemplateManager kind="text" />}
-          {section === 'hashtags' && <TemplateManager kind="hashtags" />}
+          {section === 'media' && (
+            <>
+              <MediaSettingsSection />
+              <BrandVoiceSettings />
+            </>
+          )}
+          {section === 'templates' && <TemplateManager key={`text-${create}`} kind="text" create={create} />}
+          {section === 'hashtags' && <TemplateManager key={`hashtags-${create}`} kind="hashtags" create={create} />}
+          {section === 'claude' && <ClaudeSection />}
+          {section === 'tokens' && <TokensSection />}
         </div>
       </Main>
     </>
@@ -71,7 +90,7 @@ export function Settings({ section }: { section: SettingsSection }) {
 
 function AccountSection() {
   const { hubUrl, me, online, logout } = useSession();
-  const confirm = useConfirm();
+  const { signOut, switchHub } = useSignOut(logout);
   const channels = useQuery({ queryKey: keys.channels, queryFn: hub.channels });
   const granted = new Set(me.permissions);
 
@@ -79,10 +98,6 @@ function AccountSection() {
     .map((c) => ({ channel: c, extra: (me.channel_permissions[c.id] ?? []).filter((p) => !granted.has(p)) }))
     .filter((x) => x.extra.length > 0);
 
-  const signOut = async () => {
-    const ok = await confirm({ title: 'Abmelden?', description: 'Der Token wird gelöscht. Zum Weiterarbeiten meldest du dich erneut am Hub an.', confirmLabel: 'Abmelden' });
-    if (ok) await logout();
-  };
 
   return (
     <>
@@ -102,7 +117,7 @@ function AccountSection() {
                   <span className="flex flex-wrap gap-x-3 gap-y-1">
                     {channels.data.map((c) => (
                       <span key={c.id} className="flex items-center gap-1.5">
-                        <PlatformDot platform={c.platform} label={c.display_name} />
+                        <ChannelLabel channel={c} className="text-ui" />
                         {c.status !== 'connected' && <Badge tone={c.status === 'expired' ? 'danger' : 'warning'}>{c.status === 'expired' ? 'abgelaufen' : 'läuft ab'}</Badge>}
                       </span>
                     ))}
@@ -111,11 +126,11 @@ function AccountSection() {
                   <span className="text-muted">keine</span>
                 ),
               ],
-              ['Token', `in der ${credentialStore()}`],
+              ['Zugang gespeichert', `in der ${credentialStore()}`],
             ]}
           />
           <div className="flex gap-2">
-            <Button onClick={() => void logout()}>
+            <Button onClick={() => void switchHub()}>
               <Server />
               Anderen Hub verbinden
             </Button>
@@ -139,9 +154,9 @@ function AccountSection() {
                   <span className="text-xs text-muted">keine</span>
                 ) : (
                   has.map((k) => (
-                    <ChipTag key={k} title={k}>
+                    <Chip key={k} title={k}>
                       {PERMISSION_LABELS[k]}
-                    </ChipTag>
+                    </Chip>
                   ))
                 )}
               </span>
@@ -151,15 +166,15 @@ function AccountSection() {
         {extraByChannel.map(({ channel, extra }) => (
           <CardRow key={channel.id} className="items-start">
             <span className="w-[120px] shrink-0 text-xs">
-              <PlatformDot platform={channel.platform} label={channel.display_name} className="font-semibold" />
+              <ChannelLabel channel={channel} bold />
             </span>
             <span className="flex flex-wrap gap-1.5">
               {extra.map((k) => (
-                <ChipTag key={k} title={k}>
+                <Chip key={k} title={k}>
                   {PERMISSION_LABELS[k as Permission] ?? k}
-                </ChipTag>
+                </Chip>
               ))}
-              <span className="self-center text-[11px] text-muted">nur auf diesem Kanal</span>
+              <span className="self-center text-micro text-muted">nur auf diesem Kanal</span>
             </span>
           </CardRow>
         ))}
@@ -179,7 +194,7 @@ function AboutCard() {
     status.kind === 'checking' ? (
       <span className="text-muted">Suche nach Updates…</span>
     ) : status.kind === 'up-to-date' ? (
-      <span className="text-muted">Aktuell · geprüft {formatDateTime(status.checkedAt)}</span>
+      <span className="text-muted">Aktuell · geprüft <RelativeTime value={status.checkedAt} /></span>
     ) : status.kind === 'available' ? (
       <span className="flex items-center gap-2">
         <Badge tone="accent">Version {status.version} verfügbar</Badge>
@@ -207,7 +222,7 @@ function AboutCard() {
         />
         <div className="flex gap-2">
           <Button onClick={() => void checkNow(true)} disabled={checking || busy}>
-            {checking ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
+            {checking ? <Spinner /> : <RefreshCw />}
             Nach Updates suchen
           </Button>
           {status.kind === 'available' && (
@@ -229,7 +244,7 @@ function AppearanceSection() {
       <CardHeader title="Darstellung" />
       <CardBody className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
-          <span className="text-[12.5px] font-semibold">Modus</span>
+          <span className="text-ui font-semibold">Modus</span>
           <Segmented
             name="theme"
             label="Modus"
@@ -265,23 +280,46 @@ function AppearanceSection() {
 
 type Editing = { id: string | null; name: string; body: string };
 
-function TemplateManager({ kind }: { kind: Template['kind'] }) {
+function TemplateManager({ kind, create }: { kind: Template['kind']; create: boolean }) {
   const { me } = useSession();
   const { toast, fail } = useToast();
   const confirm = useConfirm();
   const templates = useQuery({ queryKey: keys.templates, queryFn: hub.templates });
-  const [editing, setEditing] = useState<Editing | null>(null);
-  const ids = { name: useId(), body: useId() };
   const canWrite = canAnywhere(me, 'post.create');
+  const [editing, setEditingRaw] = useState<Editing | null>(() => (create && canWrite ? { id: null, name: '', body: '' } : null));
+  const ids = { name: useId(), body: useId() };
   const list = (templates.data ?? []).filter((t) => t.kind === kind).sort((a, b) => a.name.localeCompare(b.name, 'de'));
   const noun = kind === 'text' ? 'Vorlage' : 'Hashtag-Set';
+
+  // An open form with changes is protected like an unsaved post: leaving the screen asks first …
+  const original = editing?.id ? list.find((t) => t.id === editing.id) : undefined;
+  const dirty = !!editing && (editing.id ? !!original && (editing.name !== original.name || editing.body !== original.body) : !!(editing.name.trim() || editing.body.trim()));
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  useNavigationGuard(dirty, LEAVE_MESSAGE);
+
+  // … and so does switching to another template or a new one.
+  const setEditing = async (next: Editing | null) => {
+    if (dirtyRef.current && next?.id !== editing?.id) {
+      const ok = await confirm({
+        title: 'Änderungen verwerfen?',
+        description: `Die ${noun} „${editing?.name.trim() || 'ohne Namen'}“ hat ungespeicherte Änderungen.`,
+        confirmLabel: 'Verwerfen',
+        cancelLabel: 'Weiter bearbeiten',
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    setEditingRaw(next);
+  };
 
   const saveTpl = useMutation({
     mutationFn: (e: Editing) =>
       e.id ? hub.updateTemplate(e.id, { name: e.name.trim(), body: e.body }) : hub.createTemplate({ kind, name: e.name.trim(), body: e.body }),
     onSuccess: (t, e) => {
       void queryClient.invalidateQueries({ queryKey: keys.templates });
-      setEditing(null);
+      dirtyRef.current = false;
+      setEditingRaw(null);
       toast({ tone: 'success', title: e.id ? `${noun} gespeichert` : `${noun} angelegt`, description: t.name });
     },
     onError: (err) => fail(`${noun} konnte nicht gespeichert werden`, err),
@@ -308,19 +346,19 @@ function TemplateManager({ kind }: { kind: Template['kind'] }) {
       }}
     >
       <Field label="Name" htmlFor={ids.name}>
-        <Input id={ids.name} autoFocus value={e.name} onChange={(ev) => setEditing({ ...e, name: ev.target.value })} />
+        <Input id={ids.name} autoFocus value={e.name} onChange={(ev) => setEditingRaw({ ...e, name: ev.target.value })} />
       </Field>
       <Field
         label={kind === 'text' ? 'Text' : 'Hashtags'}
         htmlFor={ids.body}
         help={kind === 'hashtags' ? 'Durch Leerzeichen getrennt, z. B. #winterdrop #behindthescenes' : 'Wird im Composer in die Beschreibung eingefügt.'}
       >
-        <Textarea id={ids.body} rows={kind === 'text' ? 6 : 3} className={cn(kind === 'hashtags' && 'font-mono')} value={e.body} onChange={(ev) => setEditing({ ...e, body: ev.target.value })} />
+        <Textarea id={ids.body} rows={kind === 'text' ? 6 : 3} className={cn(kind === 'hashtags' && 'font-mono')} value={e.body} onChange={(ev) => setEditingRaw({ ...e, body: ev.target.value })} />
       </Field>
       <div className="flex justify-end gap-2">
-        <Button onClick={() => setEditing(null)}>Abbrechen</Button>
+        <Button onClick={() => void setEditing(null)}>Abbrechen</Button>
         <Button type="submit" variant="primary" disabled={!e.name.trim() || !e.body.trim() || saveTpl.isPending}>
-          {saveTpl.isPending && <LoaderCircle className="animate-spin" />}
+          {saveTpl.isPending && <Spinner />}
           Speichern
         </Button>
       </div>
@@ -335,7 +373,7 @@ function TemplateManager({ kind }: { kind: Template['kind'] }) {
         actions={
           canWrite &&
           editing?.id !== null && (
-            <Button onClick={() => setEditing({ id: null, name: '', body: '' })}>
+            <Button onClick={() => void setEditing({ id: null, name: '', body: '' })}>
               <Plus />
               {kind === 'text' ? 'Neue Vorlage' : 'Neues Set'}
             </Button>
@@ -364,14 +402,14 @@ function TemplateManager({ kind }: { kind: Template['kind'] }) {
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="font-semibold">{t.name}</span>
                 <p className={cn('line-clamp-3 text-xs whitespace-pre-line text-muted', kind === 'hashtags' && 'font-mono')}>{t.body}</p>
-                <span className="text-[11px] text-muted">geändert {formatDateTime(t.updated_at)}</span>
+                <span className="text-micro text-muted">geändert <RelativeTime value={t.updated_at} /></span>
               </div>
               {canWrite && (
                 <div className="flex shrink-0 gap-1">
-                  <Button variant="ghost" size="icon" aria-label={`${t.name} bearbeiten`} onClick={() => setEditing({ id: t.id, name: t.name, body: t.body })}>
+                  <Button variant="ghost" size="icon" aria-label={`${t.name} bearbeiten`} onClick={() => void setEditing({ id: t.id, name: t.name, body: t.body })}>
                     <Pencil />
                   </Button>
-                  <Button variant="ghost" size="icon" className="text-danger" aria-label={`${t.name} löschen`} onClick={() => void remove(t)}>
+                  <Button variant="danger" size="icon" aria-label={`${t.name} löschen`} onClick={() => void remove(t)}>
                     <Trash2 />
                   </Button>
                 </div>

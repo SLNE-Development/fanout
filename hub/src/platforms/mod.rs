@@ -48,6 +48,43 @@ impl Platform {
     }
 }
 
+/// Base URLs of the platform APIs. Production uses the defaults; tests point them at a mock server.
+#[derive(Clone, Debug)]
+pub struct Endpoints {
+    pub youtube_api: String,
+    pub youtube_upload: String,
+    pub youtube_analytics: String,
+    /// Graph API host without version (`https://graph.facebook.com`).
+    pub graph: String,
+    pub tiktok_api: String,
+}
+
+impl Default for Endpoints {
+    fn default() -> Self {
+        Endpoints {
+            youtube_api: youtube::API.into(),
+            youtube_upload: youtube::UPLOAD_API.into(),
+            youtube_analytics: youtube::ANALYTICS.into(),
+            graph: instagram::GRAPH.into(),
+            tiktok_api: tiktok::API.into(),
+        }
+    }
+}
+
+impl Endpoints {
+    /// Every API on one mock server: `{base}/youtube/v3`, `{base}/upload/youtube/v3`, `{base}/v2/reports`,
+    /// `{base}` (Graph, versioned paths) and `{base}/v2` (TikTok).
+    pub fn mock(base: &str) -> Self {
+        Endpoints {
+            youtube_api: format!("{base}/youtube/v3"),
+            youtube_upload: format!("{base}/upload/youtube/v3"),
+            youtube_analytics: format!("{base}/v2/reports"),
+            graph: base.to_owned(),
+            tiktok_api: format!("{base}/v2"),
+        }
+    }
+}
+
 /// OAuth client of one platform app, as entered by an admin (stored encrypted in `platform_apps`).
 #[derive(Clone, Debug)]
 pub struct OAuthApp {
@@ -367,6 +404,37 @@ pub struct PublishInput {
     pub cover_image: Option<(String, String)>, // storage key, content type
     pub publish_at: DateTime<Utc>,
     pub progress: Value,
+    /// `video` (media_* is the video) or `gallery` (media_* is the first of `items`).
+    pub kind: String,
+    /// Gallery entries in order (empty for video posts).
+    pub items: Vec<PublishItem>,
+}
+
+/// One image or video of a gallery post.
+#[derive(Debug, Clone)]
+pub struct PublishItem {
+    pub media_id: Uuid,
+    pub key: String,
+    pub size: u64,
+    pub content_type: String,
+    pub alt_text: String,
+}
+
+impl PublishItem {
+    pub fn is_video(&self) -> bool {
+        self.content_type.starts_with("video/")
+    }
+}
+
+/// A signed URL from which a platform downloads a stored media file itself (valid for a day).
+/// Instagram and TikTok (PULL_FROM_URL) fetch from `PUBLIC_BASE_URL/public/media/…`.
+pub fn public_media_url(state: &AppState, media_id: &str) -> String {
+    let expires = (Utc::now() + Duration::hours(24)).timestamp();
+    let sig = state.crypto.sign_media(media_id, expires);
+    let mut url = state.cfg.public_base_url.clone();
+    url.set_path(&format!("/public/media/{media_id}"));
+    url.query_pairs_mut().append_pair("exp", &expires.to_string()).append_pair("sig", &sig);
+    url.to_string()
 }
 
 pub async fn publish(state: &AppState, auth: &ChannelAuth, input: &PublishInput) -> PResult<Outcome> {
@@ -409,4 +477,30 @@ pub fn opt_strings(options: &Value, key: &str) -> Vec<String> {
 /// Caption for a platform: the per-platform override, else the post description.
 pub fn caption(input: &PublishInput) -> String {
     opt_str(&input.options, "description").map(str::to_owned).unwrap_or_else(|| input.description.clone())
+}
+
+/// A top-level comment as read from a platform for the comment inbox.
+#[derive(Debug, Clone)]
+pub struct RemoteComment {
+    pub remote_id: String,
+    /// Video / media object the comment belongs to.
+    pub media_id: String,
+    pub author_name: String,
+    /// Written by the channel itself.
+    pub own: bool,
+    pub text: String,
+    pub like_count: i64,
+    pub reply_count: i64,
+    pub published_at: DateTime<Utc>,
+    /// The channel replied to it.
+    pub answered: bool,
+    pub hidden: bool,
+}
+
+/// RFC 3339 (YouTube, TikTok) or the Graph API's `2026-11-28T10:00:00+0000`.
+pub fn parse_time(s: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(s)
+        .or_else(|_| DateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%z"))
+        .ok()
+        .map(|t| t.with_timezone(&Utc))
 }

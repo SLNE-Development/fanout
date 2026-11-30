@@ -22,6 +22,8 @@ pub struct Config {
     pub public_base_url: Url,
     /// Built admin UI (index.html + assets), served at `/`.
     pub admin_dir: Option<PathBuf>,
+    /// Built mobile PWA (index.html + assets), served at `/m`.
+    pub mobile_dir: Option<PathBuf>,
     pub token_key: [u8; 32],
     pub s3: S3Config,
     pub max_upload_bytes: u64,
@@ -33,6 +35,9 @@ pub struct Config {
     pub extra_allowed_origins: Vec<String>,
     /// Operator shown on /terms and /privacy (LEGAL_OPERATOR, LEGAL_ADDRESS, LEGAL_CONTACT_EMAIL).
     pub legal: Legal,
+    /// Platform API base URLs: the real ones, except in tests and in debug builds with `DEV_PLATFORM_API_BASE`
+    /// (one local mock server for every platform API, see [`crate::platforms::Endpoints::mock`]).
+    pub endpoints: crate::platforms::Endpoints,
 }
 
 /// Who runs this Hub – required content of the privacy policy. Empty fields are shown as "nicht angegeben".
@@ -73,6 +78,22 @@ pub fn parse_token_key(value: &str) -> Result<[u8; 32], String> {
     Err("TOKEN_ENC_KEY must be base64 of 32 bytes or a string of at least 32 characters".to_owned())
 }
 
+/// Debug builds only: `DEV_PLATFORM_API_BASE=http://127.0.0.1:9100` points every platform API at a local mock for
+/// manual QA; webhooks may then also point at a local receiver (`http://127.0.0.1:<port>/…`). Release builds ignore
+/// the variable, so production can never be redirected.
+fn dev_endpoints() -> Result<crate::platforms::Endpoints, String> {
+    match var("DEV_PLATFORM_API_BASE") {
+        Some(base) if cfg!(debug_assertions) => {
+            let base = base.trim_end_matches('/');
+            Url::parse(base).map_err(|_| "DEV_PLATFORM_API_BASE is not a valid URL".to_owned())?;
+            tracing::warn!(%base, "platform APIs point to a local mock (DEV_PLATFORM_API_BASE)");
+            crate::notify::allow_loopback_webhooks_for_tests();
+            Ok(crate::platforms::Endpoints::mock(base))
+        }
+        _ => Ok(Default::default()),
+    }
+}
+
 impl Config {
     pub fn from_env() -> Result<Self, String> {
         let token_key = parse_token_key(&required("TOKEN_ENC_KEY")?)?;
@@ -95,6 +116,7 @@ impl Config {
                 .map_err(|_| "BIND_ADDR must look like 0.0.0.0:8080".to_owned())?,
             public_base_url,
             admin_dir: var("ADMIN_DIR").map(PathBuf::from),
+            mobile_dir: var("MOBILE_DIR").map(PathBuf::from),
             token_key,
             s3: S3Config {
                 endpoint: required("S3_ENDPOINT")?,
@@ -115,6 +137,7 @@ impl Config {
                 address: var("LEGAL_ADDRESS"),
                 contact_email: var("LEGAL_CONTACT_EMAIL"),
             },
+            endpoints: dev_endpoints()?,
         })
     }
 
@@ -122,7 +145,7 @@ impl Config {
     pub fn is_allowed_origin(&self, origin: &str) -> bool {
         let origin = origin.trim().trim_end_matches('/').to_lowercase();
         origin == self.public_base_url.origin().ascii_serialization().to_lowercase()
-            || self.extra_allowed_origins.iter().any(|o| *o == origin)
+            || self.extra_allowed_origins.contains(&origin)
     }
 
     pub fn secure_cookies(&self) -> bool {
@@ -143,6 +166,7 @@ impl Config {
             bind_addr: "127.0.0.1:0".parse().unwrap(),
             public_base_url: "http://localhost:8080".parse().unwrap(),
             admin_dir: None,
+            mobile_dir: None,
             token_key: [7; 32],
             s3: S3Config {
                 endpoint: String::new(),
@@ -157,6 +181,7 @@ impl Config {
             bootstrap_admin: None,
             extra_allowed_origins: Vec::new(),
             legal: Legal::default(),
+            endpoints: Default::default(),
         }
     }
 }

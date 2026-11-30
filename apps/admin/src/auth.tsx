@@ -1,3 +1,4 @@
+import { confirmLeave } from '@fanout/ui/navigation-guard';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createContext, type ReactNode, useContext } from 'react';
 import { api, type Me } from './api';
@@ -10,6 +11,7 @@ export const PERM = {
   roleManage: 'role.manage',
   channelManage: 'channel.manage',
   auditView: 'audit.view',
+  integrationManage: 'integration.manage',
 } as const;
 
 const MeContext = createContext<Me | null>(null);
@@ -34,14 +36,19 @@ export function useCan(): (permission: string) => boolean {
   return (permission) => hasPermission(me, permission);
 }
 
-/** Ends the session, drops all cached data and returns to the login screen. */
+/** Ends the session (after asking about unsaved changes), drops all cached data and returns to the login screen. */
 export function useLogout() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => api.logout(),
-    onSettled: () => {
+    mutationFn: async () => {
+      if (!(await confirmLeave())) return false;
+      await api.logout().catch(() => undefined);
+      return true;
+    },
+    onSuccess: (loggedOut) => {
+      if (!loggedOut) return;
       queryClient.clear();
-      navigate('/login', { replace: true });
+      navigate('/login', { replace: true, force: true });
     },
   });
 }

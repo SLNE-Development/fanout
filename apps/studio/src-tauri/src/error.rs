@@ -9,17 +9,25 @@ pub struct AppError {
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<u16>,
+    /// Technical detail for a tooltip or the log (English, may be long). Never shown as the main text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 pub type AppResult<T> = Result<T, AppError>;
 
 impl AppError {
     pub fn new(code: &str, message: impl Into<String>) -> Self {
-        Self { code: code.to_owned(), message: message.into(), status: None }
+        Self { code: code.to_owned(), message: message.into(), status: None, detail: None }
+    }
+
+    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
     }
 
     pub fn no_session() -> Self {
-        Self { code: "unauthenticated".into(), message: "Nicht angemeldet – bitte erneut mit dem Hub verbinden.".into(), status: Some(401) }
+        Self { code: "unauthenticated".into(), message: "Nicht angemeldet – bitte erneut mit dem Hub verbinden.".into(), status: Some(401), detail: None }
     }
 
     pub fn invalid(message: impl Into<String>) -> Self {
@@ -35,7 +43,7 @@ impl AppError {
             .and_then(Value::as_str)
             .map(str::to_owned)
             .unwrap_or_else(|| format!("Der Hub hat mit Status {status} geantwortet."));
-        Self { code: code.to_owned(), message, status: Some(status) }
+        Self { code: code.to_owned(), message, status: Some(status), detail: None }
     }
 }
 

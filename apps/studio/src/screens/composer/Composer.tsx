@@ -1,24 +1,30 @@
+import { plural } from '@fanout/ui/format';
+import { Notice } from '@fanout/ui/components/notice';
+import { ErrorState, LoadingState, Spinner } from '@fanout/ui/components/state';
 import { Button } from '@fanout/ui/components/button';
 import { Dialog } from '@fanout/ui/components/dialog';
 import { Field, Textarea } from '@fanout/ui/components/input';
-import { PlatformDot } from '@fanout/ui/components/misc';
+import { Segmented } from '@fanout/ui/components/misc';
+
 import { cn } from '@fanout/ui/cn';
+import { useNavigationGuard } from '@fanout/ui/navigation-guard';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { ArrowLeft, CalendarX2, Check, Copy, Ellipsis, LoaderCircle, PanelRight, Save, Send, ThumbsDown, Trash2, Upload, X } from 'lucide-react';
+import { ArrowLeft, CalendarX2, Check, Copy, Ellipsis, PanelRight, Save, Send, ThumbsDown, Trash2, Upload, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActionMenu, type MenuAction } from '../../components/ActionMenu';
+import { ActionMenu, type MenuAction } from '@fanout/ui/components/action-menu';
 import { PostThumb } from '../../components/PostThumb';
 import { Main } from '../../components/Shell';
-import { ErrorState, LoadingState, Note, StatusBadge } from '../../components/ui';
-import { useConfirm } from '../../lib/confirm';
+import { ChannelLabel, PlatformIcon, StatusBadge } from '../../components/ui';
+import { useConfirm } from '@fanout/ui/components/confirm';
 import { aspectLabel, formatDuration, formatWhen } from '../../lib/format';
-import { hub, type Channel, type Post, type TikTokCreatorInfo } from '../../lib/hub';
-import { canAnywhere, canEditPost, canOnAll } from '../../lib/permissions';
+import { errorMessage, hub, type Channel, type Post, type PostInput, type TikTokCreatorInfo } from '../../lib/hub';
+import { canAnywhere, canEditPost, canOnAll, canOnPost } from '../../lib/permissions';
 import { effectiveTime, isActive, isEditableStatus } from '../../lib/posts';
 import { invalidatePosts, keys, queryClient } from '../../lib/query';
-import { useRouter } from '../../lib/router';
+import { LEAVE_MESSAGE, useRouter } from '../../lib/router';
 import { useSession } from '../../lib/session';
-import { useToast } from '../../lib/toast';
+import { useToast } from '@fanout/ui/components/toast';
+import { AiToolsSection } from './ai/AiToolsSection';
 import { ChannelsSection } from './ChannelsSection';
 import { computeChecks, enabledTargets, fromPost, postScheduledAt, sameInput, toInput, type Draft } from './draft';
 import { PlatformSection } from './PlatformSection';
@@ -26,6 +32,16 @@ import { PreviewDock } from './PreviewDock';
 import { PublishSection, ScheduleSection } from './ScheduleSection';
 import { TextSection } from './TextSection';
 import { AUTO_LOAD_BYTES, usePlayback, VideoSection } from './VideoSection';
+import { EditorWorkspace } from './editor/EditorWorkspace';
+import { isPlainOriginal } from './editor/ops';
+import { hubStoresProjects } from './editor/persistence';
+import { usePublishRender } from './editor/RenderStep';
+import { useYoutubeCaptions } from './editor/panels/subtitles/captions';
+import { useEditorProject } from './editor/useEditorProject';
+import { ReviewComments, useOpenReviewCount } from './comments/ReviewComments';
+import { FormatSection } from './formats/FormatSection';
+import { SeriesSection } from './planning/SeriesSection';
+import { planning, planningKeys } from '../../lib/hub/planning';
 
 export function Composer({ postId }: { postId: string }) {
   const post = useQuery({
@@ -56,7 +72,7 @@ type Busy = null | 'save' | 'submit' | 'approve' | 'reject' | 'schedule' | 'unsc
 
 function Editor({ post }: { post: Post }) {
   const { me } = useSession();
-  const { navigate, setGuard } = useRouter();
+  const { navigate } = useRouter();
   const confirm = useConfirm();
   const { toast, fail } = useToast();
   const [baseline, setBaseline] = useState<Draft>(() => fromPost(post));
@@ -66,16 +82,20 @@ function Editor({ post }: { post: Post }) {
   const [rejectReason, setRejectReason] = useState('');
   const [dockOpen, setDockOpen] = useState(true);
   const [activeSection, setActiveSection] = useState('sec-video');
+  const [mode, setMode] = useState<'post' | 'edit'>('post');
+  const [hubIssue, setHubIssue] = useState<string | null>(null);
+  const openComments = useOpenReviewCount(post.id, post.open_comment_count);
   const stackRef = useRef<HTMLDivElement>(null);
+  const editor = useEditorProject(post);
+  const publishRender = usePublishRender();
+  const youtubeCaptions = useYoutubeCaptions();
 
-  const dirty = !sameInput(draft, baseline);
+  const draftDirty = !sameInput(draft, baseline);
+  const dirty = draftDirty || editor.dirty;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
 
-  useEffect(() => {
-    setGuard(() => dirtyRef.current);
-    return () => setGuard(null);
-  }, [setGuard]);
+  useNavigationGuard(dirty, LEAVE_MESSAGE);
 
   // Server updates (polling while publishing, other editors) replace the form when nothing is pending locally.
   const lastSeen = useRef(post.updated_at + post.status);
@@ -87,8 +107,9 @@ function Editor({ post }: { post: Post }) {
       const next = fromPost(post);
       setBaseline(next);
       setDraft(next);
+      editor.sync(post);
     }
-  }, [post]);
+  }, [post, editor]);
 
   const update = useCallback((fn: (d: Draft) => Draft) => setDraft((d) => fn(d)), []);
 
@@ -133,13 +154,13 @@ function Editor({ post }: { post: Post }) {
   const editableStatus = isEditableStatus(post);
   const canEdit = editableStatus && canEditPost(me, post);
   const readOnly = !canEdit;
-  const canSubmit = post.status === 'draft' && canOnAll(me, 'post.submit', savedIds);
-  const canApprove = (post.status === 'draft' || post.status === 'in_review') && canOnAll(me, 'post.approve', savedIds);
-  const canReject = post.status === 'in_review' && canOnAll(me, 'post.approve', savedIds);
+  const canSubmit = post.status === 'draft' && canOnPost(me, 'post.submit', post, savedIds);
+  const canApprove = (post.status === 'draft' || post.status === 'in_review') && canOnPost(me, 'post.approve', post, savedIds);
+  const canReject = post.status === 'in_review' && canOnPost(me, 'post.approve', post, savedIds);
   const canSchedule =
     editableStatus && targetIds.length > 0 && canOnAll(me, 'post.publish', targetIds) && (post.status === 'approved' || canOnAll(me, 'post.approve', targetIds));
-  const canUnschedule = post.status === 'scheduled' && canOnAll(me, 'post.publish', savedIds);
-  const canDelete = post.status !== 'publishing' && canOnAll(me, 'post.delete', savedIds);
+  const canUnschedule = post.status === 'scheduled' && canOnPost(me, 'post.publish', post, savedIds);
+  const canDelete = post.status !== 'publishing' && canOnPost(me, 'post.delete', post, savedIds);
   const canDuplicate = canAnywhere(me, 'post.create');
 
   // ---- actions
@@ -155,9 +176,15 @@ function Editor({ post }: { post: Post }) {
     invalidatePosts(next.id);
   };
 
-  const saveIfDirty = async (): Promise<Post> => {
-    if (!dirtyRef.current || !canEdit) return post;
-    const saved = await hub.updatePost(post.id, toInput(draft));
+  /** Saves form and editor project (plus `extra` fields, e.g. the rendered media) when anything changed. */
+  const saveIfDirty = async (extra: Partial<PostInput> = {}): Promise<Post> => {
+    if (!canEdit) return post;
+    const hasExtra = Object.keys(extra).length > 0;
+    // Only the project changed and this Hub cannot store it: keep it locally, no update needed.
+    if (!draftDirty && !hasExtra && editor.saveLocally(post)) return post;
+    if (!dirtyRef.current && !hasExtra) return post;
+    const saved = await hub.updatePost(post.id, { ...toInput(draft), ...editor.forSave(), ...extra });
+    editor.afterSave(saved);
     adopt(saved);
     return saved;
   };
@@ -228,16 +255,78 @@ function Editor({ post }: { post: Post }) {
     if (draft.mode === 'now') {
       const ok = await confirm({
         title: 'Jetzt veröffentlichen?',
-        description: `Der Post geht sofort an ${enabledTargets(draft).length} Kanal/Kanäle. YouTube lädt direkt hoch, TikTok und Instagram veröffentlicht der Hub sofort.`,
+        description: `Der Post geht sofort an ${plural(enabledTargets(draft).length, 'Kanal', 'Kanäle')}. Der Hub lädt das Video jetzt hoch und veröffentlicht es direkt.`,
         confirmLabel: 'Jetzt veröffentlichen',
       });
       if (!ok) return;
     }
+    // An edited video is rendered per platform and uploaded before the post is handed to the Hub.
+    let extra: Partial<PostInput> = {};
+    const project = editor.store.project;
+    if (project && !isPlainOriginal(project, draft.media?.id ?? null, draft.media?.duration_ms ?? null)) {
+      const targetList = enabledTargets(draft);
+      // The Hub's answer for a post with targets shows whether it keeps a file per target: save new targets first.
+      let base = post;
+      if (post.targets.length === 0 && targetList.length > 0) {
+        try {
+          base = await saveIfDirty();
+        } catch (err) {
+          fail('Speichern fehlgeschlagen', err);
+          return;
+        }
+      }
+      const prepared = await publishRender.prepare({
+        post: base,
+        project,
+        trust: editor.trust,
+        targets: targetList.map((t) => ({ channelId: t.channel.id, platform: t.channel.platform, label: t.channel.display_name })),
+      });
+      if (!prepared) return;
+      const ownFileChanged = (channelId: string) =>
+        (prepared.perTarget?.[channelId] ?? null) !== (base.targets.find((t) => t.channel.id === channelId)?.media_id ?? null);
+      const changes = prepared.media.id !== base.media?.id || (!!prepared.perTarget && targetList.some((t) => ownFileChanged(t.channel.id)));
+      if (changes && base.status === 'approved' && !canOnPost(me, 'post.approve', post, targetIds)) {
+        toast({
+          tone: 'error',
+          title: 'Neue Freigabe nötig',
+          description: 'Das bearbeitete Video weicht von der freigegebenen Fassung ab. Bitte speichern und erneut zur Freigabe einreichen.',
+        });
+        return;
+      }
+      if (changes) {
+        extra = {
+          media_id: prepared.media.id,
+          ...(prepared.perTarget ? { targets: toInput(draft).targets.map((t) => ({ ...t, media_id: prepared.perTarget![t.channel_id] ?? null })) } : {}),
+        };
+      }
+    }
+    // The editor's subtitles go to YouTube as a caption track (an approved post keeps its options).
+    if (post.status !== 'approved' || canOnPost(me, 'post.approve', post, targetIds)) {
+      try {
+        const captioned = await youtubeCaptions({
+          project,
+          trust: editor.trust,
+          inputs: extra.targets ?? toInput(draft).targets,
+          platformOf: (id) => draft.targets[id]?.channel.platform,
+        });
+        if (captioned) extra = { ...extra, targets: captioned };
+      } catch (err) {
+        fail('Untertitel für YouTube konnten nicht vorbereitet werden', err);
+        return;
+      }
+    }
     await run(
       'schedule',
       async () => {
-        await saveIfDirty();
-        adopt(await hub.schedulePost(post.id, at));
+        await saveIfDirty(extra);
+        try {
+          adopt(await hub.schedulePost(post.id, at));
+          setHubIssue(null);
+        } catch (err) {
+          // Platform rules for pictures and community posts are shown in the format card too.
+          setHubIssue(errorMessage(err));
+          throw err;
+        }
         toast({ tone: 'success', title: at ? `Geplant für ${formatWhen(at)}` : 'Wird veröffentlicht' });
       },
       'Planen fehlgeschlagen',
@@ -268,18 +357,31 @@ function Editor({ post }: { post: Post }) {
         await hub.deletePost(post.id);
         invalidatePosts();
         queryClient.removeQueries({ queryKey: keys.post(post.id) });
-        setGuard(null);
         toast({ tone: 'success', title: 'Post gelöscht' });
-        await navigate({ name: 'library' });
+        await navigate({ name: 'library' }, { force: true });
       },
       'Löschen fehlgeschlagen',
     );
   };
 
-  const duplicate = () =>
-    run(
+  const duplicate = async () => {
+    // The copy is made from what is on screen. Unsaved edits are saved first, so the original and the copy
+    // do not silently differ and leaving for the copy needs no "discard changes?" question.
+    if (dirtyRef.current && canEdit) {
+      const ok = await confirm({
+        title: 'Erst speichern, dann duplizieren?',
+        description:
+          post.status === 'approved'
+            ? 'Der Post hat ungespeicherte Änderungen. Speichern setzt ihn auf „Entwurf“ zurück; die Kopie übernimmt den aktuellen Stand.'
+            : 'Der Post hat ungespeicherte Änderungen. Sie werden gespeichert, die Kopie übernimmt den aktuellen Stand.',
+        confirmLabel: 'Speichern und duplizieren',
+      });
+      if (!ok) return;
+    }
+    await run(
       'duplicate',
       async () => {
+        await saveIfDirty();
         const input = toInput(draft);
         const copy = await hub.createPost({ ...input, title: `${draft.title} (Kopie)`.slice(0, 100), scheduled_at: null, targets: input.targets.map((t) => ({ ...t, scheduled_at: null })) });
         invalidatePosts();
@@ -288,6 +390,7 @@ function Editor({ post }: { post: Post }) {
       },
       'Duplizieren fehlgeschlagen',
     );
+  };
 
   // Ctrl+S saves.
   useEffect(() => {
@@ -324,13 +427,19 @@ function Editor({ post }: { post: Post }) {
     post.status === 'scheduled' && time ? `Geplant · ${formatWhen(time)}` : post.status === 'published' && time ? `Live seit ${formatWhen(time)}` : undefined;
   const showPublish = !editableStatus;
 
+  // Same query as SeriesSection, which shows its card whenever the Hub has series (not only when one is chosen).
+  const seriesList = useQuery({ queryKey: planningKeys.series, queryFn: () => planning.series(), staleTime: 60_000 });
+  const showSeries = !!draft.seriesId || (seriesList.data?.length ?? 0) > 0;
   const sections: { id: string; label: ReactNode; count?: number; sub?: boolean }[] = [
     ...(showPublish ? [{ id: 'sec-publish', label: 'Veröffentlichung' }] : []),
-    { id: 'sec-video', label: 'Video' },
+    { id: 'sec-format', label: 'Format' },
+    ...(draft.kind === 'video' ? [{ id: 'sec-video', label: 'Video' }] : []),
     { id: 'sec-text', label: 'Texte' },
+    ...(draft.media ? [{ id: 'sec-ai', label: 'KI-Werkzeuge' }] : []),
+    ...(showSeries ? [{ id: 'sec-series', label: 'Serie & Folge' }] : []),
     { id: 'sec-channels', label: 'Kanäle', count: targets.length },
     { id: 'sec-platforms', label: 'Plattformen' },
-    ...targets.map((t) => ({ id: `sec-platform-${t.channel.id}`, label: <PlatformDot platform={t.channel.platform} label={t.channel.display_name} />, sub: true })),
+    ...targets.map((t) => ({ id: `sec-platform-${t.channel.id}`, label: <ChannelLabel channel={t.channel} />, sub: true })),
     { id: 'sec-schedule', label: 'Zeitplan' },
   ];
 
@@ -339,11 +448,11 @@ function Editor({ post }: { post: Post }) {
     ...(canDelete ? [{ label: 'Löschen', icon: <Trash2 />, onSelect: () => void remove(), danger: true }] : []),
   ];
 
-  const spin = (kind: Busy, icon: ReactNode) => (busy === kind ? <LoaderCircle className="animate-spin" /> : icon);
+  const spin = (kind: Busy, icon: ReactNode) => (busy === kind ? <Spinner /> : icon);
 
   return (
     <>
-      <Main label="Post bearbeiten" className="flex flex-col gap-5 px-[26px] pb-16">
+      <Main label="Post bearbeiten" className={cn('flex flex-col gap-5', mode === 'edit' ? 'pb-5' : 'pb-16')}>
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
           <div className="flex min-w-[280px] flex-1 items-start gap-3.5">
             <Button variant="ghost" size="icon" aria-label="Zurück zur Bibliothek" onClick={() => void navigate({ name: 'library' })}>
@@ -352,32 +461,30 @@ function Editor({ post }: { post: Post }) {
             <PostThumb post={{ id: post.id, media, cover: draft.cover }} className="size-11 shrink-0" showMeta={false} />
             <div className="flex min-w-0 flex-col gap-1">
               <div className="flex min-w-0 items-center gap-2.5">
-                <h1 className="truncate text-xl font-semibold text-primary">{draft.title || 'Ohne Titel'}</h1>
+                <h1 className="truncate text-xl font-semibold" title={`Post-ID ${post.id}`}>
+                  {draft.title || 'Ohne Titel'}
+                </h1>
                 <StatusBadge status={post.status}>{statusText}</StatusBadge>
                 {dirty && <span className="text-xs font-semibold text-warning">Ungespeichert</span>}
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-                <span className="font-mono text-text" title={post.id}>
-                  {post.id.slice(0, 8)}
-                </span>
                 {draft.campaign && (
                   <>
-                    <span aria-hidden="true">·</span>
                     <span>{draft.campaign}</span>
+                    <span aria-hidden="true">·</span>
                   </>
                 )}
                 {media && (
                   <>
-                    <span aria-hidden="true">·</span>
                     <span>{[formatDuration(media.duration_ms), aspectLabel(media.width, media.height)].filter((x) => x && x !== '–').join(' · ')}</span>
+                    <span aria-hidden="true">·</span>
                   </>
                 )}
-                <span aria-hidden="true">·</span>
                 <span className="flex items-center gap-1.5">
-                  {targets.map((t) => (
-                    <PlatformDot key={t.channel.id} platform={t.channel.platform} label={false} />
+                  {[...new Set(targets.map((t) => t.channel.platform))].map((p) => (
+                    <PlatformIcon key={p} platform={p} label />
                   ))}
-                  {targets.length === 1 ? '1 Kanal' : `${targets.length} Kanäle`}
+                  {plural(targets.length, 'Kanal', 'Kanäle')}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>{post.approved_by ? `freigegeben von ${post.approved_by.name}` : `erstellt von ${post.created_by.name}`}</span>
@@ -385,8 +492,18 @@ function Editor({ post }: { post: Post }) {
             </div>
           </div>
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            <Segmented
+              name="composer-mode"
+              label="Ansicht"
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: 'post', label: 'Beitrag' },
+                { value: 'edit', label: 'Bearbeiten' },
+              ]}
+            />
             {canEdit && (
-              <Button onClick={() => void save()} disabled={!dirty || !!busy}>
+              <Button onClick={() => void save()} disabled={!dirty || !!busy || publishRender.busy}>
                 {spin('save', <Save />)}
                 Speichern
               </Button>
@@ -421,7 +538,7 @@ function Editor({ post }: { post: Post }) {
                 {draft.mode === 'now' ? 'Jetzt veröffentlichen' : 'Planen'}
               </Button>
             )}
-            {!dockOpen && (
+            {!dockOpen && mode === 'post' && (
               <Button variant="ghost" size="icon" aria-label="Vorschau und Checks einblenden" onClick={() => setDockOpen(true)}>
                 <PanelRight />
               </Button>
@@ -431,17 +548,29 @@ function Editor({ post }: { post: Post }) {
         </div>
 
         {post.status === 'approved' && canEdit && dirty && (
-          <Note tone="warning">
+          <Notice tone="warning">
             <b>Freigegebener Post.</b> Speichern setzt ihn auf „Entwurf“ zurück – danach ist eine neue Freigabe nötig.
-          </Note>
+          </Notice>
         )}
-        {!canEdit && editableStatus && <Note>Du kannst diesen Post ansehen, aber nicht bearbeiten.</Note>}
+        {!canEdit && editableStatus && <Notice>Du kannst diesen Post ansehen, aber nicht bearbeiten.</Notice>}
         {post.status === 'scheduled' && (
-          <Note>
+          <Notice>
             <b>Geplant.</b> Zum Bearbeiten zuerst „Planung aufheben“. YouTube-Ziele, die schon hochgeladen sind, bleiben dabei erhalten.
-          </Note>
+          </Notice>
+        )}
+        {mode === 'edit' && !hubStoresProjects(post) && (
+          <Notice>Dieser Hub speichert Bearbeitungen noch nicht – sie bleiben vorerst auf diesem Computer und werden später mitgeschickt.</Notice>
         )}
 
+        {mode === 'edit' ? (
+          <EditorWorkspace
+            editor={editor}
+            post={post}
+            media={draft.media}
+            readOnly={readOnly}
+            channelIds={enabledTargets(draft).map((t) => t.channel.id)}
+          />
+        ) : (
         <div className="flex items-start gap-6">
           <nav aria-label="Abschnitte" className="sticky top-0 hidden w-[170px] shrink-0 flex-col gap-0.5 xl:flex">
             {sections.map((s) => (
@@ -451,7 +580,7 @@ function Editor({ post }: { post: Post }) {
                 aria-current={activeSection === s.id ? 'true' : undefined}
                 onClick={() => document.getElementById(s.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
                 className={cn(
-                  'flex h-7.5 min-w-0 cursor-pointer items-center gap-2 rounded-sm border-0 bg-transparent px-2.5 text-left text-[13px] text-muted hover:bg-surface-raised hover:text-text',
+                  'flex h-7.5 min-w-0 cursor-pointer items-center gap-2 rounded-sm border-0 bg-transparent px-2.5 text-left text-sm text-muted hover:bg-surface-raised hover:text-text',
                   s.sub && 'pl-5.5 text-xs',
                   activeSection === s.id && 'bg-surface-raised font-semibold text-text shadow-[inset_2px_0_0_var(--accent)]',
                 )}
@@ -463,6 +592,8 @@ function Editor({ post }: { post: Post }) {
           </nav>
           <div ref={stackRef} className="flex min-w-0 flex-1 flex-col gap-4">
             {showPublish && <PublishSection post={post} me={me} />}
+            <FormatSection draft={view} update={update} readOnly={readOnly} hubMessage={hubIssue} />
+            {draft.kind === 'video' && (
             <VideoSection
               media={draft.media}
               cover={draft.cover}
@@ -471,7 +602,17 @@ function Editor({ post }: { post: Post }) {
               onMediaChange={(m) => update((d) => ({ ...d, media: m, cover: null }))}
               onCoverChange={(cover) => update((d) => ({ ...d, cover }))}
             />
-            <TextSection draft={draft} update={update} readOnly={readOnly} campaigns={campaigns.data?.map((c) => c.name) ?? []} canWriteTemplates={canAnywhere(me, 'post.create')} />
+            )}
+            <TextSection
+              draft={draft}
+              update={update}
+              readOnly={readOnly}
+              campaigns={campaigns.data?.map((c) => c.name) ?? []}
+              canWriteTemplates={canAnywhere(me, 'post.create')}
+              project={editor.store.project}
+            />
+            <AiToolsSection post={post} draft={draft} update={update} readOnly={readOnly} me={me} />
+            <SeriesSection postId={post.id} draft={draft} update={update} readOnly={readOnly} />
             <ChannelsSection
               channels={channels.data}
               loading={channels.isPending}
@@ -487,8 +628,18 @@ function Editor({ post }: { post: Post }) {
             <ScheduleSection draft={view} update={update} readOnly={readOnly} />
           </div>
         </div>
+        )}
       </Main>
-      {dockOpen && <PreviewDock draft={view} checks={checks} playbackSrc={playback.src} onClose={() => setDockOpen(false)} />}
+      {dockOpen && mode === 'post' && (
+        <PreviewDock
+          draft={view}
+          checks={checks}
+          playbackSrc={playback.src}
+          onClose={() => setDockOpen(false)}
+          comments={{ open: openComments, panel: <ReviewComments post={post} me={me} onNeedPlayer={playback.request} /> }}
+        />
+      )}
+      {publishRender.dialog}
 
       <Dialog
         open={rejectOpen}
@@ -501,7 +652,7 @@ function Editor({ post }: { post: Post }) {
               <X />
               Abbrechen
             </Button>
-            <Button className="text-danger" onClick={() => void reject()} disabled={busy === 'reject'}>
+            <Button variant="danger" onClick={() => void reject()} disabled={busy === 'reject'}>
               {spin('reject', <ThumbsDown />)}
               Ablehnen
             </Button>

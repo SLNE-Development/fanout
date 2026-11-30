@@ -5,3 +5,10 @@ target/
 *.log
 .vite/
 .env.dev
+
+# Studio sidecar binaries (built by apps/studio/scripts/build-cli.mjs)
+apps/studio/src-tauri/binaries/
+
+# Agent worktrees
+.claude/worktrees/
+.claude/qa-samples/

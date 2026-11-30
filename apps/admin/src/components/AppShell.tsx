@@ -1,14 +1,15 @@
+import { Menu, MenuHeader, MenuItem } from '@fanout/ui/components/action-menu';
 import { Badge } from '@fanout/ui/components/badge';
 import { BrandMark } from '@fanout/ui/components/misc';
 import { cn } from '@fanout/ui/cn';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, BookText, LayoutGrid, Link2, LogOut, type LucideIcon, ShieldCheck, Users } from 'lucide-react';
+import { Activity, BellRing, BookText, LayoutGrid, Link2, LogOut, type LucideIcon, ShieldCheck, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { api, keys } from '../api';
 import { PERM, useCan, useCurrentUser, useLogout } from '../auth';
 import { Link } from '../router';
 import { Avatar } from './common';
-import { Menu, MenuHeader, MenuItem } from './menu';
+
 
 export type NavItem = { to: string; label: string; icon: LucideIcon; permission: string };
 
@@ -23,7 +24,10 @@ export const NAV: { section: string; items: NavItem[] }[] = [
   },
   {
     section: 'Plattformen',
-    items: [{ to: '/channels', label: 'Kanäle', icon: Link2, permission: PERM.adminAccess }],
+    items: [
+      { to: '/channels', label: 'Kanäle', icon: Link2, permission: PERM.adminAccess },
+      { to: '/integrations', label: 'Integrationen', icon: BellRing, permission: PERM.integrationManage },
+    ],
   },
   {
     section: 'Betrieb',
@@ -68,16 +72,20 @@ function UserMenu() {
   const logout = useLogout();
   return (
     <Menu
-      triggerLabel={`Konto von ${me.name}`}
-      triggerClassName="cursor-pointer rounded-full"
-      trigger={<Avatar name={me.name} />}
+      label={`Konto von ${me.name}`}
+      triggerClassName="flex cursor-pointer items-center gap-2 rounded-full py-0.5 pr-0.5 pl-2 text-xs text-muted hover:bg-surface-raised hover:text-text"
+      trigger={
+        <>
+          <span className="hidden max-w-[160px] truncate md:inline">{me.name}</span>
+          <Avatar name={me.name} />
+        </>
+      }
     >
       <MenuHeader>
         <div className="font-semibold">{me.name}</div>
         <div className="text-xs text-muted">{me.email}</div>
       </MenuHeader>
-      <MenuItem onClick={() => logout.mutate()} disabled={logout.isPending}>
-        <LogOut aria-hidden="true" />
+      <MenuItem onSelect={() => logout.mutate()} disabled={logout.isPending} icon={<LogOut aria-hidden="true" />}>
         Abmelden
       </MenuItem>
     </Menu>
@@ -87,14 +95,13 @@ function UserMenu() {
 export function AppShell({ pathname, children }: { pathname: string; children: ReactNode }) {
   const can = useCan();
   const counts = useNavCounts();
-  const logout = useLogout();
 
   return (
     <div className="grid h-full grid-rows-[40px_minmax(0,1fr)] bg-canvas">
       <header className="flex min-w-0 items-center gap-2.5 border-b border-line bg-surface px-2.5">
         <Link to="/" className="flex items-center gap-2.5 rounded-sm text-text no-underline">
           <BrandMark hub size={24} />
-          <span className="font-brand text-[15px] font-bold">Fanout Hub</span>
+          <span className="font-brand text-title font-bold">Fanout Hub</span>
         </Link>
         <Badge tone="muted">Admin</Badge>
         <span aria-hidden="true" className="h-[18px] w-px bg-line" />
@@ -112,7 +119,7 @@ export function AppShell({ pathname, children }: { pathname: string; children: R
             if (items.length === 0) return null;
             return (
               <div key={section.section}>
-                <div className="px-3 pt-3.5 pb-1.5 text-[11px] font-semibold tracking-[0.04em] text-muted uppercase">{section.section}</div>
+                <div className="px-3 pt-3.5 pb-1.5 text-micro font-semibold tracking-[0.04em] text-muted uppercase">{section.section}</div>
                 <ul className="flex flex-col gap-0.5 px-2">
                   {items.map((item) => {
                     const active = pathname === item.to || pathname.startsWith(`${item.to}/`);
@@ -124,13 +131,13 @@ export function AppShell({ pathname, children }: { pathname: string; children: R
                           to={item.to}
                           aria-current={active ? 'page' : undefined}
                           className={cn(
-                            'flex h-[30px] items-center gap-[9px] rounded-sm px-2.5 text-[13px] text-muted no-underline hover:bg-surface-raised hover:text-text',
+                            'flex h-[30px] items-center gap-[9px] rounded-sm px-2.5 text-sm text-muted no-underline hover:bg-surface-raised hover:text-text',
                             active && 'bg-surface-raised font-semibold text-text shadow-[inset_2px_0_0_var(--accent)]',
                           )}
                         >
                           <Icon aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.8} />
                           {item.label}
-                          {count !== undefined && <span className="ml-auto font-mono text-[11.5px] font-normal text-muted">{count}</span>}
+                          {count !== undefined && <span className="ml-auto font-mono text-micro font-normal text-muted">{count}</span>}
                         </Link>
                       </li>
                     );
@@ -139,18 +146,6 @@ export function AppShell({ pathname, children }: { pathname: string; children: R
               </div>
             );
           })}
-          <div className="flex-1" />
-          <div className="border-t border-line px-2 py-2.5">
-            <button
-              type="button"
-              onClick={() => logout.mutate()}
-              disabled={logout.isPending}
-              className="flex h-[30px] w-full cursor-pointer items-center gap-[9px] rounded-sm px-2.5 text-[13px] text-muted hover:bg-surface-raised hover:text-text"
-            >
-              <LogOut aria-hidden="true" className="size-4" strokeWidth={1.8} />
-              Abmelden
-            </button>
-          </div>
         </nav>
 
         <main id="main" className="min-w-0 flex-1 overflow-auto">

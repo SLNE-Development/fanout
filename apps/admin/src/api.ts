@@ -90,7 +90,16 @@ export type PlatformApp = {
 /** `config_id` (Facebook Login for Business configuration) is required for Instagram and rejected for the other platforms. */
 export type PlatformAppInput = { client_id: string; client_secret: string; config_id?: string };
 
-export type JobKind = 'publish' | 'metrics_sync' | 'media_cleanup';
+export type JobKind =
+  | 'publish'
+  | 'metrics_sync'
+  | 'media_cleanup'
+  | 'notify'
+  | 'calendar_reminders'
+  | 'first_comment'
+  | 'comment_sync'
+  | 'trend_sync'
+  | 'ab_test';
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed';
 
 export type Job = {
@@ -120,6 +129,9 @@ export type AuditEntry = {
   action: string;
   target: string | null;
   detail: unknown;
+  /** login session, personal token, agent token / MCP; null = system */
+  actor_kind?: 'session' | 'human' | 'agent' | null;
+  token_id?: string | null;
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -132,6 +144,41 @@ export type UpdateGroupInput = { name?: string; description?: string };
 export type CreateAssignmentInput = { role_id: string; user_id?: string; group_id?: string; channel_id?: string };
 export type CreateRoleInput = { key: string; name: string; permissions: string[] };
 export type UpdateRoleInput = { name?: string; permissions?: string[] };
+
+// ---------------------------------------------------------------------------------------------------------------
+// Notifications (Discord & Slack webhooks)
+
+export type WebhookEvent = 'post_published' | 'post_failed' | 'review_requested' | 'proposal_created' | 'reminder' | 'manual_task' | 'abtest_finished';
+export type WebhookKind = 'discord' | 'slack';
+export type DeliveryStatus = 'queued' | 'sent' | 'failed';
+
+export type Webhook = {
+  id: string;
+  name: string;
+  kind: WebhookKind;
+  /** e.g. "discord.com/…" – the URL itself is write-only. */
+  url_hint: string;
+  events: WebhookEvent[];
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+  last_status: DeliveryStatus | null;
+  last_error: string | null;
+  last_at: string | null;
+};
+
+export type Delivery = {
+  id: string;
+  event: WebhookEvent;
+  status: DeliveryStatus;
+  attempts: number;
+  last_error: string | null;
+  created_at: string;
+  sent_at: string | null;
+  next_attempt_at: string;
+};
+
+export type WebhookInput = { name: string; kind: WebhookKind; url: string; events?: WebhookEvent[]; active?: boolean };
 
 // ---------------------------------------------------------------------------------------------------------------
 // Transport
@@ -254,6 +301,15 @@ export const api = {
   jobs: (status?: JobStatus) => request<Job[]>('/api/admin/jobs', { query: { status } }),
   retryJob: (id: string) => request<Job>(`/api/admin/jobs/${enc(id)}/retry`, { method: 'POST' }),
   audit: (params: { before_id?: number; limit?: number } = {}) => request<AuditEntry[]>('/api/admin/audit', { query: params }),
+
+  // Notifications
+  webhooks: () => request<Webhook[]>('/api/admin/webhooks'),
+  webhookEvents: () => request<{ key: WebhookEvent; label: string }[]>('/api/admin/webhooks/events'),
+  createWebhook: (input: WebhookInput) => request<Webhook>('/api/admin/webhooks', { method: 'POST', body: input }),
+  updateWebhook: (id: string, input: Partial<WebhookInput>) => request<Webhook>(`/api/admin/webhooks/${enc(id)}`, { method: 'PATCH', body: input }),
+  deleteWebhook: (id: string) => request<void>(`/api/admin/webhooks/${enc(id)}`, { method: 'DELETE' }),
+  testWebhook: (id: string) => request<{ ok: true }>(`/api/admin/webhooks/${enc(id)}/test`, { method: 'POST' }),
+  webhookDeliveries: (id: string) => request<Delivery[]>(`/api/admin/webhooks/${enc(id)}/deliveries`),
 };
 
 /** Query keys, kept in one place so mutations invalidate the right caches. */
@@ -270,6 +326,9 @@ export const keys = {
   jobs: (status: JobStatus | 'all') => ['jobs', status] as const,
   jobsAll: ['jobs'] as const,
   audit: (limit: number) => ['audit', 'recent', limit] as const,
+  webhooks: ['webhooks'] as const,
+  webhookEvents: ['webhook-events'] as const,
+  deliveries: (id: string) => ['webhook-deliveries', id] as const,
   auditList: ['audit', 'list'] as const,
 };
 

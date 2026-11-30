@@ -1,19 +1,25 @@
+import { Menu, MenuItem } from '@fanout/ui/components/action-menu';
 import { Badge } from '@fanout/ui/components/badge';
-import { Button } from '@fanout/ui/components/button';
+import { Button, buttonVariants } from '@fanout/ui/components/button';
+import { Chip } from '@fanout/ui/components/chip';
+import { ConfirmDialog } from '@fanout/ui/components/confirm';
+import { CopyButton } from '@fanout/ui/components/copy';
 import { Input, Label } from '@fanout/ui/components/input';
-import { EmptyState, PLATFORM_LABEL, PlatformDot } from '@fanout/ui/components/misc';
+import { PLATFORM_LABEL, PlatformDot } from '@fanout/ui/components/misc';
+import { Notice } from '@fanout/ui/components/notice';
+import { EmptyState, ErrorState, InlineError, LoadingState, Spinner } from '@fanout/ui/components/state';
+import { useToast } from '@fanout/ui/components/toast';
 import { cn } from '@fanout/ui/cn';
+import { formatAbsolute, formatDate, formatDateTime, formatDistance } from '@fanout/ui/format';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown, Copy, Link2 } from 'lucide-react';
-import { type FormEvent, type ReactNode, useId, useState } from 'react';
+import { ChevronDown, Link2 } from 'lucide-react';
+import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { api, type Channel, type Group, keys, type Platform, type PlatformApp, PLATFORMS } from '../api';
 import { PERM, useCan, useCurrentUser } from '../auth';
 import { Page } from '../components/AppShell';
-import { Chip, ConfirmDialog, ErrorState, InlineError, LoadingState, Notice, PageHeader, Spinner } from '../components/common';
-import { Menu, MenuItem } from '../components/menu';
-import { useToast } from '../components/toast';
-import { formatDate, formatDateTime, formatDistance } from '../format';
-import { setSearchParam, useLocation } from '../router';
+import { PageHeader, PermissionName, QueryError } from '../components/common';
+import { oauthErrorText } from '../labels';
+import { setSearchParams, useLocation } from '../router';
 
 /** What each developer console calls the values. Instagram (Facebook Login for Business) also needs the login configuration. */
 const CREDENTIAL_LABELS: Record<Platform, string[]> = {
@@ -48,7 +54,7 @@ function useConnect() {
     onSuccess: ({ url }) => {
       window.location.href = url;
     },
-    onError: (e) => toast.error(e),
+    onError: (e) => toast.error('Verbinden konnte nicht gestartet werden', e),
   });
 }
 
@@ -65,11 +71,11 @@ export function ChannelsPage() {
   const { search } = useLocation();
 
   const connected = search.get('connected');
+  const connectedNames = search.get('name');
   const oauthError = search.get('error');
 
   function dismissNotice() {
-    setSearchParam('connected', null);
-    setSearchParam('error', null);
+    setSearchParams({ connected: null, name: null, error: null });
   }
 
   const apps = [...(platforms.data ?? [])].sort((a, b) => platformOrder(a.platform) - platformOrder(b.platform));
@@ -80,12 +86,12 @@ export function ChannelsPage() {
   return (
     <Page>
       <PageHeader
-        title="Kanäle & API-Zugänge"
+        title="Kanäle"
         description="Ein Kanal ist ein verbundenes Konto. App-Zugänge und Konto-Tokens liegen verschlüsselt in der Datenbank des Hubs."
         actions={
           canManage && (
             <Menu
-              triggerClassName="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-sm bg-primary px-2.5 text-[12.5px] font-semibold text-primary-foreground hover:brightness-110 disabled:opacity-50"
+              triggerClassName={buttonVariants({ variant: 'primary' })}
               trigger={
                 <>
                   {connect.isPending ? <Spinner /> : <Link2 aria-hidden="true" className="size-4" />}
@@ -98,9 +104,13 @@ export function ChannelsPage() {
                 const app = platforms.data?.find((a) => a.platform === p);
                 const configured = app?.configured ?? false;
                 return (
-                  <MenuItem key={p} disabled={!configured || connect.isPending} onClick={() => connect.mutate(p)}>
+                  <MenuItem
+                    key={p}
+                    disabled={!configured || connect.isPending}
+                    onSelect={() => connect.mutate(p)}
+                    hint={configured ? undefined : 'nicht eingerichtet'}
+                  >
                     <PlatformDot platform={p} />
-                    {!configured && <span className="ml-auto text-xs text-muted">nicht eingerichtet</span>}
                   </MenuItem>
                 );
               })}
@@ -111,18 +121,26 @@ export function ChannelsPage() {
 
       {connected && (PLATFORMS as string[]).includes(connected) && (
         <Notice tone="success" role="status" onDismiss={dismissNotice}>
-          <b className="font-semibold">{PLATFORM_LABEL[connected as Platform]}</b>-Konto wurde verbunden.
+          {connectedNames ? (
+            <>
+              <b>{connectedNames}</b> ({PLATFORM_LABEL[connected as Platform]}) wurde verbunden.
+            </>
+          ) : (
+            <>
+              <b>{PLATFORM_LABEL[connected as Platform]}</b>-Konto wurde verbunden.
+            </>
+          )}
         </Notice>
       )}
       {oauthError && (
-        <Notice tone="danger" role="alert" onDismiss={dismissNotice}>
-          <b className="font-semibold">Verbinden fehlgeschlagen:</b> {oauthError}
+        <Notice tone="danger" role="alert" title="Verbinden fehlgeschlagen" onDismiss={dismissNotice}>
+          <span title={oauthError}>{oauthErrorText(oauthError)}</span>
         </Notice>
       )}
 
       <section className="rounded-md border border-line bg-surface" aria-labelledby="platform-apps">
         <div className="flex flex-wrap items-center gap-2.5 px-3.5 py-3">
-          <h2 id="platform-apps" className="text-[15px] font-semibold">
+          <h2 id="platform-apps" className="text-title font-semibold">
             Plattform-Apps
           </h2>
           <span className="text-xs text-muted">aus der Entwicklerkonsole der Plattform – verschlüsselt gespeichert, nie wieder angezeigt</span>
@@ -150,39 +168,25 @@ export function ChannelsPage() {
             description={
               canManage
                 ? 'Verbinde ein YouTube-, TikTok- oder Instagram-Konto. Die Plattform fragt dich dabei nach der Freigabe.'
-                : 'Zum Verbinden fehlt dir das Recht channel.manage.'
+                : (
+                    <>
+                      Zum Verbinden fehlt dir das Recht <PermissionName permission={PERM.channelManage} />.
+                    </>
+                  )
             }
           />
         </div>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
-          {sortedChannels.map((c) => (
-            <ChannelCard key={c.id} channel={c} groups={groups.data} canManage={canManage} connect={connect} />
-          ))}
-        </div>
+        <>
+          {groups.isError && <QueryError what="Gruppen" error={groups.error} onRetry={() => void groups.refetch()} className="max-w-3xl" />}
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
+            {sortedChannels.map((c) => (
+              <ChannelCard key={c.id} channel={c} groups={groups.data} canManage={canManage} connect={connect} />
+            ))}
+          </div>
+        </>
       )}
     </Page>
-  );
-}
-
-function CopyButton({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <Button
-      variant="ghost"
-      size="icon"
-      className="size-6"
-      aria-label={copied ? 'Kopiert' : label}
-      title={label}
-      onClick={() => {
-        void navigator.clipboard.writeText(value).then(() => {
-          setCopied(true);
-          window.setTimeout(() => setCopied(false), 1500);
-        });
-      }}
-    >
-      {copied ? <Check className="size-3.5! text-success" /> : <Copy className="size-3.5!" />}
-    </Button>
   );
 }
 
@@ -191,6 +195,7 @@ function PlatformAppRow({ app, canManage }: { app: PlatformApp; canManage: boole
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const redirectRef = useRef<HTMLSpanElement>(null);
   const label = PLATFORM_LABEL[app.platform];
 
   const remove = useMutation({
@@ -219,14 +224,14 @@ function PlatformAppRow({ app, canManage }: { app: PlatformApp; canManage: boole
         )}
         {app.configured && app.updated_at && (
           <span className="text-xs text-muted">
-            Hinterlegt am {formatDateTime(app.updated_at)} von {app.updated_by ? app.updated_by.name : 'unbekannt'}
+            Hinterlegt am <span title={formatAbsolute(app.updated_at)}>{formatDateTime(app.updated_at)}</span> von {app.updated_by ? app.updated_by.name : 'unbekannt'}
           </span>
         )}
         <div className="ml-auto flex min-w-0 items-center gap-1">
           <span className="truncate font-mono text-xs text-muted" title={app.redirect_uri}>
-            Redirect: {app.redirect_uri}
+            Redirect: <span ref={redirectRef}>{app.redirect_uri}</span>
           </span>
-          <CopyButton value={app.redirect_uri} label={`Redirect-URI für ${label} kopieren`} />
+          <CopyButton value={app.redirect_uri} label={`Redirect-URI für ${label} kopieren`} target={redirectRef} />
           {canManage && app.configured && (
             <>
               {!editing && (
@@ -260,16 +265,17 @@ function PlatformAppRow({ app, canManage }: { app: PlatformApp; canManage: boole
         }}
         title="Zugangsdaten entfernen?"
         confirmLabel="Entfernen"
+        danger
         pending={remove.isPending}
         error={remove.error}
         onConfirm={() => remove.mutate()}
-      >
-        <p>
-          Die Zugangsdaten der <b className="font-semibold">{label}</b>-App werden gelöscht. Verbundene Kanäle bleiben erhalten, aber neue Konten
-          lassen sich erst wieder verbinden{app.platform === 'instagram' ? '' : ' und Tokens erst wieder erneuern'}, wenn neue Zugangsdaten
-          hinterlegt sind.
-        </p>
-      </ConfirmDialog>
+        description={
+          <>
+            Die Zugangsdaten der <b>{label}</b>-App werden gelöscht. Verbundene Kanäle bleiben erhalten, aber neue Konten lassen sich erst wieder
+            verbinden{app.platform === 'instagram' ? '' : ' und Tokens erst wieder erneuern'}, wenn neue Zugangsdaten hinterlegt sind.
+          </>
+        }
+      />
     </div>
   );
 }
@@ -438,7 +444,7 @@ function ChannelCard({
     >
       <div className="flex min-w-0 items-center gap-2.5 px-3.5 py-3">
         <PlatformDot platform={channel.platform} label={false} />
-        <h2 className="truncate text-[15px] font-semibold" title={channel.display_name}>
+        <h2 className="truncate text-title font-semibold" title={channel.display_name}>
           {channel.display_name}
         </h2>
         <Badge tone={status.tone} className="ml-auto">
@@ -446,7 +452,7 @@ function ChannelCard({
         </Badge>
       </div>
       <div className="flex flex-1 flex-col gap-3.5 border-t border-line p-3.5">
-        <dl className="m-0 grid grid-cols-[110px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[12.5px]">
+        <dl className="m-0 grid grid-cols-[110px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-ui">
           <KeyValue label="Plattform">{PLATFORM_LABEL[channel.platform]}</KeyValue>
           <KeyValue label="Konto">
             <span className="block truncate font-mono text-xs" title={channel.external_id}>
@@ -462,11 +468,11 @@ function ChannelCard({
         </dl>
 
         <div className="flex flex-col gap-1.5">
-          <span className="text-[12.5px] font-semibold">Berechtigungen</span>
+          <span className="text-ui font-semibold">Berechtigungen</span>
           {channel.scopes.length ? (
             <div className="flex flex-wrap gap-1.5">
               {channel.scopes.map((s) => (
-                <Chip key={s} className="font-mono text-[11px]">
+                <Chip key={s} className="font-mono text-micro">
                   {s}
                 </Chip>
               ))}
@@ -478,7 +484,7 @@ function ChannelCard({
 
         {access && (
           <div className="flex flex-col gap-1.5">
-            <span className="text-[12.5px] font-semibold">Zugriff</span>
+            <span className="text-ui font-semibold">Zugriff</span>
             {access.length ? (
               <div className="flex flex-wrap gap-1.5">
                 {access.map((g) => (
@@ -516,15 +522,17 @@ function ChannelCard({
         }}
         title="Kanal trennen?"
         confirmLabel="Kanal trennen"
+        danger
         pending={disconnect.isPending}
         error={disconnect.error}
         onConfirm={() => disconnect.mutate()}
-      >
-        <p>
-          <b className="font-semibold">{channel.display_name}</b> ({PLATFORM_LABEL[channel.platform]}) wird vom Hub getrennt. Die gespeicherten Tokens
-          werden entfernt; zum Veröffentlichen muss das Konto danach neu verbunden werden.
-        </p>
-      </ConfirmDialog>
+        description={
+          <>
+            <b>{channel.display_name}</b> ({PLATFORM_LABEL[channel.platform]}) wird vom Hub getrennt. Die gespeicherten Tokens werden entfernt; zum
+            Veröffentlichen muss das Konto danach neu verbunden werden.
+          </>
+        }
+      />
     </section>
   );
 }

@@ -1,4 +1,5 @@
 import type { BadgeTone } from '@fanout/ui/components/badge';
+import { formatList } from './format';
 import type {
   InstagramOptions,
   Platform,
@@ -26,6 +27,7 @@ export const TARGET_STATUS: Record<TargetStatus, { label: string; tone: BadgeTon
   scheduled: { label: 'Geplant', tone: 'accent' },
   uploading: { label: 'Lädt hoch', tone: 'accent' },
   processing: { label: 'Wird verarbeitet', tone: 'accent' },
+  manual: { label: 'Von Hand posten', tone: 'warning' },
   published: { label: 'Live', tone: 'success' },
   failed: { label: 'Fehlgeschlagen', tone: 'danger' },
 };
@@ -40,11 +42,8 @@ export const YOUTUBE_SHORT_MAX_MS = 3 * 60 * 1000;
 export const INSTAGRAM_REEL_MAX_MS = 15 * 60 * 1000;
 export const INSTAGRAM_STORY_MAX_MS = 60 * 1000;
 
-export const API_KEYS: Record<Platform, string> = {
-  youtube: 'videos.insert',
-  tiktok: 'post/publish/video/init',
-  instagram: 'media · media_publish',
-};
+/** Short platform marks for dense places (calendar chips, KPI breakdowns). */
+export const PLATFORM_ABBR: Record<Platform, string> = { youtube: 'YT', tiktok: 'TT', instagram: 'IG' };
 
 /** YouTube video categories (snippet.categoryId) as shown in YouTube Studio for Germany. */
 export const YOUTUBE_CATEGORIES: { id: string; label: string }[] = [
@@ -64,6 +63,33 @@ export const YOUTUBE_CATEGORIES: { id: string; label: string }[] = [
   { id: '28', label: 'Wissenschaft & Technik' },
   { id: '29', label: 'Soziales Engagement' },
 ];
+
+/** YouTube traffic source codes in German (unknown codes are shown as they come). */
+export const YOUTUBE_TRAFFIC_SOURCES: Record<string, string> = {
+  ADVERTISING: 'Werbung',
+  ANNOTATION: 'Anmerkungen',
+  CAMPAIGN_CARD: 'Kampagnenkarten',
+  END_SCREEN: 'Abspann',
+  EXT_URL: 'Externe Websites',
+  HASHTAGS: 'Hashtag-Seiten',
+  LIVE_REDIRECT: 'Livestream-Weiterleitung',
+  NO_LINK_EMBEDDED: 'Eingebettet',
+  NO_LINK_OTHER: 'Direkt oder unbekannt',
+  NOTIFICATION: 'Benachrichtigungen',
+  PLAYLIST: 'Playlists',
+  PRODUCT_PAGE: 'Produktseiten',
+  PROMOTED: 'Beworbene Inhalte',
+  RELATED_VIDEO: 'Vorgeschlagene Videos',
+  SHORTS: 'Shorts-Feed',
+  SHORTS_CONTENT_LINKS: 'Links in Shorts',
+  SOUND_PAGE: 'Sound-Seiten',
+  SUBSCRIBER: 'Abo-Feed',
+  VIDEO_REMIXES: 'Remixe',
+  YT_CHANNEL: 'Kanalseiten',
+  YT_OTHER_PAGE: 'Andere YouTube-Seiten',
+  YT_PLAYLIST_PAGE: 'Playlist-Seiten',
+  YT_SEARCH: 'YouTube-Suche',
+};
 
 export const LANGUAGES: { code: string; label: string }[] = [
   { code: 'de', label: 'Deutsch' },
@@ -149,6 +175,8 @@ export const ASSET_KIND_LABEL: Record<string, string> = {
 };
 
 export const VIDEO_EXTENSIONS = ['mp4', 'mov', 'm4v', 'webm'];
+/** "MP4, MOV, M4V oder WebM" – the supported video formats as shown to users. */
+export const VIDEO_FORMATS_LABEL = formatList(VIDEO_EXTENSIONS.map((e) => (e === 'webm' ? 'WebM' : e.toUpperCase())));
 export const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
 /** YouTube custom thumbnails: JPEG or PNG up to 50 MB. */
 export const COVER_EXTENSIONS = ['jpg', 'jpeg', 'png'];

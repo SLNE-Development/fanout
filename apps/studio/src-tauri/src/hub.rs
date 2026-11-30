@@ -7,22 +7,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use fanout_connect::upload as hub_upload;
 use futures_util::StreamExt;
-use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE};
 use reqwest::{Method, StatusCode};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::io::AsyncWriteExt;
-use tokio_util::io::ReaderStream;
-use url::Url;
 
+use crate::engine::{EngineState, PathGate, Trust};
 use crate::error::{AppError, AppResult};
 use crate::session::{self, Session};
 
 const API_TIMEOUT: Duration = Duration::from_secs(60);
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(120);
-const UPLOAD_CHUNK: usize = 256 * 1024;
 
 pub struct AppState {
     client: reqwest::Client,
@@ -307,7 +305,9 @@ pub async fn api_bytes(state: State<'_, AppState>, path: String) -> AppResult<ta
     Ok(tauri::ipc::Response::new(bytes.to_vec()))
 }
 
-/// Streams a local file to `POST /api/media` or `POST /api/assets`, emitting `upload-progress` events.
+/// Uploads a local file as post media or asset, emitting `upload-progress` events. Uses the Hub's chunked upload
+/// sessions (8 MiB parts, each its own request with retries), so proxies with request timeouts or size limits
+/// cannot cut large videos; Hubs without sessions get the whole file in one request as before.
 #[tauri::command]
 pub async fn upload(
     app: AppHandle,
@@ -317,77 +317,62 @@ pub async fn upload(
     file_path: String,
     query: Option<HashMap<String, String>>,
 ) -> AppResult<ApiResponse> {
-    let endpoint = match kind.as_str() {
-        "media" => "/api/media",
-        "asset" => "/api/assets",
+    let kind = match kind.as_str() {
+        "media" => hub_upload::Kind::Media,
+        "asset" => hub_upload::Kind::Asset,
         _ => return Err(AppError::invalid("Unbekanntes Upload-Ziel.")),
     };
     let s = state.require()?;
+    crate::engine::plain_local_path(&file_path)?;
     let path = PathBuf::from(&file_path);
-    let file = tokio::fs::File::open(&path).await?;
-    let meta = file.metadata().await?;
+    let meta = tokio::fs::metadata(&path).await?;
     if !meta.is_file() {
         return Err(AppError::invalid("Das ist keine Datei."));
     }
     let total = meta.len();
 
     let mut query = query.unwrap_or_default();
-    if query.get("filename").is_none_or(String::is_empty) {
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("upload").to_owned();
-        query.insert("filename".into(), name);
-    }
-    let mut url = Url::parse(&format!("{}{}", s.hub_url, endpoint)).map_err(|_| AppError::invalid("Ungültige Hub-Adresse."))?;
-    {
-        let mut pairs = url.query_pairs_mut();
-        let mut keys: Vec<_> = query.iter().filter(|(_, v)| !v.is_empty()).collect();
-        keys.sort();
-        for (key, value) in keys {
-            pairs.append_pair(key, value);
-        }
-    }
+    let filename = query
+        .remove("filename")
+        .filter(|f| !f.is_empty())
+        .unwrap_or_else(|| path.file_name().and_then(|n| n.to_str()).unwrap_or("upload").to_owned());
+    let mut params: Vec<(String, String)> = query.into_iter().filter(|(_, v)| !v.is_empty()).collect();
+    params.sort();
+    let spec = hub_upload::Upload { kind, path: &path, filename, content_type: content_type_for(&path), params };
 
     let cancel = state.cancel_flag(&upload_id);
     let progress_app = app.clone();
     let progress_id = upload_id.clone();
-    let mut sent = 0u64;
-    let mut last_emit = Instant::now() - PROGRESS_INTERVAL;
-    let stream_cancel = cancel.clone();
-    let stream = ReaderStream::with_capacity(file, UPLOAD_CHUNK).map(move |chunk| {
-        if stream_cancel.load(Ordering::SeqCst) {
-            return Err(std::io::Error::other("Upload abgebrochen"));
+    let last_emit = Mutex::new(Instant::now() - PROGRESS_INTERVAL);
+    let progress: hub_upload::Progress = Arc::new(move |sent, total| {
+        let mut last = last_emit.lock().unwrap_or_else(|p| p.into_inner());
+        if sent >= total || last.elapsed() >= PROGRESS_INTERVAL {
+            *last = Instant::now();
+            let _ = progress_app.emit("upload-progress", UploadProgress { upload_id: &progress_id, sent, total });
         }
-        if let Ok(bytes) = &chunk {
-            sent += bytes.len() as u64;
-            if sent >= total || last_emit.elapsed() >= PROGRESS_INTERVAL {
-                last_emit = Instant::now();
-                let _ = progress_app.emit("upload-progress", UploadProgress { upload_id: &progress_id, sent, total });
-            }
-        }
-        chunk
     });
-
-    let result = state
-        .client
-        .post(url)
-        .bearer_auth(&s.token)
-        .header(CONTENT_TYPE, content_type_for(&path))
-        .header(CONTENT_LENGTH, total)
-        .body(reqwest::Body::wrap_stream(stream))
-        .send()
-        .await;
+    let result = hub_upload::upload(
+        &state.client,
+        &s.hub_url,
+        &hub_upload::StaticToken(s.token.clone()),
+        &spec,
+        &hub_upload::Options::default(),
+        progress,
+        cancel,
+    )
+    .await;
     state.drop_flag(&upload_id);
-    let resp = match result {
-        Ok(resp) => resp,
-        Err(_) if cancel.load(Ordering::SeqCst) => return Err(AppError::new("canceled", "Upload abgebrochen.")),
-        Err(err) => return Err(err.into()),
+    let reply = match result {
+        Ok(reply) => reply,
+        Err(hub_upload::UploadError::Canceled) => return Err(AppError::new("canceled", "Upload abgebrochen.")),
+        Err(hub_upload::UploadError::Io(err)) => return Err(err.into()),
+        Err(err @ hub_upload::UploadError::Network(_)) => return Err(AppError::new("network", err.to_string())),
     };
-    let status = resp.status();
-    let body = parse_body(&resp.bytes().await?);
-    if status == StatusCode::UNAUTHORIZED {
+    if reply.status == StatusCode::UNAUTHORIZED.as_u16() {
         state.forget();
     }
     let _ = app.emit("upload-progress", UploadProgress { upload_id: &upload_id, sent: total, total });
-    Ok(ApiResponse { status: status.as_u16(), body })
+    Ok(ApiResponse { status: reply.status, body: reply.body })
 }
 
 #[tauri::command]
@@ -415,7 +400,7 @@ pub async fn cache_media(app: AppHandle, state: State<'_, AppState>, path: Strin
     if key.is_empty() || key.starts_with('.') {
         return Err(AppError::invalid("Ungültiger Cache-Schlüssel."));
     }
-    let dir = app.path().app_cache_dir()?.join("media");
+    let dir = crate::engine::media_cache(&app, crate::engine::HUB_DOWNLOADS)?;
     let target = dir.join(&key);
     let cached = tokio::fs::metadata(&target).await.map(|m| m.is_file() && m.len() > 0).unwrap_or(false);
     if !cached {
@@ -425,9 +410,15 @@ pub async fn cache_media(app: AppHandle, state: State<'_, AppState>, path: Strin
     Ok(target.to_string_lossy().into_owned())
 }
 
-/// Lets the webview read a file the user picked or dropped (video preview, metadata, cover frames).
+/// Lets the webview read a local file (video preview, metadata, cover frames, editor sources).
+///
+/// `trusted`: a file the user picked or dropped on this computer - it only has to be a plain local path.
+/// `restricted` (the default): a path that came from a project of the Hub or an agent - it must also lie in an
+/// allowed media folder, the Fanout cache or be a file the user picked (same gate as the media engine), so a
+/// shared project cannot expose arbitrary files to the webview.
 #[tauri::command]
-pub async fn register_local_file(app: AppHandle, path: String) -> AppResult<()> {
+pub async fn register_local_file(app: AppHandle, engine: State<'_, EngineState>, path: String, trust: Option<Trust>) -> AppResult<()> {
+    PathGate::new(&app, &engine, trust.unwrap_or_default())?.check(&path)?;
     let meta = tokio::fs::metadata(&path).await?;
     if !meta.is_file() {
         return Err(AppError::invalid("Das ist keine Datei."));
@@ -439,6 +430,7 @@ pub async fn register_local_file(app: AppHandle, path: String) -> AppResult<()> 
 /// Size of a local file in bytes (shown before an upload starts).
 #[tauri::command]
 pub async fn file_size(path: String) -> AppResult<u64> {
+    crate::engine::plain_local_path(&path)?;
     Ok(tokio::fs::metadata(&path).await?.len())
 }
 
