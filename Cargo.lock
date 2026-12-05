@@ -1554,7 +1554,7 @@ dependencies = [
  "fanout-synth",
  "fanout-transcribe",
  "futures-util",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "keyring",
  "open",
  "reqwest",
