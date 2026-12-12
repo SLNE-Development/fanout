@@ -15,14 +15,14 @@
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@fanout/ui": "workspace:*",
-    "@mediapipe/tasks-vision": "^1.2.3",
-    "@tanstack/react-query": "^5.108.4",
+    "@mediapipe/tasks-vision": "^1.3.0",
+    "@tanstack/react-query": "^5.108.7",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
     "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-updater": "^2.14.1",
-    "lucide-react": "^1.85.0",
+    "lucide-react": "^1.89.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-is": "^19.3.1",
@@ -33,10 +33,10 @@
     "@tauri-apps/cli": "^2.13.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
-    "vite": "^8.4.0",
+    "vite": "^8.4.2",
     "vitest": "^5.1.2"
   }
 }
