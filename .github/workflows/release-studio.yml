@@ -156,7 +156,7 @@ jobs:
         run: node apps/studio/scripts/build-cli.mjs ${{ matrix.rust-targets }}
 
       - name: Bauen und hochladen
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # action-v1.0.1
         env:
           # The Studio build fails instead of shipping the empty dev placeholder.
           FANOUT_REQUIRE_SIDECAR: '1'
